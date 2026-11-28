@@ -3,6 +3,16 @@
 Les versions publiées de Wispad, de la plus récente à la plus ancienne. Le fichier `Wispad.dmg` de chaque version
 est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 
+## 0.9.2 (28 novembre 2026)
+
+Wispad 0.9.2 amène Wispad pour Windows au niveau de Wispad pour Mac. Rien ne change dans l'app Mac.
+
+**Windows**
+- **Toutes les fonctions du Mac** : apprentissage des corrections, bulle Noir profond ou Verre avec sa taille, sa position et tous ses messages, premier lancement guidé, export et import de la configuration, aide, détail de chaque dictée et lecteur audio, choix du modèle, soldes et relais des fournisseurs, profil, sons de début et de fin, interface en anglais quand Windows n'est pas en français.
+- **Dictée plus juste** : le son du micro est converti proprement (les consonnes restent nettes), chaque dictée est vérifiée sur l'enregistrement complet, la correction se prépare pendant l'écoute, une seconde écoute sur le PC (facultative) départage les passages douteux, et le bruit du micro peut être réduit.
+- **Rien ne se perd** : la voix et les réunions sont écrites sur le disque pendant l'enregistrement et retrouvées après une fermeture brutale, Wispad se relance seul après un plantage, et le son du PC peut être coupé pendant la dictée.
+- **Raccourci libre** : n'importe quelle touche ou combinaison (Échap mise à part), et Wispad reprend la main si Windows le débranche du clavier.
+
 ## 0.9.1 (28 novembre 2026)
 
 Wispad 0.9.1 synchronise tous tes réglages entre tes appareils et protège la synchro en mode dossier.
