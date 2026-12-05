@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-labelledby="titre desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" style="font-variant-numeric: tabular-nums">
-<title id="titre">Téléchargements de Wispad</title><desc id="desc">215 téléchargements de Wispad, 93 versions, 6 étoiles.</desc>
+<title id="titre">Téléchargements de Wispad</title><desc id="desc">206 téléchargements de Wispad, 94 versions, 6 étoiles.</desc>
 <defs><linearGradient id="aire" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff3b36" stop-opacity="0.30"/><stop offset="1" stop-color="#ff3b36" stop-opacity="0"/></linearGradient></defs>
 <rect x="0.5" y="0.5" width="959" height="639" rx="16" fill="#ffffff" stroke="#d1d9e0"/>
 <text x="32.0" y="58.0" font-size="15" font-weight="600" fill="#59636e" text-anchor="start">Téléchargements</text>
-<text x="30.0" y="114.0" font-size="54" font-weight="700" fill="#1f2328" text-anchor="start">215</text>
+<text x="30.0" y="114.0" font-size="54" font-weight="700" fill="#1f2328" text-anchor="start">206</text>
 <text x="32.0" y="142.0" font-size="13" font-weight="400" fill="#59636e" text-anchor="start">Wispad.dmg, toutes versions confondues</text>
 <rect x="458" y="36" width="150" height="70" rx="12" fill="#f6f8fa" stroke="#d1d9e0"/>
-<text x="474.0" y="62.0" font-size="12" font-weight="500" fill="#59636e" text-anchor="start">Version v0.9.1</text>
-<text x="474.0" y="91.0" font-size="23" font-weight="700" fill="#1f2328" text-anchor="start">5</text>
+<text x="474.0" y="62.0" font-size="12" font-weight="500" fill="#59636e" text-anchor="start">Version v0.9.2</text>
+<text x="474.0" y="91.0" font-size="23" font-weight="700" fill="#1f2328" text-anchor="start">0</text>
 <rect x="618" y="36" width="150" height="70" rx="12" fill="#f6f8fa" stroke="#d1d9e0"/>
 <text x="634.0" y="62.0" font-size="12" font-weight="500" fill="#59636e" text-anchor="start">7 derniers jours</text>
-<text x="634.0" y="91.0" font-size="23" font-weight="700" fill="#1f2328" text-anchor="start">+18</text>
+<text x="634.0" y="91.0" font-size="23" font-weight="700" fill="#1f2328" text-anchor="start">+0</text>
 <rect x="778" y="36" width="150" height="70" rx="12" fill="#f6f8fa" stroke="#d1d9e0"/>
 <text x="794.0" y="62.0" font-size="12" font-weight="500" fill="#59636e" text-anchor="start">Étoiles GitHub</text>
 <text x="794.0" y="91.0" font-size="23" font-weight="700" fill="#1f2328" text-anchor="start">★ 6</text>
@@ -23,77 +23,77 @@
 <text x="60.0" y="272.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="end">200</text>
 <line x1="72" y1="216.0" x2="928" y2="216.0" stroke="#d1d9e0" stroke-dasharray="3 5"/>
 <text x="60.0" y="220.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="end">300</text>
-<path d="M72.0,355.4 L75.0,354.8 L76.2,354.8 L81.5,354.3 L82.0,354.3 L82.6,353.8 L85.4,334.6 L92.8,334.0 L99.4,334.0 L117.7,334.0 L120.9,332.5 L121.5,330.9 L122.4,329.4 L125.2,327.8 L126.3,326.2 L127.6,326.2 L130.2,324.7 L137.9,324.7 L138.4,323.1 L139.0,322.1 L140.0,321.0 L140.7,319.5 L141.2,319.0 L142.6,317.4 L143.1,317.4 L143.4,316.4 L143.9,316.4 L147.3,315.3 L149.5,315.3 L151.2,314.3 L153.1,314.3 L154.8,312.7 L170.9,312.7 L173.1,311.7 L174.0,311.7 L175.1,310.6 L175.4,310.6 L176.6,309.1 L177.7,309.1 L183.2,308.0 L194.5,308.0 L194.8,307.0 L200.5,306.0 L214.5,306.0 L216.2,305.4 L217.4,305.4 L219.1,303.9 L221.6,303.4 L222.3,303.4 L228.6,301.8 L245.6,301.8 L247.8,300.8 L258.2,300.8 L263.5,299.7 L265.0,299.7 L266.7,299.2 L267.3,298.2 L268.0,297.1 L268.5,296.1 L268.9,295.6 L269.3,295.6 L269.6,295.0 L276.2,294.5 L300.3,294.5 L311.2,294.5 L311.6,293.5 L312.5,292.4 L313.3,291.4 L313.7,290.4 L313.9,290.4 L314.6,288.8 L321.0,288.3 L335.0,288.3 L337.1,287.2 L365.8,287.2 L392.1,286.7 L400.3,286.7 L427.9,286.7 L453.8,286.2 L458.0,285.7 L460.6,284.6 L461.7,284.1 L462.1,282.6 L462.5,281.5 L462.8,280.5 L463.3,278.9 L467.9,277.9 L472.7,276.8 L499.5,276.8 L528.2,276.8 L545.3,276.8 L545.9,276.3 L573.6,276.3 L606.0,276.3 L612.9,276.3 L613.8,274.2 L627.5,273.2 L655.5,273.2 L659.7,273.2 L661.5,272.2 L688.3,271.6 L714.5,271.6 L732.1,271.6 L734.2,270.6 L734.3,270.6 L743.2,270.1 L752.0,269.6 L772.2,267.0 L777.0,264.4 L782.7,263.8 L788.2,263.3 L791.7,262.3 L820.8,262.3 L851.0,261.8 L869.3,261.2 L913.8,261.2 L928.0,260.2 L928.0,372 L72.0,372 Z" fill="url(#aire)"/>
-<path d="M72.0,355.4 L75.0,354.8 L76.2,354.8 L81.5,354.3 L82.0,354.3 L82.6,353.8 L85.4,334.6 L92.8,334.0 L99.4,334.0 L117.7,334.0 L120.9,332.5 L121.5,330.9 L122.4,329.4 L125.2,327.8 L126.3,326.2 L127.6,326.2 L130.2,324.7 L137.9,324.7 L138.4,323.1 L139.0,322.1 L140.0,321.0 L140.7,319.5 L141.2,319.0 L142.6,317.4 L143.1,317.4 L143.4,316.4 L143.9,316.4 L147.3,315.3 L149.5,315.3 L151.2,314.3 L153.1,314.3 L154.8,312.7 L170.9,312.7 L173.1,311.7 L174.0,311.7 L175.1,310.6 L175.4,310.6 L176.6,309.1 L177.7,309.1 L183.2,308.0 L194.5,308.0 L194.8,307.0 L200.5,306.0 L214.5,306.0 L216.2,305.4 L217.4,305.4 L219.1,303.9 L221.6,303.4 L222.3,303.4 L228.6,301.8 L245.6,301.8 L247.8,300.8 L258.2,300.8 L263.5,299.7 L265.0,299.7 L266.7,299.2 L267.3,298.2 L268.0,297.1 L268.5,296.1 L268.9,295.6 L269.3,295.6 L269.6,295.0 L276.2,294.5 L300.3,294.5 L311.2,294.5 L311.6,293.5 L312.5,292.4 L313.3,291.4 L313.7,290.4 L313.9,290.4 L314.6,288.8 L321.0,288.3 L335.0,288.3 L337.1,287.2 L365.8,287.2 L392.1,286.7 L400.3,286.7 L427.9,286.7 L453.8,286.2 L458.0,285.7 L460.6,284.6 L461.7,284.1 L462.1,282.6 L462.5,281.5 L462.8,280.5 L463.3,278.9 L467.9,277.9 L472.7,276.8 L499.5,276.8 L528.2,276.8 L545.3,276.8 L545.9,276.3 L573.6,276.3 L606.0,276.3 L612.9,276.3 L613.8,274.2 L627.5,273.2 L655.5,273.2 L659.7,273.2 L661.5,272.2 L688.3,271.6 L714.5,271.6 L732.1,271.6 L734.2,270.6 L734.3,270.6 L743.2,270.1 L752.0,269.6 L772.2,267.0 L777.0,264.4 L782.7,263.8 L788.2,263.3 L791.7,262.3 L820.8,262.3 L851.0,261.8 L869.3,261.2 L913.8,261.2 L928.0,260.2" fill="none" stroke="#ff3b36" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="928.0" cy="260.2" r="5" fill="#ff3b36" stroke="#ffffff" stroke-width="2.5"/>
-<text x="918.0" y="248.2" font-size="13" font-weight="700" fill="#1f2328" text-anchor="end" stroke="#ffffff" stroke-width="8" stroke-linejoin="round" paint-order="stroke">215</text>
+<path d="M72.0,355.4 L74.9,354.8 L76.1,354.8 L81.4,354.3 L81.9,354.3 L82.4,353.8 L85.2,334.6 L92.4,334.0 L98.9,334.0 L116.9,334.0 L120.1,332.5 L120.7,330.9 L121.5,329.4 L124.3,327.8 L125.4,326.2 L126.6,326.2 L129.2,324.7 L136.7,324.7 L137.2,323.1 L137.9,322.1 L138.8,321.0 L139.5,319.5 L140.0,319.0 L141.4,317.4 L141.9,317.4 L142.2,316.4 L142.6,316.4 L146.0,315.3 L148.2,315.3 L149.8,314.3 L151.7,314.3 L153.4,312.7 L169.2,312.7 L171.3,311.7 L172.2,311.7 L173.3,310.6 L173.6,310.6 L174.8,309.1 L175.9,309.1 L181.3,308.0 L192.3,308.0 L192.7,307.0 L198.3,306.0 L212.0,306.0 L213.8,305.4 L214.9,305.4 L216.5,303.9 L219.0,303.4 L219.7,303.4 L225.9,301.8 L242.6,301.8 L244.8,300.8 L255.0,300.8 L260.2,299.7 L261.7,299.7 L263.4,299.2 L263.9,298.2 L264.6,297.1 L265.1,296.1 L265.5,295.6 L265.9,295.6 L266.2,295.0 L272.7,294.5 L296.4,294.5 L307.1,294.5 L307.4,293.5 L308.3,292.4 L309.2,291.4 L309.5,290.4 L309.8,290.4 L310.4,288.8 L316.7,288.3 L330.5,288.3 L332.5,287.2 L360.7,287.2 L386.6,286.7 L394.6,286.7 L421.8,286.7 L447.2,286.2 L451.3,285.7 L453.9,284.6 L455.0,284.1 L455.3,282.6 L455.8,281.5 L456.0,280.5 L456.6,278.9 L461.1,277.9 L465.8,276.8 L492.1,276.8 L520.3,276.8 L537.1,276.8 L537.7,276.3 L565.0,276.3 L596.8,276.3 L603.6,276.3 L604.5,274.2 L617.9,273.2 L645.5,273.2 L649.6,273.2 L651.3,272.2 L677.7,271.6 L703.5,271.6 L720.7,271.6 L722.8,270.6 L722.9,270.6 L731.6,270.1 L740.3,269.6 L760.1,267.0 L764.9,264.4 L770.4,263.8 L775.8,263.3 L779.2,262.3 L807.9,262.3 L837.6,261.8 L855.5,261.2 L899.3,261.2 L913.2,260.2 L928.0,264.9 L928.0,372 L72.0,372 Z" fill="url(#aire)"/>
+<path d="M72.0,355.4 L74.9,354.8 L76.1,354.8 L81.4,354.3 L81.9,354.3 L82.4,353.8 L85.2,334.6 L92.4,334.0 L98.9,334.0 L116.9,334.0 L120.1,332.5 L120.7,330.9 L121.5,329.4 L124.3,327.8 L125.4,326.2 L126.6,326.2 L129.2,324.7 L136.7,324.7 L137.2,323.1 L137.9,322.1 L138.8,321.0 L139.5,319.5 L140.0,319.0 L141.4,317.4 L141.9,317.4 L142.2,316.4 L142.6,316.4 L146.0,315.3 L148.2,315.3 L149.8,314.3 L151.7,314.3 L153.4,312.7 L169.2,312.7 L171.3,311.7 L172.2,311.7 L173.3,310.6 L173.6,310.6 L174.8,309.1 L175.9,309.1 L181.3,308.0 L192.3,308.0 L192.7,307.0 L198.3,306.0 L212.0,306.0 L213.8,305.4 L214.9,305.4 L216.5,303.9 L219.0,303.4 L219.7,303.4 L225.9,301.8 L242.6,301.8 L244.8,300.8 L255.0,300.8 L260.2,299.7 L261.7,299.7 L263.4,299.2 L263.9,298.2 L264.6,297.1 L265.1,296.1 L265.5,295.6 L265.9,295.6 L266.2,295.0 L272.7,294.5 L296.4,294.5 L307.1,294.5 L307.4,293.5 L308.3,292.4 L309.2,291.4 L309.5,290.4 L309.8,290.4 L310.4,288.8 L316.7,288.3 L330.5,288.3 L332.5,287.2 L360.7,287.2 L386.6,286.7 L394.6,286.7 L421.8,286.7 L447.2,286.2 L451.3,285.7 L453.9,284.6 L455.0,284.1 L455.3,282.6 L455.8,281.5 L456.0,280.5 L456.6,278.9 L461.1,277.9 L465.8,276.8 L492.1,276.8 L520.3,276.8 L537.1,276.8 L537.7,276.3 L565.0,276.3 L596.8,276.3 L603.6,276.3 L604.5,274.2 L617.9,273.2 L645.5,273.2 L649.6,273.2 L651.3,272.2 L677.7,271.6 L703.5,271.6 L720.7,271.6 L722.8,270.6 L722.9,270.6 L731.6,270.1 L740.3,269.6 L760.1,267.0 L764.9,264.4 L770.4,263.8 L775.8,263.3 L779.2,262.3 L807.9,262.3 L837.6,261.8 L855.5,261.2 L899.3,261.2 L913.2,260.2 L928.0,264.9" fill="none" stroke="#ff3b36" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="928.0" cy="264.9" r="5" fill="#ff3b36" stroke="#ffffff" stroke-width="2.5"/>
+<text x="918.0" y="252.9" font-size="13" font-weight="700" fill="#1f2328" text-anchor="end" stroke="#ffffff" stroke-width="8" stroke-linejoin="round" paint-order="stroke">206</text>
 <text x="72.0" y="394.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">28 oct.</text>
 <text x="286.0" y="394.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle">6 nov.</text>
 <text x="500.0" y="394.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle">16 nov.</text>
 <text x="714.0" y="394.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle">25 nov.</text>
-<text x="928.0" y="394.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="end">4 déc.</text>
+<text x="928.0" y="394.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="end">5 déc.</text>
 <text x="32.0" y="432.0" font-size="15" font-weight="600" fill="#1f2328" text-anchor="start">Par version</text>
-<text x="928.0" y="432.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="end">20 dernières versions sur 93</text>
+<text x="928.0" y="432.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="end">20 dernières versions sur 94</text>
 <line x1="72" y1="572" x2="928" y2="572" stroke="#d1d9e0"/>
-<rect x="80.6" y="546.5" width="25.7" height="25.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="93.4" y="539.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
-<text x="93.4" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.24</text>
-<rect x="123.4" y="546.5" width="25.7" height="25.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="136.2" y="539.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
-<text x="136.2" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.25</text>
-<rect x="166.2" y="546.5" width="25.7" height="25.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="179.0" y="539.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
-<text x="179.0" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.26</text>
-<rect x="209.0" y="546.5" width="25.7" height="25.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="221.8" y="539.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
-<text x="221.8" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.27</text>
-<rect x="251.8" y="559.2" width="25.7" height="12.8" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="264.6" y="552.2" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">1</text>
-<text x="264.6" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.28</text>
-<rect x="294.6" y="546.5" width="25.7" height="25.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="307.4" y="539.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
-<text x="307.4" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.29</text>
+<rect x="80.6" y="538.0" width="25.7" height="34.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="93.4" y="531.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
+<text x="93.4" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.25</text>
+<rect x="123.4" y="538.0" width="25.7" height="34.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="136.2" y="531.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
+<text x="136.2" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.26</text>
+<rect x="166.2" y="538.0" width="25.7" height="34.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="179.0" y="531.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
+<text x="179.0" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.27</text>
+<rect x="209.0" y="555.0" width="25.7" height="17.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="221.8" y="548.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">1</text>
+<text x="221.8" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.28</text>
+<rect x="251.8" y="538.0" width="25.7" height="34.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="264.6" y="531.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
+<text x="264.6" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.29</text>
+<rect x="294.6" y="504.0" width="25.7" height="68.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="307.4" y="497.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">4</text>
+<text x="307.4" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.30</text>
 <rect x="337.4" y="521.0" width="25.7" height="51.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="350.2" y="514.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">4</text>
-<text x="350.2" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.30</text>
-<rect x="380.2" y="533.8" width="25.7" height="38.2" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="393.0" y="526.8" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
-<text x="393.0" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.31</text>
-<rect x="423.0" y="533.8" width="25.7" height="38.2" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="435.8" y="526.8" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
-<text x="435.8" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.32</text>
-<rect x="465.8" y="546.5" width="25.7" height="25.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="478.6" y="539.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
-<text x="478.6" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.33</text>
-<rect x="508.6" y="546.5" width="25.7" height="25.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="521.4" y="539.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
-<text x="521.4" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.34</text>
-<rect x="551.4" y="533.8" width="25.7" height="38.2" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="564.2" y="526.8" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
-<text x="564.2" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.35</text>
-<rect x="594.2" y="521.0" width="25.7" height="51.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="607.0" y="514.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">4</text>
-<text x="607.0" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.36</text>
-<rect x="637.0" y="559.2" width="25.7" height="12.8" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="649.8" y="552.2" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">1</text>
-<text x="649.8" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.37</text>
-<rect x="679.8" y="495.5" width="25.7" height="76.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="692.6" y="488.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">6</text>
-<text x="692.6" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.38</text>
-<rect x="722.6" y="533.8" width="25.7" height="38.2" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="735.4" y="526.8" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
-<text x="735.4" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.39</text>
-<rect x="765.4" y="546.5" width="25.7" height="25.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="778.2" y="539.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
-<text x="778.2" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.40</text>
-<rect x="808.2" y="470.0" width="25.7" height="102.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="821.0" y="463.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">8</text>
-<text x="821.0" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.41</text>
-<rect x="851.0" y="495.5" width="25.7" height="76.5" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
-<text x="863.8" y="488.5" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">6</text>
-<text x="863.8" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.9.0</text>
-<rect x="893.8" y="508.2" width="25.7" height="63.8" rx="4.0" fill="#ff3b36" fill-opacity="1"/>
-<text x="906.6" y="501.2" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">5</text>
-<text x="906.6" y="592.0" font-size="11.5" font-weight="600" fill="#1f2328" text-anchor="middle">0.9.1</text>
-<text x="32.0" y="620.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">Relevé toutes les heures depuis l'API GitHub · données du 4 déc. 2026 à 11 h 22 (heure de Paris)</text>
+<text x="350.2" y="514.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
+<text x="350.2" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.31</text>
+<rect x="380.2" y="521.0" width="25.7" height="51.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="393.0" y="514.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
+<text x="393.0" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.32</text>
+<rect x="423.0" y="538.0" width="25.7" height="34.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="435.8" y="531.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
+<text x="435.8" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.33</text>
+<rect x="465.8" y="538.0" width="25.7" height="34.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="478.6" y="531.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
+<text x="478.6" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.34</text>
+<rect x="508.6" y="521.0" width="25.7" height="51.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="521.4" y="514.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
+<text x="521.4" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.35</text>
+<rect x="551.4" y="504.0" width="25.7" height="68.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="564.2" y="497.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">4</text>
+<text x="564.2" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.36</text>
+<rect x="594.2" y="555.0" width="25.7" height="17.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="607.0" y="548.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">1</text>
+<text x="607.0" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.37</text>
+<rect x="637.0" y="470.0" width="25.7" height="102.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="649.8" y="463.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">6</text>
+<text x="649.8" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.38</text>
+<rect x="679.8" y="521.0" width="25.7" height="51.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="692.6" y="514.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
+<text x="692.6" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.39</text>
+<rect x="722.6" y="538.0" width="25.7" height="34.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="735.4" y="531.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">2</text>
+<text x="735.4" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.40</text>
+<rect x="765.4" y="504.0" width="25.7" height="68.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="778.2" y="497.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">4</text>
+<text x="778.2" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.8.41</text>
+<rect x="808.2" y="521.0" width="25.7" height="51.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="821.0" y="514.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
+<text x="821.0" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.9.0</text>
+<rect x="851.0" y="521.0" width="25.7" height="51.0" rx="4.0" fill="#ff3b36" fill-opacity="0.5"/>
+<text x="863.8" y="514.0" font-size="12" font-weight="600" fill="#1f2328" text-anchor="middle">3</text>
+<text x="863.8" y="592.0" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="middle">0.9.1</text>
+<rect x="893.8" y="570.0" width="25.7" height="2" fill="#59636e" fill-opacity="0.5"/>
+<text x="906.6" y="563.0" font-size="12" font-weight="500" fill="#59636e" text-anchor="middle">0</text>
+<text x="906.6" y="592.0" font-size="11.5" font-weight="600" fill="#1f2328" text-anchor="middle">0.9.2</text>
+<text x="32.0" y="620.0" font-size="12" font-weight="400" fill="#59636e" text-anchor="start">Relevé toutes les heures depuis l'API GitHub · données du 5 déc. 2026 à 2 h 54 (heure de Paris)</text>
 </svg>
