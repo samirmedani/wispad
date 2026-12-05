@@ -193,15 +193,14 @@ struct DictionaryInsightsAppTests {
         f.model.reloadDictionary()
         let kalo = try #require(f.model.dictionary.first)
 
-        f.model.addTerm("Kalo")
+        #expect(f.model.addTerm("Kalo") == .alreadyPresent(id: kalo.id))
         #expect(f.model.dictionary.map(\.term) == ["Kalo"])
-        #expect(f.model.statusBanner?.contains("déjà") == true)
 
-        f.model.addTerm(" KALO ")
-        let renamed = try #require(f.model.dictionary.first)
-        #expect(f.model.dictionary.count == 1)
-        #expect(renamed.id == kalo.id)
-        #expect(renamed.term == "KALO")
+        #expect(f.model.addTerm(" KALO ") == .respelled(id: kalo.id, from: "Kalo"))
+        #expect(f.model.dictionary.map(\.term) == ["KALO"])
+
+        let added = try #require(f.model.addTerm("Brindle")?.id)
+        #expect(f.model.dictionary.first { $0.id == added }?.term == "Brindle")
     }
 
     @Test func renamingToATakenTermIsRefused() throws {

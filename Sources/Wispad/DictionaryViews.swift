@@ -9,6 +9,18 @@ struct DictionaryView: View {
     @State private var term = ""
     @State private var search = ""
     @FocusState private var focused: Bool
+    /// Entrées ajoutées (ou retrouvées) depuis l'ouverture de l'écran : en tête de liste, la plus récente d'abord.
+    @State private var justAdded: [String] = []
+    /// Entrée surlignée un instant après l'ajout, pour que l'œil la trouve.
+    @State private var highlighted: String?
+    /// Ce qui s'est passé au dernier ajout, sous le champ.
+    @State private var addNotice: AddNotice?
+
+    private struct AddNotice: Equatable {
+        var text: String
+        var symbol: String
+        var tint: Color
+    }
 
     private var origin: DictionaryFilter { model.settings.dictionaryOriginFilter }
     private var period: DictionaryPeriod { model.settings.dictionaryPeriod }
@@ -24,7 +36,18 @@ struct DictionaryView: View {
                     DictionarySuggestionsCard(suggestions: model.dictionaryInsights.suggestions)
                         .transition(.opacity)
                 }
-                addField
+                VStack(alignment: .leading, spacing: 6) {
+                    addField
+                    if let addNotice {
+                        Label(addNotice.text, systemImage: addNotice.symbol)
+                            .font(.system(size: 12))
+                            .foregroundStyle(addNotice.tint)
+                            .padding(.leading, 14)
+                            .transition(.opacity)
+                            .accessibilityAddTraits(.updatesFrequently)
+                    }
+                }
+                .animation(Theme.spring, value: addNotice)
                 dictionaryTable
             }
             .frame(maxWidth: 660, alignment: .leading)
@@ -65,7 +88,10 @@ struct DictionaryView: View {
 
     private var dictionaryTable: some View {
         let usage = model.dictionaryInsights.usage
-        let entries = origin.matchingEntries(in: sectionEntries, period: period, search: search, sort: sort, usage: usage)
+        let entries = DictionaryEntry.pinned(
+            origin.matchingEntries(in: sectionEntries, period: period, search: search, sort: sort, usage: usage),
+            first: justAdded
+        )
         return VStack(spacing: 0) {
             originFilters
                 .padding(12)
@@ -90,6 +116,8 @@ struct DictionaryView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(entries) { entry in
                         DictionaryRow(entry: entry, usage: usage[entry.id] ?? 0) { model.deleteTerm(entry) }
+                            .background(highlighted == entry.id ? Theme.accent.opacity(0.14) : .clear)
+                            .animation(.easeOut(duration: 0.6), value: highlighted)
                         Divider().padding(.horizontal, 16)
                     }
                 }
@@ -228,11 +256,27 @@ struct DictionaryView: View {
 
     private func add() {
         let value = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        model.addTerm(value)
+        guard !value.isEmpty, let result = model.addTerm(value) else { return }
         term = ""
-        // L'ajout doit rester visible, même si l'on consultait les mots appris ou une recherche.
+        // L'ajout doit rester visible, même si l'on consultait les mots appris ou une recherche : il passe en tête.
         resetFilters()
+        justAdded.removeAll { $0 == result.id }
+        justAdded.insert(result.id, at: 0)
+        highlighted = result.id
+        switch result {
+        case .added:
+            addNotice = AddNotice(text: String(localized: "« \(value) » ajouté en tête de la liste."), symbol: "checkmark.circle.fill", tint: .green)
+        case .respelled(_, let from):
+            addNotice = AddNotice(text: String(localized: "« \(from) » était déjà dans le dictionnaire : il s'écrit maintenant « \(value) »."),
+                                  symbol: "pencil.circle.fill", tint: .orange)
+        case .alreadyPresent:
+            addNotice = AddNotice(text: String(localized: "« \(value) » est déjà dans le dictionnaire."), symbol: "exclamationmark.circle.fill", tint: .orange)
+        }
+        let shown = result.id
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if highlighted == shown { highlighted = nil }
+        }
     }
 }
 

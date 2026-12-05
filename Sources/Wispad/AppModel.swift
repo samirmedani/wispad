@@ -1580,22 +1580,35 @@ final class AppModel {
         audio.prepareVoiceIsolation()
     }
 
+    /// Résultat d'un ajout à la main, pour que l'écran montre l'entrée concernée et dise ce qui s'est passé.
+    enum TermAddition: Equatable {
+        case added(id: String)
+        /// Le terme y était à la casse près : la nouvelle écriture remplace l'ancienne.
+        case respelled(id: String, from: String)
+        /// Le terme y était déjà, écrit pareil.
+        case alreadyPresent(id: String)
+
+        var id: String {
+            switch self {
+            case .added(let id), .respelled(let id, _), .alreadyPresent(let id): return id
+            }
+        }
+    }
+
     /// Ajout à la main dans l'écran Dictionnaire : le mot est noté « ajouté par toi ». Un terme déjà présent à la
     /// casse près n'est jamais ignoré en silence : une autre écriture remplace l'ancienne, la même est signalée.
-    func addTerm(_ term: String) {
+    @discardableResult
+    func addTerm(_ term: String) -> TermAddition? {
         let cleaned = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else { return }
+        guard !cleaned.isEmpty else { return nil }
         if let existing = dictionary.first(where: { $0.term.caseInsensitiveCompare(cleaned) == .orderedSame }) {
-            if existing.term == cleaned {
-                statusBanner = String(localized: "« \(cleaned) » est déjà dans le dictionnaire.")
-            } else if renameTerm(existing, to: cleaned) {
-                statusBanner = String(localized: "« \(existing.term) » s'écrit maintenant « \(cleaned) ».")
-            }
-            return
+            if existing.term == cleaned { return .alreadyPresent(id: existing.id) }
+            return renameTerm(existing, to: cleaned) ? .respelled(id: existing.id, from: existing.term) : .alreadyPresent(id: existing.id)
         }
         persist("ajout au dictionnaire") { try store.addTerm(cleaned, origin: .user) }
         reloadDictionary()
         sync.scheduleSyncIfEnabled(model: self)
+        return dictionary.first { $0.term.caseInsensitiveCompare(cleaned) == .orderedSame }.map { .added(id: $0.id) }
     }
 
     func deleteTerm(_ entry: DictionaryEntry) {

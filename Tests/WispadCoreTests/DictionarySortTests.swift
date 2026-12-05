@@ -40,4 +40,10 @@ struct DictionarySortTests {
         }
         #expect(tied.sorted(by: DictionarySort.newest.precedes).map(\.id) == tied.reversed().sorted(by: DictionarySort.newest.precedes).map(\.id))
     }
+
+    @Test func justAddedEntriesComeFirstWhateverTheSort() {
+        let sorted = entries.sorted(by: DictionarySort.termAscending.precedes)
+        #expect(DictionaryEntry.pinned(sorted, first: ["new", "legacy", "absent"]).map(\.id) == ["new", "legacy", "old", "auto"])
+        #expect(DictionaryEntry.pinned(sorted, first: []).map(\.id) == sorted.map(\.id))
+    }
 }
