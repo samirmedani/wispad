@@ -139,6 +139,18 @@ extension DictionaryFilter {
     }
 }
 
+extension DictionaryEntry {
+    /// Les entrées que l'on vient d'ajouter passent en tête, la plus récente d'abord, quel que soit le tri ;
+    /// les autres gardent leur ordre.
+    public static func pinned(_ entries: [DictionaryEntry], first ids: [String]) -> [DictionaryEntry] {
+        guard !ids.isEmpty else { return entries }
+        let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let head = ids.compactMap { byID[$0] }
+        let pinned = Set(head.map(\.id))
+        return head + entries.filter { !pinned.contains($0.id) }
+    }
+}
+
 /// Tri d'affichage seulement : ne change ni le stockage ni l'ordre des indices envoyés aux fournisseurs.
 public enum DictionarySort: String, Codable, CaseIterable, Sendable {
     case newest, oldest, originAscending, originDescending, termAscending, termDescending

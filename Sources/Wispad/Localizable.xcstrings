@@ -17420,12 +17420,32 @@
         }
       }
     },
+    "« %@ » ajouté en tête de la liste.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” added at the top of the list."
+          }
+        }
+      }
+    },
     "« %@ » est déjà dans le dictionnaire.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "“%@” is already in the dictionary."
+          }
+        }
+      }
+    },
+    "« %@ » était déjà dans le dictionnaire : il s'écrit maintenant « %@ ».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” was already in the dictionary: it is now spelled “%2$@”."
           }
         }
       }
