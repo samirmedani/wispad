@@ -7,6 +7,16 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.2 (5 décembre 2026)
+
+Wispad 0.9.2 rend l'ajout au dictionnaire clair.
+
+**Corrigé**
+- **Ajout au dictionnaire** : un mot déjà présent, à la majuscule près, n'est plus ignoré sans rien dire. Écrit autrement, il prend la nouvelle écriture ; écrit pareil, une ligne sous le champ dit qu'il y est déjà.
+
+**Amélioré**
+- **Mot ajouté en tête** : le mot ajouté apparaît en haut de la liste, surligné un instant, quel que soit le tri choisi.
+
 ## 0.9.1 (28 novembre 2026)
 
 Wispad 0.9.1 synchronise tous tes réglages entre tes Mac et protège la synchro en mode dossier.
