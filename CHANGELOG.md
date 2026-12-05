@@ -3,35 +3,28 @@
 Les versions publiées de Wispad, de la plus récente à la plus ancienne. Le fichier `Wispad.dmg` de chaque version
 est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 
-## 0.9.2 (28 novembre 2026)
-
-Wispad 0.9.2 amène Wispad pour Windows au niveau de Wispad pour Mac. Rien ne change dans l'app Mac.
-
-**Windows**
-- **Toutes les fonctions du Mac** : apprentissage des corrections, bulle Noir profond ou Verre avec sa taille, sa position et tous ses messages, premier lancement guidé, export et import de la configuration, aide, détail de chaque dictée et lecteur audio, choix du modèle, soldes et relais des fournisseurs, profil, sons de début et de fin, interface en anglais quand Windows n'est pas en français.
-- **Dictée plus juste** : le son du micro est converti proprement (les consonnes restent nettes), chaque dictée est vérifiée sur l'enregistrement complet, la correction se prépare pendant l'écoute, une seconde écoute sur le PC (facultative) départage les passages douteux, et le bruit du micro peut être réduit.
-- **Rien ne se perd** : la voix et les réunions sont écrites sur le disque pendant l'enregistrement et retrouvées après une fermeture brutale, Wispad se relance seul après un plantage, et le son du PC peut être coupé pendant la dictée.
-- **Raccourci libre** : n'importe quelle touche ou combinaison (Échap mise à part), et Wispad reprend la main si Windows le débranche du clavier.
+> **Note sur les plateformes** : Wispad est uniquement disponible pour macOS pour le moment. Les versions Windows,
+> iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
+> ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
 ## 0.9.1 (28 novembre 2026)
 
-Wispad 0.9.1 synchronise tous tes réglages entre tes appareils et protège la synchro en mode dossier.
+Wispad 0.9.1 synchronise tous tes réglages entre tes Mac et protège la synchro en mode dossier.
 
 **Amélioré**
-- **Tous les réglages se synchronisent** : voix, correction, relais, tons, sons, bulle, apparence et profil suivent d'un appareil à l'autre, Mac comme PC Windows, sauf ceux propres à l'appareil (micro, ouverture à la connexion, clés coupées) et la navigation. Un appareil qui rejoint un coffre prend les réglages déjà présents au lieu d'imposer les siens par défaut.
-- **Consommation de tous tes appareils** : les appels d'API (sans aucun texte) se synchronisent aussi, pour que Consommation compte la dépense de ton Mac et de ton PC.
+- **Tous les réglages se synchronisent** : voix, correction, relais, tons, sons, bulle, apparence et profil suivent d'un Mac à l'autre, sauf ceux propres à l'appareil (micro, ouverture à la connexion, clés coupées) et la navigation. Un appareil qui rejoint un coffre prend les réglages déjà présents au lieu d'imposer les siens par défaut.
+- **Consommation synchronisée** : les appels d'API (sans aucun texte) se synchronisent aussi, pour que Consommation cumule la dépense de tous tes appareils reliés au même coffre.
 
 **Corrigé**
 - **Synchro en mode dossier** : un disque retiré ou un partage démonté ne crée plus un coffre vide à la place du dossier choisi ; la synchro s'arrête avec un message clair et reprend quand le dossier revient.
-- **Dictées venues de Windows** : le statut « Collage envoyé » des premières versions Windows s'affiche correctement.
 
 ## 0.9.0 (27 novembre 2026)
 
-Wispad 0.9.0 ajoute les notes de réunion sans bot, la synchronisation chiffrée multiplateforme (texte seul, sans compte ni serveur) et durcit le pipeline audio et le presse-papiers.
+Wispad 0.9.0 ajoute les notes de réunion sans bot, la synchronisation chiffrée (texte seul, sans compte ni serveur) et durcit le pipeline audio et le presse-papiers.
 
 **Nouveau**
 - **Notes de réunion sans bot** : nouvel onglet « Réunions » dans Dictées pour enregistrer micro et audio système localement (CoreAudio sur macOS 14.2+, repli automatique sur le micro seul), prendre des notes rapides en direct, découper automatiquement les longues réunions pour la transcription et générer une synthèse Markdown avec tes clés API.
-- **Synchronisation chiffrée BYOS (texte seul)** : nouvel onglet Réglages › Synchro, 100 % facultatif et sans serveur Yatofix. Chiffrement de bout en bout AES-256-GCM vers un dossier synchronisé (iCloud Drive, OneDrive, Dropbox, Google Drive), Cloudflare R2 ou WebDAV, avec appairage par QR code (`wispad-sync://`) pour retrouver tes dictées, réunions, dictionnaire et réglages sur Mac, Windows 11 et iOS. Seul le texte est synchronisé (quelques Ko) : chaque fichier audio reste local sur l'appareil d'origine.
+- **Synchronisation chiffrée BYOS (texte seul)** : nouvel onglet Réglages › Synchro, 100 % facultatif et sans serveur Yatofix. Chiffrement de bout en bout AES-256-GCM vers un dossier synchronisé (iCloud Drive, OneDrive, Dropbox, Google Drive), Cloudflare R2 ou WebDAV, avec appairage rapide (`wispad-sync://`) pour retrouver tes dictées, réunions, dictionnaire et réglages entre tes Mac. Seul le texte est synchronisé (quelques Ko) : chaque fichier audio reste local sur le Mac d'origine.
 
 **Amélioré**
 - **Robustesse audio et presse-papiers** : protection contre les doublons de capture audio, rééchantillonnage fractionnaire 16 kHz propre, restauration fiable des types multiples du presse-papiers et protection du presse-papiers lors de la copie d'un lien d'appairage (`ConcealedType` et `TransientType`).
