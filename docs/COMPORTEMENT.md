@@ -1749,9 +1749,11 @@ diagnostic » (Aide et retours) met le même rapport dans le presse-papiers, dan
 par les versions de Wispad et de macOS ; au-delà de 40 000 octets (un ticket GitHub accepte 65 536 caractères), les
 tentatives les plus anciennes sont retirées, et une phrase le dit.
 
-## Synchronisation multiplateforme (BYOS)
+## Synchronisation chiffrée (BYOS)
 
-Réglages › Synchro : entièrement facultative, 100 % open source, sans compte ni serveur central Yatofix.
+Réglages › Synchro : entièrement facultative, 100 % open source, sans compte ni serveur central Yatofix. Wispad est
+distribué uniquement sur macOS pour le moment (les versions Windows, iPhone et iPad sont en cours de construction, le
+résultat n'étant pas encore satisfaisant).
 
 - **Texte seul chiffré de bout en bout (AES-256-GCM)** : synchronise uniquement le texte et ses métadonnées (dictées,
   notes de réunion, dictionnaire personnel, refus d'apprentissage et réglages portables). Aucun fichier audio WAV ni

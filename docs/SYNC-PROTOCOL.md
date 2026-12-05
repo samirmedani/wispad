@@ -1,6 +1,8 @@
 # Protocole WispadSync v1 (BYOS chiffré de bout en bout)
 
-Wispad est 100 % open source et n'héberge aucun serveur central. La synchronisation multiplateforme (macOS, Windows) est entièrement **facultative** et repose sur le stockage de l'utilisateur (**BYOS** : Bring Your Own Storage) avec chiffrement de bout en bout côté client.
+Wispad est 100 % open source et n'héberge aucun serveur central. La synchronisation est entièrement **facultative** et repose sur le stockage de l'utilisateur (**BYOS** : Bring Your Own Storage) avec chiffrement de bout en bout côté client.
+
+> **État des plateformes** : Wispad est distribué uniquement sur macOS pour le moment. Les versions Windows, iPhone et iPad sont en cours de construction : le mainteneur n'est pas encore satisfait de leur rendu et ne les publie pas tant qu'elles ne sont pas au niveau de la version Mac. Le protocole reste conçu pour accueillir plusieurs plateformes à terme.
 
 ## Principes
 

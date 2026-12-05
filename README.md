@@ -10,7 +10,7 @@
 
 <p align="center">
   <b>Parle, Wispad écrit.</b><br>
-  La dictée vocale open source pour macOS : double appui sur fn, et ton texte, déjà corrigé, s'écrit là où tu tapes.
+  La dictée vocale open source uniquement pour macOS : double appui sur fn, et ton texte, déjà corrigé, s'écrit là où tu tapes.
 </p>
 
 <p align="center">
@@ -46,9 +46,14 @@
   <a href="https://yatofix.com/wispad"><b>Site</b></a>
 </p>
 
-> *English: Wispad is open-source voice dictation for macOS. Double-press fn, speak, and the text is typed wherever
-> your cursor is, in any app, with automatic cleanup (punctuation, technical terms, spoken self-corrections, bullet
-> lists) in French and English. Bring your own API keys (xAI, OpenAI, DeepSeek) and pay each provider directly:
+> *Note sur les plateformes : Wispad est uniquement disponible sur macOS pour le moment. Les versions Windows, iPhone et
+> iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc je ne les
+> propose pas tant que le résultat n'est pas propre et au niveau de la version Mac.*
+>
+> *English: Wispad is open-source voice dictation for macOS only for now (Windows, iPhone and iPad versions are still
+> under construction, as I'm not satisfied with their quality yet). Double-press fn, speak, and the text is typed
+> wherever your cursor is, in any app, with automatic cleanup (punctuation, technical terms, spoken self-corrections,
+> bullet lists) in French and English. Bring your own API keys (xAI, OpenAI, DeepSeek) and pay each provider directly:
 > no Wispad server, no account, no telemetry. Actively maintained: new versions ship every week, and the app updates
 > itself in one click.*
 
@@ -359,7 +364,11 @@ Wispad te rend service ? Une ⭐ sur GitHub aide d'autres personnes à le trouve
 
 ## Roadmap
 
-Windows, dictée hors connexion, nouvelles langues, commandes vocales… Les pistes à venir sont sur
+Wispad est **uniquement disponible sur macOS** pour le moment. Les versions **Windows, iPhone et iPad** sont en cours
+de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles ne sont pas proposées tant
+que le résultat n'est pas propre et au niveau de la version Mac.
+
+Dictée hors connexion, nouvelles langues, commandes vocales… Les pistes à venir sont sur
 [yatofix.com/wispad](https://yatofix.com/wispad#roadmap), où chacun peut voter oui ou non. Rien n'y est daté : les
 plus demandées passent en premier. Une autre idée ? Ouvre une issue.
 
