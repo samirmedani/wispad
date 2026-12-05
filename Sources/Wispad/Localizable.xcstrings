@@ -17430,6 +17430,16 @@
         }
       }
     },
+    "« %@ » s'écrit maintenant « %@ ».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” is now spelled “%2$@”."
+          }
+        }
+      }
+    },
     "« 24 octobre 2026 » plutôt que « 24/10/2026 », « 3 novembre » plutôt que « 03/11 ».": {
       "localizations": {
         "en": {

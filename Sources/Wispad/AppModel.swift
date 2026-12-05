@@ -1580,9 +1580,20 @@ final class AppModel {
         audio.prepareVoiceIsolation()
     }
 
-    /// Ajout à la main dans l'écran Dictionnaire : le mot est noté « ajouté par toi ».
+    /// Ajout à la main dans l'écran Dictionnaire : le mot est noté « ajouté par toi ». Un terme déjà présent à la
+    /// casse près n'est jamais ignoré en silence : une autre écriture remplace l'ancienne, la même est signalée.
     func addTerm(_ term: String) {
-        persist("ajout au dictionnaire") { try store.addTerm(term, origin: .user) }
+        let cleaned = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        if let existing = dictionary.first(where: { $0.term.caseInsensitiveCompare(cleaned) == .orderedSame }) {
+            if existing.term == cleaned {
+                statusBanner = String(localized: "« \(cleaned) » est déjà dans le dictionnaire.")
+            } else if renameTerm(existing, to: cleaned) {
+                statusBanner = String(localized: "« \(existing.term) » s'écrit maintenant « \(cleaned) ».")
+            }
+            return
+        }
+        persist("ajout au dictionnaire") { try store.addTerm(cleaned, origin: .user) }
         reloadDictionary()
         sync.scheduleSyncIfEnabled(model: self)
     }

@@ -1067,7 +1067,9 @@ les données conservées ni l'ordre des termes transmis aux fournisseurs.
 Écran Dictionnaire : une seule liste pour les mots, les noms et les expressions, dans une table Terme / Origine /
 Ajouté le / Dictées ; une expression longue passe à la ligne dans sa colonne. Un seul champ d'ajout, qui grandit
 avec le texte jusqu'à cinq lignes (Option-Retour pour une nouvelle ligne, Retour pour ajouter). Aucune limite de
-longueur n'est ajoutée. Ajouter un terme remet les filtres à Tous / Toute période pour qu'il reste visible. La
+longueur n'est ajoutée. Ajouter un terme remet les filtres à Tous / Toute période pour qu'il reste visible. Un
+terme déjà présent à la casse près n'est jamais ignoré en silence : écrit autrement (« kalo » → « Kalo »), il
+remplace l'ancienne écriture en gardant son origine et sa date ; écrit pareil, un bandeau dit qu'il y est déjà. La
 recherche est temporaire ; origine et période sont mémorisées. Les filtres se croisent, avec un compteur de
 résultats et un bouton de réinitialisation. (Les anciennes sections Mots et Expressions et phrases sont réunies ;
 leur réglage `dictionaryKind` reste enregistré pour une version précédente.)

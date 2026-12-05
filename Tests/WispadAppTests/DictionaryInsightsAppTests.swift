@@ -186,6 +186,24 @@ struct DictionaryInsightsAppTests {
         #expect(await f.insights().isEmpty)
     }
 
+    @Test func addingAKnownTermIsNeverSilent() throws {
+        let f = try InsightsFixture()
+        defer { f.dispose() }
+        try f.model.store.addTerm("Kalo", origin: .unknown)
+        f.model.reloadDictionary()
+        let kalo = try #require(f.model.dictionary.first)
+
+        f.model.addTerm("Kalo")
+        #expect(f.model.dictionary.map(\.term) == ["Kalo"])
+        #expect(f.model.statusBanner?.contains("déjà") == true)
+
+        f.model.addTerm(" KALO ")
+        let renamed = try #require(f.model.dictionary.first)
+        #expect(f.model.dictionary.count == 1)
+        #expect(renamed.id == kalo.id)
+        #expect(renamed.term == "KALO")
+    }
+
     @Test func renamingToATakenTermIsRefused() throws {
         let f = try InsightsFixture()
         defer { f.dispose() }
