@@ -1134,7 +1134,8 @@ fait et les résultats locaux ne constituent pas une mesure de la qualité de Je
 ## Reprise après erreur
 
 - Fin d'écoute encore parlée : les derniers paquets micro continuent d'alimenter le flux et le fichier jusqu'à
-  30 ms de silence observé, pendant 180 ms au maximum. Sans paquet récent ou après une pause déjà silencieuse,
+  150 ms de silence observé (plus que la coupure d'une consonne au milieu d'un mot), pendant 600 ms au maximum.
+  Un mot commencé au relâchement finit donc d'être entendu. Sans paquet récent ou après une pause déjà silencieuse,
   l'arrêt reste immédiat. La demande d'arrêt passe la bulle en traitement ; ses délais se mesurent dès le
   relâchement, y compris cette protection. Une annulation ou un arrêt forcé n'attend pas la fin de voix.
   Un nouveau geste coupe cette prolongation et attend seulement que ce micro soit fermé, jamais la transcription ou la correction

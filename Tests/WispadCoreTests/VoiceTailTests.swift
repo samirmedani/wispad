@@ -21,10 +21,28 @@ struct VoiceTailTests {
         #expect(tail.needsMoreAudio(at: 1))
         tail.note(rms: 0, at: 1.01)
         #expect(tail.needsMoreAudio(at: 1.01))
-        tail.note(rms: 0, at: 1.02)
-        #expect(tail.needsMoreAudio(at: 1.02))
-        tail.note(rms: 0, at: 1.04)
-        #expect(!tail.needsMoreAudio(at: 1.04))
+        tail.note(rms: 0, at: 1.10)
+        #expect(tail.needsMoreAudio(at: 1.10))
+        tail.note(rms: 0, at: 1.16)
+        #expect(!tail.needsMoreAudio(at: 1.16))
+    }
+
+    /// « ven… » relâché pendant la coupure du « t » : la fin du mot reste attendue, puis le silence ferme le micro.
+    @Test func aConsonantGapInsideAWordDoesNotCloseTheTail() {
+        var tail = VoiceTail()
+        var time = 1.0
+        for _ in 0..<20 { tail.note(rms: 0.1, at: time); time += 0.01 }
+        for _ in 0..<8 { tail.note(rms: 0, at: time); time += 0.01 }
+        #expect(tail.needsMoreAudio(at: time - 0.01))
+        for _ in 0..<15 { tail.note(rms: 0.08, at: time); time += 0.01 }
+        #expect(tail.needsMoreAudio(at: time - 0.01))
+        for _ in 0..<16 { tail.note(rms: 0, at: time); time += 0.01 }
+        #expect(!tail.needsMoreAudio(at: time - 0.01))
+    }
+
+    @Test func theWaitStaysBoundedBelowASecond() {
+        #expect(VoiceTail.maximumWait <= 0.6)
+        #expect(VoiceTail.quietSeconds < VoiceTail.maximumWait)
     }
 
     @Test func aLongFinalPauseAddsNoWait() {
