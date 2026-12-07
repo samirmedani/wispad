@@ -2,9 +2,11 @@ import Foundation
 
 /// Garde seulement l'énergie récente du micro, jamais les échantillons ni les mots.
 /// Une fin encore parlée peut recevoir quelques paquets de plus avant de fermer le micro.
+/// Le silence exigé dépasse la coupure d'une consonne (« t », « p ») : un mot relâché en cours (« vente ») finit
+/// d'être entendu au lieu d'être deviné à partir de sa première syllabe.
 public struct VoiceTail: Sendable {
-    public static let maximumWait: TimeInterval = 0.18
-    public static let quietSeconds: TimeInterval = 0.03
+    public static let maximumWait: TimeInterval = 0.6
+    public static let quietSeconds: TimeInterval = 0.15
     private static let freshSeconds: TimeInterval = 0.10
     private static let minimumRMS = 0.0015
     private var peak = 0.0

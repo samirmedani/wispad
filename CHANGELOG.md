@@ -7,6 +7,13 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.3 (7 décembre 2026)
+
+Wispad 0.9.3 n'avale plus le dernier mot quand on relâche le raccourci un peu tôt.
+
+**Corrigé**
+- **Dernier mot coupé** : si tu relâches le raccourci pendant que tu finis ton mot, Wispad écoute encore un court instant, sans rien afficher, jusqu'à la fin du mot (0,6 s au plus). Un mot comme « vente » n'est plus deviné à partir de sa première syllabe. Quand tu t'es déjà tu, l'arrêt reste immédiat.
+
 ## 0.9.2 (5 décembre 2026)
 
 Wispad 0.9.2 rend l'ajout au dictionnaire clair.
