@@ -7,6 +7,13 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.4 (10 décembre 2026)
+
+Wispad 0.9.4 vérifie ses mises à jour par yatofix.com, qui compte les Mac actifs sans identifiant.
+
+**Changé**
+- **Mises à jour** : la recherche de nouvelle version passe d'abord par yatofix.com, qui relaie la réponse de GitHub et compte les Mac qui utilisent Wispad : un par adresse IP et par jour, sans identifiant, IP jamais gardée en clair, versions publiées seulement. Si yatofix.com ne répond pas, Wispad demande directement à GitHub, comme avant. Les notes de version et le téléchargement restent sur GitHub.
+
 ## 0.9.3 (7 décembre 2026)
 
 Wispad 0.9.3 n'avale plus le dernier mot quand on relâche le raccourci un peu tôt.
