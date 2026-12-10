@@ -148,7 +148,28 @@ public enum ReleaseCheckResult: Equatable, Sendable {
 /// Vérification des releases : l'adresse interrogée, la lecture de la réponse et le délai avant la suivante.
 public enum ReleaseCheck {
     public static let repository = BuildFreshnessCheck.repository
+    /// Repli direct sur GitHub si le relais est indisponible.
     public static let latestURL = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+    /// Vérification de la dernière release via le relais qui compte les installations actives.
+    public static func countedLatestURL(version: String, kind: BuildKind) -> URL {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "yatofix.com"
+        components.path = "/api/wispad/latest"
+        components.queryItems = [
+            URLQueryItem(name: "v", value: version.isEmpty ? "inconnue" : version),
+            URLQueryItem(name: "kind", value: kind == .release ? "release" : "development"),
+        ]
+        return components.url!
+    }
+
+    /// Toute réponse du relais sans release lisible (panne, limite, page d'erreur d'un intermédiaire) : la même demande
+    /// part directement à GitHub, pour qu'une panne de yatofix.com ne bloque jamais les mises à jour.
+    public static func shouldFallBack(_ result: ReleaseCheckResult) -> Bool {
+        if case .release = result { return false }
+        return true
+    }
+
     /// Versions sautées montrées au plus, et releases lues pour les trouver (une seule requête).
     public static let maximumMissed = 30
     /// Les 30 dernières releases : notes des versions sautées, dans la fenêtre de mise à jour.

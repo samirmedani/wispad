@@ -1608,13 +1608,18 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
   « À jour » ou « N commits de retard » (« 1 commit de retard ») sur la branche `main` du dépôt public.
   Un clic sur le retard ouvre la page des commits. Le build local reste identifié comme tel ; son bouton de mise
   à jour ouvre la page GitHub, sans remplacer le build de développement automatiquement.
-- **Vérification**, seul contact hors des fournisseurs : tous les builds lisent
-  `GET https://api.github.com/repos/samirmedani/wispad/releases/latest`. Un build de développement consulte aussi
-  `GET https://api.github.com/repos/samirmedani/wispad/compare/<commit>...main` (le retard est le champ `ahead_by`)
-  si aucune release plus récente n'est proposée et que GitHub ne limite pas les recherches.
-  API publique, sans clé ni cookie, avec l'en-tête User-Agent demandé par GitHub ; 5 s après le lancement, puis
-  toutes les 6 heures, 8 s au plus par requête. Rien d'autre n'est envoyé (pour un build de développement, le commit de la
-  version, dans l'adresse). Ni le démarrage ni la dictée n'attendent cette requête.
+- **Vérification** : tous les builds transmettent leur version installée et leur type (release ou développement)
+  à yatofix.com, qui relaie la réponse de GitHub et compte uniquement les versions publiées, à raison d'un Mac par
+  adresse IP et par jour, sans identifiant ni conservation de l'IP en clair. Toute réponse du relais sans release
+  lisible (pas de réponse, délai dépassé, erreur serveur, limite, page d'erreur) renvoie la même demande directement
+  à l'API publique de GitHub : une panne de yatofix.com ne bloque jamais les mises à jour. L'historique et les notes
+  d'une version donnée sont lus directement sur GitHub. Rien d'autre n'est envoyé (pour un build de développement,
+  le commit de la version, dans l'adresse de comparaison).
+  Un build de développement consulte aussi `GET https://api.github.com/repos/samirmedani/wispad/compare/<commit>...main`
+  (le retard est le champ `ahead_by`) si aucune release plus récente n'est proposée et que l'API ne limite pas les
+  recherches. La vérification se fait sans clé ni cookie, avec l'en-tête User-Agent demandé par GitHub, 5 s après
+  le lancement puis toutes les 6 heures, avec 8 s au plus par requête. Le démarrage et la dictée continuent
+  pendant la vérification.
 - **Rechercher une mise à jour** : la flèche ↻ au bout de la pastille de version (barre latérale) et Réglages › Aide ›
   Mises à jour lancent tout de suite la même recherche ; la vérification automatique continue à son rythme. Une
   recherche à la fois, au plus une par minute (boutons grisés pendant la pause) ; limite de l'API atteinte : pas avant

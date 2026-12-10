@@ -83,6 +83,25 @@ struct ReleaseCheckTests {
         #expect(ReleaseCheck.latestURL.absoluteString == "https://api.github.com/repos/samirmedani/wispad/releases/latest")
     }
 
+    @Test func countedLatestURLIncludesVersionAndBuildKind() {
+        #expect(ReleaseCheck.countedLatestURL(version: "1.2.3", kind: .release).absoluteString
+                == "https://yatofix.com/api/wispad/latest?v=1.2.3&kind=release")
+        #expect(ReleaseCheck.countedLatestURL(version: "1.2.4", kind: .development).absoluteString
+                == "https://yatofix.com/api/wispad/latest?v=1.2.4&kind=development")
+        #expect(ReleaseCheck.countedLatestURL(version: "", kind: .release).absoluteString
+                == "https://yatofix.com/api/wispad/latest?v=inconnue&kind=release")
+    }
+
+    @Test func fallsBackToGitHubUnlessTheRelayGivesARelease() throws {
+        let release = try #require(readRelease(Self.latest))
+        #expect(ReleaseCheck.shouldFallBack(.unreachable))
+        #expect(ReleaseCheck.shouldFallBack(result("", status: 502)))
+        #expect(ReleaseCheck.shouldFallBack(.rateLimited(retryAfter: 120)))
+        #expect(ReleaseCheck.shouldFallBack(result("<html>blocked</html>", status: 403)))
+        #expect(ReleaseCheck.shouldFallBack(.unusable))
+        #expect(!ReleaseCheck.shouldFallBack(.release(release)))
+    }
+
     /// Limite de l'API publique (60 demandes par heure sans clé) : rien ne s'affiche, nouvel essai plus tard.
     @Test func rateLimitIsSilentAndRetriesLater() {
         let limited = result(#"{"message":"API rate limit exceeded for 203.0.113.7."}"#, status: 403, reset: "1001800")
