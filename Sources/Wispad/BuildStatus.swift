@@ -26,7 +26,7 @@ final class BuildStatus {
     /// Appelé à chaque vérification qui trouve une version plus récente ; le rappel n'a lieu qu'une fois par version.
     @ObservationIgnored var onAvailable: (@MainActor (ReleaseInfo) -> Void)?
     /// Lecture de la dernière release ; remplacée dans les tests, qui n'ont jamais de réseau.
-    @ObservationIgnored var fetchLatest: @Sendable () async -> ReleaseCheckResult = { await BuildStatus.fetchLatestRelease() }
+    @ObservationIgnored var fetchLatest: @Sendable () async -> ReleaseCheckResult
     /// Comparaison du commit public ; remplacée dans les tests, y compris pour un commit local inconnu de GitHub.
     @ObservationIgnored var fetchFreshness: @Sendable (URL) async -> BuildFreshness = { await BuildStatus.fetchBuildFreshness($0) }
     /// Versions publiées depuis celle qui tourne, jusqu'à la plus récente, la plus récente d'abord : lues dès qu'une
@@ -52,6 +52,9 @@ final class BuildStatus {
         version = info?["CFBundleShortVersionString"] as? String
         commit = BuildFreshnessCheck.shortCommit(info?[Self.commitInfoKey] as? String)
         kind = BuildKind(info: info)
+        fetchLatest = { [version, kind] in
+            await BuildStatus.fetchLatestRelease(version: version ?? "", kind: kind)
+        }
     }
 
     /// « Wispad 0.1.2 » pour une release ; « Wispad 0.1.0 · abc1234 » pour un build de développement, sans commit si
@@ -188,12 +191,19 @@ final class BuildStatus {
         if let available { onAvailable?(available) }
     }
 
-    /// `GET /repos/samirmedani/wispad/releases/latest`, sans clé ni cookie, 8 s au plus.
-    nonisolated static func fetchLatestRelease() async -> ReleaseCheckResult {
+    /// Relais yatofix.com d'abord, puis GitHub en cas de panne, sans clé ni cookie et 8 s au plus par requête.
+    nonisolated static func fetchLatestRelease(version: String, kind: BuildKind) async -> ReleaseCheckResult {
         let session = URLSession(configuration: githubConfiguration(timeout: ReleaseCheck.timeout))
         defer { session.finishTasksAndInvalidate() }
+
+        let result = await fetchLatestRelease(at: ReleaseCheck.countedLatestURL(version: version, kind: kind), using: session)
+        guard ReleaseCheck.shouldFallBack(result), !Task.isCancelled else { return result }
+        return await fetchLatestRelease(at: ReleaseCheck.latestURL, using: session)
+    }
+
+    private nonisolated static func fetchLatestRelease(at url: URL, using session: URLSession) async -> ReleaseCheckResult {
         do {
-            let (data, response) = try await session.data(for: githubRequest(ReleaseCheck.latestURL))
+            let (data, response) = try await session.data(for: githubRequest(url))
             let http = response as? HTTPURLResponse
             return ReleaseCheck.result(
                 statusCode: http?.statusCode ?? 0,

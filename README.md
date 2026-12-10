@@ -227,9 +227,10 @@ ce qu'est une clé API et où la créer : [yatofix.com/wispad](https://yatofix.c
 
 - 🚫 **Pas de serveur Wispad** : il n'y en a pas. Ta voix va seulement au fournisseur que tu as choisi.
 - 👤 **Pas de compte**, pas d'inscription.
-- 📵 **Pas de télémétrie** : ni statistiques ni journal envoyés. En dehors de tes fournisseurs, Wispad ne contacte
-  que GitHub : son API publique, pour savoir si une nouvelle version est publiée (sans clé ni cookie), et le
-  téléchargement de cette version quand tu cliques sur « Mettre à jour ».
+- 📵 **Pas de télémétrie** : ni statistiques d'usage ni journal envoyés. En dehors de tes fournisseurs, Wispad demande
+  la dernière version à yatofix.com, qui relaie GitHub et compte les Mac actifs (un par adresse IP et par jour, sans
+  identifiant, IP jamais gardée en clair) ; GitHub sert de repli, des notes de version et du téléchargement quand tu
+  cliques sur « Mettre à jour ».
 - 🧠 **Profil calculé sur ton Mac** : seule l'analyse par sujets, si tu l'allumes et la lances, envoie ton
   historique à ton service de correction, après t'en avoir annoncé le coût.
 - 💻 **Historique et audio sur ton Mac**, avec une durée de conservation de l'audio réglable. Les journaux ne
@@ -376,6 +377,8 @@ plus demandées passent en premier. Une autre idée ? Ouvre une issue.
 
 - [@samirmedani](https://github.com/samirmedani) : mainteneur.
 - Claude (Anthropic) : assistant de développement.
+- Gemini Neon (Google) : assistant de développement (compteur des Mac actifs côté yatofix.com, maquettes).
+- Codex (OpenAI) : assistant de développement (vérification des mises à jour par yatofix.com).
 
 Pour contribuer à ton tour : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 
