@@ -1336,9 +1336,11 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
 - Durée ou nombre de mots abîmés dans la base locale : affichés bornés ; une durée illisible compte pour 0.
 - Base locale tenue en écriture par un autre programme (autre Wispad ouvert, outil qui l'inspecte) : Wispad démarre
   quand même et affiche l'historique ; une base à jour s'ouvre sans rien y écrire (seul le premier lancement d'une
-  version qui la fait évoluer doit y écrire). Une écriture (dictée, mot, appel, ménage des audios expirés, fait d'un
-  seul bloc) attend jusqu'à 2 s que la base se libère ; deux Wispad ouverts écrivent ainsi chacun leur tour, sans
-  rien perdre.
+  version qui la fait évoluer doit y écrire). Une nouvelle dictée ou un appel attend jusqu’à 2 s. Les suppressions,
+  le ménage groupé et les modifications de réunion attendent au plus 75 ms le verrou SQLite. En cas d’échec,
+  la liste, la lecture et les audios restent intacts. Un message invite à réessayer. Même après un collage réussi,
+  l’audio ne disparaît qu’après confirmation de l’écriture de l’état et du retrait de son lien dans la base.
+- La durée de conservation des audios est réglable seulement en mode temporaire.
 - Sélection annoncée par l'app où l'on dicte : illisible, l'extrait autour du curseur part du début du champ, comme
   sans sélection ; démesurée, il s'arrête à la fin du champ.
 - Commande du coffre de secrets qui se termine sans lire la clé : « Impossible d'enregistrer la clé dans ton coffre

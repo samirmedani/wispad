@@ -13671,6 +13671,16 @@
         }
       }
     },
+    "Suppression impossible. Les données sont conservées. Réessaie dans un instant.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t delete. Your data has been kept. Try again in a moment."
+          }
+        }
+      }
+    },
     "Supprimer": {
       "localizations": {
         "en": {
@@ -15284,6 +15294,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "A CSV file for a spreadsheet: time, service, model, duration, tokens and cost of each call. Nothing dictated."
+          }
+        }
+      }
+    },
+    "Un fichier audio n’a pas pu être effacé de ce Mac.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An audio file could not be deleted from this Mac."
           }
         }
       }

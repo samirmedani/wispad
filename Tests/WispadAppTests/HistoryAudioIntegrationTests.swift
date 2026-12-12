@@ -90,6 +90,35 @@ private final class HistoryAudioIntegrationFixture {
 
 @MainActor
 struct HistoryAudioIntegrationTests {
+    @Test func lockedDatabaseKeepsSelectionFileAndHistoryUntilDeletionCommits() throws {
+        let fixture = try HistoryAudioIntegrationFixture()
+        defer { fixture.dispose() }
+        let record = try fixture.record(id: "locked", expiresAt: .distantPast)
+        let model = fixture.model
+        model.play(record)
+        let path = try #require(record.audioPath)
+        let database = fixture.directory.appendingPathComponent(AppIdentity.databaseName)
+        var connection: OpaquePointer?
+        try #require(sqlite3_open(database.path, &connection) == SQLITE_OK)
+        defer { sqlite3_close(connection) }
+        try #require(sqlite3_exec(connection, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK)
+        let start = ContinuousClock.now
+        model.deleteHistory(record)
+        model.deleteAllHistory()
+        model.purgeAudio()
+        #expect(start.duration(to: .now) < .seconds(1))
+        #expect(model.statusBanner != nil)
+        #expect(model.history.map(\.id) == [record.id])
+        #expect(model.historyPlayer.isPlaying)
+        #expect(try model.store.dictations().first?.audioPath == path)
+        #expect(FileManager.default.fileExists(atPath: path))
+        try #require(sqlite3_exec(connection, "ROLLBACK", nil, nil, nil) == SQLITE_OK)
+        model.deleteHistory(record)
+        #expect(model.history.isEmpty)
+        #expect(try model.store.dictations().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
     @Test func leavingHistoryStopsAndReleasesPlaybackButKeepsTheRecording() throws {
         let fixture = try HistoryAudioIntegrationFixture()
         defer { fixture.dispose() }

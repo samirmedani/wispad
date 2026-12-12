@@ -616,7 +616,6 @@ final class AppModel {
 
     /// Retire un mot par son nom (menu de la barre : mot appris à tort).
     func removeTerm(named term: String) {
-        recentlyLearned.removeAll { $0 == term }
         guard let entry = dictionary.first(where: { $0.term.caseInsensitiveCompare(term) == .orderedSame }) else { return }
         deleteTerm(entry)
     }
@@ -624,6 +623,7 @@ final class AppModel {
     /// Non dans la bulle : le mot sort du dictionnaire et ne sera plus proposé.
     func refuseLearnedTerm(_ term: String) {
         removeTerm(named: term)
+        guard !dictionary.contains(where: { $0.term.caseInsensitiveCompare(term) == .orderedSame }) else { return }
         persist("refus d'un mot") { try store.rememberRefusal(term) }
         insightsInputsRevision &+= 1
         sync.scheduleSyncIfEnabled(model: self)
@@ -1611,32 +1611,47 @@ final class AppModel {
         return dictionary.first { $0.term.caseInsensitiveCompare(cleaned) == .orderedSame }.map { .added(id: $0.id) }
     }
 
+    private func confirmDeletion(_ action: String, _ work: () throws -> Void) -> Bool {
+        guard persist(action, work) else {
+            statusBanner = String(localized: "Suppression impossible. Les données sont conservées. Réessaie dans un instant.")
+            return false
+        }
+        return true
+    }
+
     func deleteTerm(_ entry: DictionaryEntry) {
-        persist("retrait du dictionnaire") { try store.deleteTerm(id: entry.id) }
+        guard confirmDeletion("retrait du dictionnaire", { try store.deleteTerm(id: entry.id) }) else { return }
+        recentlyLearned.removeAll { $0.caseInsensitiveCompare(entry.term) == .orderedSame }
         dictionary.removeAll { $0.id == entry.id }
         sync.scheduleSyncIfEnabled(model: self)
     }
 
     func deleteHistory(_ record: DictationRecord) {
+        guard confirmDeletion("suppression d'une dictée", { try store.deleteDictation(id: record.id) }) else { return }
         if historyPlayer.recordID == record.id { historyPlayer.close() }
-        if let path = record.audioPath {
-            try? FileManager.default.removeItem(atPath: path)
-        }
-        persist("suppression d'une dictée") { try store.deleteDictation(id: record.id) }
+        if let path = record.audioPath { removeLocalAudio(at: path) }
         history.removeAll { $0.id == record.id }
         sync.scheduleSyncIfEnabled(model: self)
     }
 
     func deleteAllHistory() {
+        guard confirmDeletion("suppression de l'historique", { try store.deleteAllDictations() }) else { return }
         historyPlayer.close()
         for record in history {
-            if let path = record.audioPath {
-                try? FileManager.default.removeItem(atPath: path)
-            }
+            if let path = record.audioPath { removeLocalAudio(at: path) }
         }
-        persist("suppression de l'historique") { try store.deleteAllDictations() }
         history.removeAll()
         sync.scheduleSyncIfEnabled(model: self)
+    }
+
+    func removeLocalAudio(at path: String) {
+        do {
+            try FileManager.default.removeItem(atPath: path)
+        } catch CocoaError.fileNoSuchFile {
+            return
+        } catch {
+            statusBanner = String(localized: "Un fichier audio n’a pas pu être effacé de ce Mac.")
+        }
     }
 
     /// Note ce qui a vraiment été dit, avec ce que Wispad a entendu et écrit et une copie de l'audio.
@@ -1790,16 +1805,15 @@ final class AppModel {
             maxBytes: max(1_000_000, settings.maxStorageMB * 1_048_576)
         )
         guard !victims.isEmpty else { return }
+        guard confirmDeletion("purge des audios", { try store.clearAudio(ids: victims) }) else { return }
         if let id = historyPlayer.recordID, victims.contains(id) { historyPlayer.close() }
         // Audio de chaque dictée, lu une fois : chercher chaque victime dans tout l'historique était quadratique.
         let audioPaths = Dictionary(history.map { ($0.id, $0.audioPath) }, uniquingKeysWith: { first, _ in first })
         for id in victims {
             if let path = audioPaths[id] ?? nil {
-                try? FileManager.default.removeItem(atPath: path)
+                removeLocalAudio(at: path)
             }
         }
-        // Une seule écriture pour tous : une par audio attendait chaque fois une base occupée (2 s), sur ce fil.
-        persist("purge des audios") { try store.clearAudio(ids: victims) }
         reloadHistory()
     }
 

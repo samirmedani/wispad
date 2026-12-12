@@ -1043,7 +1043,7 @@ final class DictationCoordinator {
             model.reloadHistory()
             return
         }
-        model.persist("statut d'une dictée") {
+        let deliverySaved = model.persist("statut d'une dictée") {
             try model.store.updateDelivery(
                 id: record.id, status: status.rawValue,
                 targetApp: context.appName, targetBundle: context.bundleID,
@@ -1052,7 +1052,11 @@ final class DictationCoordinator {
                 preserveUnknownTarget: false
             )
         }
-        applyRetention(recordID: record.id, url: url, status: status, model: model)
+        if deliverySaved {
+            applyRetention(recordID: record.id, url: url, status: status, model: model)
+        } else {
+            model.statusBanner = String(localized: "L'enregistrement local a échoué.")
+        }
         model.reloadHistory()
         model.sync.scheduleSyncIfEnabled(model: model)
         LatencyLog.append(
@@ -1503,8 +1507,11 @@ final class DictationCoordinator {
     private func applyRetention(recordID: String, url: URL?, status: InsertionStatus, model: AppModel) {
         let succeeded = status == .inserted
         if RetentionPolicy.shouldDeleteImmediately(mode: model.settings.retention, insertionSucceeded: succeeded) {
-            delete(url)
-            model.persist("conservation de l'audio") { try model.store.updateAudio(id: recordID, path: nil, expiresAt: nil) }
+            if model.persist("conservation de l'audio", { try model.store.clearAudio(ids: [recordID]) }) {
+                if let url { model.removeLocalAudio(at: url.path) }
+            } else {
+                model.statusBanner = String(localized: "L'enregistrement local a échoué.")
+            }
             return
         }
         let expiry = RetentionPolicy.expiry(

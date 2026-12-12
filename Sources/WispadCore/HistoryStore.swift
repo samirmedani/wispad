@@ -149,6 +149,7 @@ public enum StoreError: Error, CustomStringConvertible {
 }
 
 public final class HistoryStore: @unchecked Sendable {
+    private static let busyTimeout: Int32 = 2_000
     private var db: OpaquePointer?
     private let queue = DispatchQueue(label: "com.yatofix.wispad.sqlite")
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -175,7 +176,7 @@ public final class HistoryStore: @unchecked Sendable {
                 }
             }
         }
-        sqlite3_busy_timeout(connection, 2_000)
+        sqlite3_busy_timeout(connection, Self.busyTimeout)
         try execute("PRAGMA journal_mode = WAL;")
         if path != ":memory:", !path.isEmpty {
             for suffix in ["-wal", "-shm"] {
@@ -666,7 +667,7 @@ public final class HistoryStore: @unchecked Sendable {
     /// audio attendait chaque fois une base occupée (jusqu'à 2 s), sur le fil principal. Tout ou rien.
     public func clearAudio(ids: [String]) throws {
         guard !ids.isEmpty else { return }
-        try transaction {
+        try transaction(interactive: true) {
             for id in ids {
                 try runOnQueue("UPDATE dictations SET audio_path = NULL, audio_expires_at = NULL WHERE id = ?;") { statement in
                     bind(id, at: 1, statement)
@@ -677,7 +678,7 @@ public final class HistoryStore: @unchecked Sendable {
 
     public func deleteDictation(id: String) throws {
         let now = Date().timeIntervalSince1970
-        try transaction {
+        try transaction(interactive: true) {
             // La clé étrangère supprime aussi les traces, dans la même opération SQLite.
             try runOnQueue("DELETE FROM dictations WHERE id = ?;") { statement in
                 bind(id, at: 1, statement)
@@ -690,7 +691,7 @@ public final class HistoryStore: @unchecked Sendable {
 
     public func deleteAllDictations() throws {
         let now = Date().timeIntervalSince1970
-        try transaction {
+        try transaction(interactive: true) {
             let ids = try queryOnQueue("SELECT id FROM dictations;") { column(0, $0) }
             try executeOnQueue("DELETE FROM dictations;")
             try? executeOnQueue("DELETE FROM dictations_fts;")
@@ -975,7 +976,7 @@ public final class HistoryStore: @unchecked Sendable {
 
     public func deleteTerm(id: String) throws {
         let now = Date().timeIntervalSince1970
-        try transaction {
+        try transaction(interactive: true) {
             try runOnQueue("DELETE FROM dictionary WHERE id = ?;") { statement in
                 bind(id, at: 1, statement)
             }
@@ -1011,7 +1012,7 @@ public final class HistoryStore: @unchecked Sendable {
     }
 
     public func upsertMeeting(_ meeting: MeetingRecord) throws {
-        try transaction {
+        try transaction(interactive: true) {
             try runOnQueue(
                 """
                 INSERT INTO meetings (
@@ -1048,7 +1049,7 @@ public final class HistoryStore: @unchecked Sendable {
 
     public func deleteMeeting(id: String) throws {
         let now = Date().timeIntervalSince1970
-        try transaction {
+        try transaction(interactive: true) {
             try runOnQueue("DELETE FROM meetings WHERE id = ?;") { bind(id, at: 1, $0) }
             try recordTombstoneOnQueue(entityType: "meeting", entityID: id, at: now)
             try markOutboxOnQueue(entityType: "meeting", entityID: id)
@@ -1900,8 +1901,12 @@ public final class HistoryStore: @unchecked Sendable {
         return rows
     }
 
-    private func transaction<T>(_ operation: () throws -> T) throws -> T {
+    private func transaction<T>(interactive: Bool = false, _ operation: () throws -> T) throws -> T {
         try queue.sync {
+            // Les actions réessayables de l'interface doivent rendre la main même si un autre
+            // processus tient le verrou. Les écritures de dictée conservent leur attente habituelle.
+            if interactive { sqlite3_busy_timeout(db, 75) }
+            defer { if interactive { sqlite3_busy_timeout(db, Self.busyTimeout) } }
             try executeOnQueue("BEGIN IMMEDIATE TRANSACTION;")
             do {
                 let result = try operation()

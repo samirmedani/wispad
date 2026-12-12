@@ -219,6 +219,7 @@ struct SettingsView: View {
                 get: { model.settings.temporaryHours },
                 set: { model.settings.temporaryHours = $0; model.saveSettings() }
             ), in: AppSettings.temporaryHoursRange)
+            .disabled(model.settings.retention != .temporary)
             Stepper("Plafond audio : \(model.settings.maxStorageMB) Mo", value: Binding(
                 get: { model.settings.maxStorageMB },
                 set: { model.settings.maxStorageMB = $0; model.saveSettings(); model.purgeAudio() }
