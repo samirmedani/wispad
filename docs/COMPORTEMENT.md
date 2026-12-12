@@ -14,7 +14,9 @@ Raccourci par défaut : fn seule. Wispad intercepte la touche fn pour que macOS 
 - **Maj pour envoyer** (Réglages › Général, actif par défaut) : Maj enfoncée pendant un maintien arrête la dictée,
   comme relâcher le raccourci ; en mains libres, Maj + raccourci l'arrête. Le texte se colle une fois Maj relâchée,
   puis Entrée part seule (sans Maj), dans la même app toujours au premier plan, seulement si le texte est arrivé dans
-  le champ et que rien n'a été tapé ni cliqué depuis l'arrêt. Jamais après une sélection réécrite sur consigne. ■ de la
+  le champ et que rien n'a été tapé ni cliqué depuis l'arrêt. Un simple envoi de ⌘V sans confirmation,
+  un autre champ actif ou une frappe pendant l’attente de Maj retient Entrée. Le collage lui-même n’est jamais
+  rejoué automatiquement. Jamais après une sélection réécrite sur consigne. ■ de la
   bulle ou « Terminer la dictée » du menu avec Maj tenue font de même. Au repos, Maj + fn ne démarre rien (sélection ⇧ fn ←).
 - Échap pendant l'écoute, ✕ ou Annuler : abandon sans rien insérer. Échap est alors avalé et n'atteint pas l'app.
   Pendant la transcription ou un message d'erreur, Échap annule aussi (rien n'est collé) mais reste à l'app ;
@@ -132,20 +134,16 @@ dans le Finder). Sur un clavier AZERTY ou QWERTZ, c'est la même touche V.
 ## Historique
 
 - Une dictée par ligne, groupées par jour (Aujourd'hui, Hier, puis la date), de la plus récente à la plus ancienne.
-- Un texte coupé à quatre lignes montre « Afficher tout » ; le bouton n'apparaît que si la coupure est réelle à la
-  largeur de la fenêtre.
-- Survol d'un texte coupé : la ligne s'ouvre en entier si la souris s'y arrête 0,5 s ; un passage rapide n'ouvre
-  rien. Elle se referme quand la souris s'en va, sauf si elle a été ouverte par « Afficher tout » (« Réduire » la
-  referme). À l'ouverture, le texte complet est mis en page une fois et seule sa hauteur visible s'agrandit (fondu en
-  bas tant qu'il est coupé). Le texte se sélectionne une fois ouvert. Sans animation avec « Réduire les animations ».
-  Sur macOS 15 et plus, aucun agrandissement automatique pendant le défilement : le délai repart à l'arrêt.
-- Au survol : copier, retranscrire et écouter (si l'audio est gardé), supprimer. Les actions se superposent à leur
-  colonne réservée, sans changer la largeur ou la hauteur du texte. Le bouton Détails reste visible.
-- La recherche filtre dès que l'on cesse de taper (150 ms) ; l'effacer réaffiche tout aussitôt. Elle porte sur le
-  texte collé et sur ce qui a été entendu : une dictée dont la correction est partie à côté se retrouve par ses mots.
-- L'historique construit les lignes à la demande, y compris pour une journée très chargée. Une mesure commune donne
-  la largeur des lignes ; le test de troncature s'arrête à la cinquième ligne et son résultat est réutilisé tant que
-  la largeur ne change pas.
+- Le fil limite les textes repliés à trois lignes. « Afficher tout » déplie une dictée et « Réduire » la replie.
+- Chaque ligne propose un menu « Actions de la dictée » accessible au clavier. Il permet de copier le texte,
+  d’écouter ou de retranscrire un audio local, de consulter les détails ou de confirmer une suppression.
+  Les raccourcis au survol occupent un espace réservé sans déplacer le texte.
+- « À reprendre » regroupe les échecs de transcription ou d’insertion, les champs refusés ou introuvables,
+  les textes en attente et les collages non confirmés. Il se combine avec le filtre du Profil et la recherche.
+- Après 150 ms sans frappe, la recherche s’exécute hors du fil principal et garde les fragments de mots
+  dans le texte final et les deux transcriptions. Changer la requête, le filtre ou l’historique annule la
+  recherche précédente. Effacer la recherche sans autre filtre réaffiche tout immédiatement.
+- Le fil construit ses lignes à la demande, y compris pour une journée très chargée.
 - Supprimer une dictée, ou tout l'historique, l'efface aussi de la mémoire de Wispad, même ouvert depuis des jours ;
   l'historique relu après chaque dictée n'y est jamais gardé en double.
 - Un texte enregistré (dictée, transcription, autre écoute, app, mot du dictionnaire, refus) se relit en entier, même

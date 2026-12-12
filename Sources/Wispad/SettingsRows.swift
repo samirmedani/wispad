@@ -346,7 +346,7 @@ enum SettingsPresentation {
 
     static let sendWithShift = SettingText(
         title: String(localized: "Maj pour envoyer"),
-        summary: String(localized: "Appuie sur Maj pour finir la dictée : le texte est collé, puis envoyé."),
+        summary: String(localized: "Maj termine la dictée. Entrée suit seulement un collage confirmé."),
         details: [
             String(localized: "En maintien : appuie sur Maj pendant que tu tiens le raccourci, ou relâche-le en tenant Maj."),
             String(localized: "En mains libres : Maj et le raccourci ensemble arrêtent la dictée."),

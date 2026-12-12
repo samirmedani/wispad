@@ -27,6 +27,31 @@ struct HistoryPerformanceTests {
         #expect(abs(largeCount - usualCount) <= 8)
     }
 
+    @Test func streamSearchIntersectsRecoveryAndTopicWithoutLosingAlternativeText() async throws {
+        let now = Date()
+        var pending = record(id: "pending", at: now)
+        pending.insertionStatus = InsertionStatus.pasteSent.rawValue
+        pending.alternativeText = "Arrosage du jardin"
+        var failed = record(id: "failed", at: now)
+        failed.insertionStatus = InsertionStatus.transcriptionFailed.rawValue
+        failed.rawText = "Arroser"
+        var success = record(id: "success", at: now)
+        success.finalText = "Arrosoir"
+        var cancelled = success
+        cancelled.id = "cancelled"
+        cancelled.insertionStatus = InsertionStatus.cancelled.rawValue
+        let records = [pending, failed, success, cancelled]
+        let topic = HistoryFilter(title: "Jardin", dictations: ["pending", "success"])
+        func ids(_ filter: HistoryFilter?, retry: Bool) async throws -> [String] {
+            let request = HistoryStreamRequest(revision: 1, query: "RROS", filter: filter, needsAttention: retry)
+            let entries = try await request.entries(in: records)
+            return entries.compactMap { if case let .record(record, _) = $0 { return record.id }; return nil }
+        }
+        #expect(try await ids(nil, retry: true) == ["pending", "failed"])
+        #expect(try await ids(topic, retry: true) == ["pending"])
+        #expect(try await ids(topic, retry: false) == ["pending", "success"])
+    }
+
     @Test func daySectionsKeepEveryRecordAndItsOrderAcrossMidnight() throws {
         let calendar = Calendar.current
         let day = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 2)))
@@ -98,7 +123,7 @@ struct HistoryPerformanceTests {
             record(id: "fixture-\(index)", at: noon.addingTimeInterval(-Double(index)))
         }
         let log = HistoryRenderLog()
-        let host = NSHostingView(rootView: HistoryView()
+        let host = NSHostingView(rootView: HomeView()
             .environment(model)
             .environment(\.historyRowDidRender, { log.ids.insert($0) }))
         let window = OffscreenWindow(

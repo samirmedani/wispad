@@ -1082,7 +1082,7 @@ final class DictationCoordinator {
             // Collage normal : rien à signaler, la dictée reste de toute façon dans l'historique.
             // Collage envoyé dans un champ illisible (Codex, apps Electron) : pas de message à chaque dictée ;
             // « Coller la dernière dictée » et l'historique restent là si le texte manque.
-            model.statusBanner = nil
+            if deliverySaved { model.statusBanner = nil }
             job.delivered = true
             deliveredAt = Date()
             if let pid = context.pid, !job.cancelled, !context.usedProbableInput, Self.sendsAfterPaste(
@@ -1090,7 +1090,11 @@ final class DictationCoordinator {
                 keystrokesAtEnd: current.keystrokesAtEnd, keystrokesNow: KeyboardTap.keystrokes,
                 selectionCommand: commandSelection != nil, trial: trial != nil
             ) {
-                _ = await model.dependencies.pressReturn(pid)
+                if !(await model.dependencies.pressReturn(pid)) {
+                    model.statusBanner = String(localized: "Entrée retenue. Vérifie le champ avant d’envoyer.")
+                }
+            } else if status == .pasteSent, current.sendAfterPaste, model.settings.sendWithShift {
+                model.statusBanner = String(localized: "Collage non confirmé. Vérifie le texte et envoie-le toi-même.")
             }
             if let note = job.announcement { pendingAnnouncement = note.message }
         } else {
@@ -1110,7 +1114,7 @@ final class DictationCoordinator {
     /// ni cliqué depuis l'arrêt. Jamais pour une sélection réécrite sur consigne ni pour l'essai du premier lancement.
     static func sendsAfterPaste(requested: Bool, enabled: Bool, status: InsertionStatus, keystrokesAtEnd: Int,
                                 keystrokesNow: Int, selectionCommand: Bool, trial: Bool) -> Bool {
-        requested && enabled && status.delivered && keystrokesNow == keystrokesAtEnd && !selectionCommand && !trial
+        requested && enabled && status == .inserted && keystrokesNow == keystrokesAtEnd && !selectionCommand && !trial
     }
 
     /// Texte livré : le champ est surveillé pour apprendre les mots corrigés à la main (`CorrectionWatch.shouldStart`).

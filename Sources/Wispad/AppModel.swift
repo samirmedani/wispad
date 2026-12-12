@@ -1908,32 +1908,65 @@ final class AppModel {
         return groups
     }
 
-    /// Liste plate (en-têtes journaliers + dictées) mise en cache pour un défilement fluide sans `Section` imbriquée.
-    func historyStreamEntries(query: String, filter: HistoryFilter?) -> [StreamEntry] {
+    /// Seul le fil sans recherche vit dans le cache du modèle. La vue ne garde qu’une réponse filtrée.
+    func historyStreamEntries() -> [StreamEntry] {
         _ = historyRevision
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let filterKey = filter.map { "\($0.title):\($0.dictations.count):\($0.dictations.sorted().joined(separator: ","))" } ?? ""
-        let key = "stream|\(historyRevision)|\(needle)|\(filterKey)"
-        if let cached = historyDerived[key] as? [StreamEntry] { return cached }
-        let groups = historyDayGroups(query: query, filter: filter)
-        var entries: [StreamEntry] = []
-        entries.reserveCapacity(groups.reduce(groups.count) { $0 + $1.records.count })
-        for group in groups {
-            entries.append(.header(day: group.day, title: group.title, count: group.records.count))
-            let lastIndex = group.records.count - 1
-            for (index, record) in group.records.enumerated() {
-                entries.append(.record(record: record, isLastInDay: index == lastIndex))
-            }
-        }
-        historyDerived[key] = entries
+        if let cached = historyDerived["stream"] as? [StreamEntry] { return cached }
+        let entries = StreamEntry.make(historyDayGroups(query: "", filter: nil))
+        historyDerived["stream"] = entries
         return entries
     }
 }
 
-/// Élément plat du fil des dictées : un seul `ForEach` dans un `LazyVStack` sans en-têtes épinglés coûteux.
-enum StreamEntry: Identifiable, Equatable {
+struct HistoryStreamRequest: Equatable, Sendable {
+    let revision: Int
+    let query: String
+    let filter: HistoryFilter?
+    let needsAttention: Bool
+
+    var isFiltered: Bool { !query.isEmpty || needsAttention || filter != nil }
+
+    /// Utilise le même prédicat que l’historique, y compris les fragments de mots
+    /// et les deux transcriptions. Un nouveau caractère annule le travail précédent.
+    func entries(in records: [DictationRecord]) async throws -> [StreamEntry] {
+        let task = Task.detached(priority: .userInitiated) {
+            var matches: [DictationRecord] = []
+            for (index, record) in records.enumerated() {
+                if index.isMultiple(of: 64) { try Task.checkCancellation() }
+                if let filter, !filter.dictations.contains(record.id) { continue }
+                if needsAttention {
+                    switch InsertionStatus(rawValue: record.insertionStatus) {
+                    case .transcriptionFailed, .failed, .noTarget, .refusedSecure, .pending, .pasteSent: break
+                    default: continue
+                    }
+                }
+                if query.isEmpty || record.matches(search: query) { matches.append(record) }
+            }
+            try Task.checkCancellation()
+            return StreamEntry.make(DayGroup.make(matches))
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+    }
+}
+
+/// Élément plat du fil des dictées.
+enum StreamEntry: Identifiable, Equatable, Sendable {
     case header(day: Date, title: String, count: Int)
     case record(record: DictationRecord, isLastInDay: Bool)
+
+    static func make(_ groups: [DayGroup]) -> [StreamEntry] {
+        var entries: [StreamEntry] = []
+        entries.reserveCapacity(groups.reduce(groups.count) { $0 + $1.records.count })
+        for group in groups {
+            entries.append(.header(day: group.day, title: group.title, count: group.records.count))
+            for (index, record) in group.records.enumerated() {
+                entries.append(.record(record: record, isLastInDay: index == group.records.count - 1))
+            }
+        }
+        return entries
+    }
 
     var id: String {
         switch self {
@@ -2013,7 +2046,7 @@ struct HomeSnapshot {
 }
 
 /// Dictées d'un sujet ou d'un mot choisi dans le cerveau du Profil.
-struct HistoryFilter: Equatable {
+struct HistoryFilter: Equatable, Sendable {
     var title: String
     var dictations: Set<String>
 }

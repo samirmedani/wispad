@@ -1829,6 +1829,16 @@
         }
       }
     },
+    "Actions de la dictée": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation actions"
+          }
+        }
+      }
+    },
     "Activation": {
       "localizations": {
         "en": {
@@ -1996,6 +2006,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show recent dictations"
+          }
+        }
+      }
+    },
+    "Afficher les dictées en attente, en échec ou dont le collage reste à vérifier.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show pending or failed dictations and unconfirmed pastes."
           }
         }
       }
@@ -3454,6 +3474,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No dictation to paste"
+          }
+        }
+      }
+    },
+    "Aucune dictée à reprendre": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No dictations to review"
           }
         }
       }
@@ -5064,6 +5094,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paste unconfirmed: your text is ready"
+          }
+        }
+      }
+    },
+    "Collage non confirmé. Vérifie le texte et envoie-le toi-même.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste unconfirmed. Review the text and send it manually."
           }
         }
       }
@@ -6732,6 +6772,16 @@
         }
       }
     },
+    "Désactive le filtre pour revoir toutes tes dictées.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off the filter to see all your dictations."
+          }
+        }
+      }
+    },
     "Désactivé": {
       "localizations": {
         "en": {
@@ -7230,6 +7280,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Return is sent once Shift is released, only if the text reached the field and nothing was typed or clicked in between."
+          }
+        }
+      }
+    },
+    "Entrée retenue. Vérifie le champ avant d’envoyer.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return was withheld. Check the field before sending."
           }
         }
       }
@@ -9851,6 +9911,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Shift to send: the text is pasted, then sent"
+          }
+        }
+      }
+    },
+    "Maj termine la dictée. Entrée suit seulement un collage confirmé.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shift ends dictation. Return is pressed only after a confirmed paste."
           }
         }
       }
@@ -13797,6 +13867,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete after a successful insertion"
+          }
+        }
+      }
+    },
+    "Supprimer cette dictée ?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this dictation?"
           }
         }
       }
@@ -17756,6 +17836,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "About Wispad"
+          }
+        }
+      }
+    },
+    "À reprendre": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs review"
           }
         }
       }
