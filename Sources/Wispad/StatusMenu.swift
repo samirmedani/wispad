@@ -49,7 +49,12 @@ enum StatusMenu {
         let dictations = model.history.filter { Calendar.current.isDateInToday($0.createdAt) && !$0.finalText.isEmpty }.count
         let incomplete = today.hasUnpricedCalls || model.usageLoadFailed
         let amount = UsagePresentation.amount(today.totalUSD, incomplete: incomplete)
-        let spent = incomplete ? String(localized: "Aujourd'hui : \(amount) (minimum)") : String(localized: "Aujourd'hui : \(amount) estimés")
+        let spent: String
+        if incomplete && today.totalUSD == 0 {
+            spent = String(localized: "Aujourd’hui · coût inconnu")
+        } else {
+            spent = incomplete ? String(localized: "Aujourd'hui : \(amount) (minimum)") : String(localized: "Aujourd'hui : \(amount) estimés")
+        }
         let count = dictations == 1 ? String(localized: "1 dictée") : String(localized: "\(dictations) dictées")
         _ = add("\(spent) · \(count)", "openUsage")
         items.append(.separator())

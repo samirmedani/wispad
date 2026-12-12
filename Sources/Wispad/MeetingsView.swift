@@ -435,7 +435,7 @@ struct MeetingsView: View {
                 Circle()
                     .fill(isRecordingThis ? Color.white : Theme.brand)
                     .frame(width: 6.5, height: 6.5)
-                Text(isRecordingThis ? String(localized: "Arrêter") : String(localized: "Enregistrer"))
+                Text(isRecordingThis ? String(localized: "Arrêter") : String(localized: "Enregistrer l’audio"))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(isRecordingThis ? Color.white : Color.primary)
             }

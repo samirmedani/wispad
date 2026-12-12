@@ -36,13 +36,31 @@ struct UsageOverviewTests {
         #expect(shares.map(\.tasks) == ["correction", "voix, correction", "dictionnaire", "correction"])
         #expect(abs(shares.reduce(0) { $0 + $1.fraction } - 1) < 1e-9)
         #expect(shares[1].amount == MoneyFormat.usd(0.025))
-        // Un coût inconnu fait du montant un minimum, et seulement pour ce fournisseur.
-        #expect(shares[3].amount == "≥ " + MoneyFormat.usd(0))
+        // Un fournisseur sans montant connu ne ressemble pas à un service gratuit.
+        #expect(shares[3].amount == "Coût inconnu")
         #expect(!shares[0].amount.hasPrefix("≥"))
         #expect(shares[2].percent == UsagePresentation.percent(0.001 / 0.056))
         #expect(UsagePresentation.percent(0.001).hasPrefix("< "))
         // Consommation qui n'a pas pu être relue : tout devient un minimum.
-        #expect(UsagePresentation.providerShares(summary, storageIncomplete: true).allSatisfy { $0.amount.hasPrefix("≥ ") })
+        #expect(UsagePresentation.providerShares(summary, storageIncomplete: true).allSatisfy { $0.amount.hasPrefix("≥ ") || $0.amount == "Coût inconnu" })
+    }
+
+    @Test func projectionsRequireCompleteCostsAndAtLeastOneCall() {
+        let free = call(.localCleanup, cost: 0)
+        let priced = call(.xaiFile, cost: 0.02)
+        let unknown = call(.deepSeekCleanup, cost: nil)
+        func projection(_ events: [UsageEvent], incomplete: Bool = false) -> Double? {
+            let summary = UsageSummary.make(events: events, period: .all, now: now)
+            return UsagePresentation.totalForProjection(summary, storageIncomplete: incomplete)
+        }
+        #expect(projection([]) == nil)
+        #expect(projection([unknown]) == nil)
+        #expect(projection([priced, unknown]) == nil)
+        #expect(projection([priced], incomplete: true) == nil)
+        #expect(projection([free]) == 0)
+        #expect(projection([free, priced]) == 0.02)
+        #expect(UsagePresentation.amount(0, incomplete: true) == "Coût inconnu")
+        #expect(UsagePresentation.amount(0, incomplete: false) == MoneyFormat.usd(0))
     }
 
     @Test func nothingSpentShowsNoShare() {

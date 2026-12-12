@@ -63,12 +63,19 @@ struct UsageView: View {
             }
             UsageOverviewCard(events: events, summary: summary, fallbacks: model.fallbackSummary(for: period, now: now),
                               period: period, incomplete: incomplete, storageIncomplete: model.usageLoadFailed)
-            if let span, !events.isEmpty {
-                MonthlyComparisonCard(totalUSD: summary.totalUSD, incomplete: incomplete, period: period,
+            if let span, let total = UsagePresentation.totalForProjection(summary, storageIncomplete: model.usageLoadFailed) {
+                MonthlyComparisonCard(totalUSD: total, period: period,
                                       days: MonthlyCost.days(for: period, usedDays: span.days))
+            } else if incomplete {
+                Label("Comparaison suspendue tant que des coûts manquent.", systemImage: "info.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !events.isEmpty {
-                SpendChart(events: events, period: period, storageIncomplete: model.usageLoadFailed)
+                if events.contains(where: { $0.costUSD != nil }) {
+                    SpendChart(events: events, period: period, storageIncomplete: model.usageLoadFailed)
+                }
                 UsageServicesCard(summary: summary, storageIncomplete: model.usageLoadFailed)
                 FallbackStatsCard(period: period, now: now)
             }
@@ -199,7 +206,12 @@ struct UsageOverviewCard: View {
             Text(UsagePresentation.callsCaption(events.count, period: period))
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
-            if let note = UsagePresentation.minimumNote(unknownCosts: events.filter { $0.costUSD == nil }.count,
+            if summary.totalUSD == 0 && incomplete {
+                Text("Le coût total de cette période ne peut pas être estimé.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let note = UsagePresentation.minimumNote(unknownCosts: events.filter { $0.costUSD == nil }.count,
                                                         storageIncomplete: storageIncomplete) {
                 Text(note)
                     .font(.footnote)
@@ -218,10 +230,12 @@ struct ProviderSplitView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            SplitBar(parts: shares.map { SplitBar.Part(fraction: $0.fraction, color: ProviderTint.color($0.provider)) })
-                .frame(height: 10)
-                .padding(.top, 4)
-                .padding(.bottom, 2)
+            if shares.contains(where: { $0.fraction > 0 }) {
+                SplitBar(parts: shares.map { SplitBar.Part(fraction: $0.fraction, color: ProviderTint.color($0.provider)) })
+                    .frame(height: 10)
+                    .padding(.top, 4)
+                    .padding(.bottom, 2)
+            }
             ForEach(shares) { share in
                 HStack(spacing: 8) {
                     Circle()
@@ -956,7 +970,13 @@ enum UsagePresentation {
     }
 
     static func amount(_ value: Double, incomplete: Bool) -> String {
-        (incomplete ? "≥ " : "") + MoneyFormat.usd(value)
+        if incomplete && value == 0 { return String(localized: "Coût inconnu") }
+        return (incomplete ? "≥ " : "") + MoneyFormat.usd(value)
+    }
+
+    static func totalForProjection(_ summary: UsageSummary, storageIncomplete: Bool) -> Double? {
+        guard !summary.rows.isEmpty, !summary.hasUnpricedCalls, !storageIncomplete else { return nil }
+        return summary.totalUSD
     }
 
     static func quantities(_ event: UsageEvent) -> String {

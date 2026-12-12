@@ -32,11 +32,12 @@ struct HomeView: View {
     @Environment(\.interactionReduceMotion) private var reduceMotion
     #if DEBUG
     @State private var subTab: HomeSubTab = CommandLine.arguments.contains("--meetings-preview") ? .meetings : .dictations
+    @State private var needsAttention = CommandLine.arguments.contains("--retry-preview")
     #else
     @State private var subTab: HomeSubTab = .dictations
+    @State private var needsAttention = false
     #endif
     @State private var query = ""
-    @State private var needsAttention = false
     @State private var searchResult: (request: HistoryStreamRequest, entries: [StreamEntry])?
     private var request: HistoryStreamRequest {
         HistoryStreamRequest(revision: model.historyRevision, query: query.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -96,7 +97,9 @@ struct HomeView: View {
         let usage = model.usageSummary(for: period)
         let input = request
         let upToDate = searchResult?.request == input
-        let filtered = searchResult?.request.revision == input.revision ? searchResult?.entries : nil
+        let filtered = searchResult?.request.revision == input.revision &&
+            searchResult?.request.filter == input.filter && searchResult?.request.needsAttention == input.needsAttention
+            ? searchResult?.entries : nil
         let allEntries = input.isFiltered ? (filtered ?? []) : model.historyStreamEntries()
         let appliedQuery = input.query
         let blurred = model.settings.blurRecentDictations
@@ -104,7 +107,7 @@ struct HomeView: View {
         let localDeviceID = model.sync.config.deviceId
 
         VStack(alignment: .leading, spacing: 14) {
-            summaryRibbon(snap: snap, spendUSD: usage.totalUSD)
+            summaryRibbon(snap: snap, usage: usage)
             Rectangle().fill(Theme.cardBorder).frame(height: 1)
             flatSearchBar(blurred: blurred)
             if let filter = model.historyFilter {
@@ -174,7 +177,7 @@ struct HomeView: View {
         }
     }
 
-    private func summaryRibbon(snap: HomeSnapshot, spendUSD: Double) -> some View {
+    private func summaryRibbon(snap: HomeSnapshot, usage: UsageSummary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 18) {
@@ -183,8 +186,8 @@ struct HomeView: View {
                                  label: String(localized: "m/min"))
                     metricInline(value: DurationFormat.saved(snap.summary.savedSeconds),
                                  label: String(localized: "gagnées"))
-                    if spendUSD > 0 {
-                        metricInline(value: MoneyFormat.usd(spendUSD), label: "")
+                    if usage.totalUSD > 0 || usage.hasUnpricedCalls || model.usageLoadFailed {
+                        metricInline(value: UsagePresentation.amount(usage.totalUSD, incomplete: usage.hasUnpricedCalls || model.usageLoadFailed), label: "")
                     }
                 }
                 Spacer(minLength: 8)

@@ -54,7 +54,7 @@ struct UsageConsistencyTests {
         let summary = UsageSummary.make(events: calls, period: .all)
         #expect(UsagePresentation.amount(summary.totalUSD, incomplete: summary.hasUnpricedCalls).hasPrefix("≥ "))
         #expect(UsagePresentation.providerAmount(summary, providers: ["xAI"]) == MoneyFormat.usd(0.02))
-        #expect(UsagePresentation.providerAmount(summary, providers: ["DeepSeek"]) == "≥ " + MoneyFormat.usd(0))
+        #expect(UsagePresentation.providerAmount(summary, providers: ["DeepSeek"]) == "Coût inconnu")
         #expect(UsagePresentation.providerAmount(summary, providers: ["OpenAI", "TypeSafe"]) == "≥ " + MoneyFormat.usd(0.03))
     }
 

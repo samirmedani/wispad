@@ -239,17 +239,20 @@ final class UpdateInstaller {
         }
         // Une vérification rapide reste visible un instant : chaque étape se voit passer.
         await system.pause(Self.remaining(since: verifyingSince))
-        // Jamais pendant une dictée : la nouvelle version attend, vérifiée, à côté de l'app.
-        while !Task.isCancelled, !isIdle() {
-            set(.waitingForDictation, attempt: current)
-            try? await Task.sleep(for: .milliseconds(300))
-        }
-        guard !Task.isCancelled else {
-            system.remove(staged)
-            return finish(current, .idle)
-        }
-        set(.installing, attempt: current)
-        await system.pause(Self.stepDisplay)
+        // La pause qui affiche « Installation » rend la main. Une nouvelle dictée ou une
+        // réunion a pu commencer entre les deux contrôles. Aucun await avant l'échange final.
+        repeat {
+            while !Task.isCancelled, !isIdle() {
+                set(.waitingForDictation, attempt: current)
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            guard !Task.isCancelled else {
+                system.remove(staged)
+                return finish(current, .idle)
+            }
+            set(.installing, attempt: current)
+            await system.pause(Self.stepDisplay)
+        } while !isIdle()
         do {
             try system.swap(staged, app)
         } catch {

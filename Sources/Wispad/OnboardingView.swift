@@ -258,10 +258,11 @@ struct OnboardingView: View {
             } else {
                 IconBadge(symbol: controller.step.symbol, tint: Theme.accent, size: 40)
             }
-            Text(controller.step.title)
+            let unfinished = controller.step == .finish && !controller.skipped.isEmpty
+            Text(unfinished ? String(localized: "Configuration à compléter") : controller.step.title)
                 .font(.system(size: 26, weight: .bold))
                 .multilineTextAlignment(.center)
-            Text(controller.step.subtitle)
+            Text(unfinished ? String(localized: "Tu peux reprendre les étapes laissées de côté dans Réglages.") : controller.step.subtitle)
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -514,9 +515,9 @@ private struct BubbleDemo: View {
 private struct WelcomeStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            WelcomeLine(symbol: "checklist", text: String(localized: "Quelques minutes pour tout vérifier : autorisations, micro, clé, touche, puis une vraie dictée."))
+            WelcomeLine(symbol: "key", text: String(localized: "Pour dicter, il te faut une clé API xAI ou OpenAI. Une seule suffit."))
             WelcomeLine(symbol: "lock.shield", text: String(localized: "Ta voix part directement chez le fournisseur de ton choix, sans passer par un serveur de Wispad."))
-            WelcomeLine(symbol: "heart", text: String(localized: "Gratuit et open source. Tu paies tes fournisseurs directement."))
+            WelcomeLine(symbol: "heart", text: String(localized: "Wispad est gratuit et open source. Ton fournisseur facture les appels selon ton offre."))
         }
         .padding(18)
         .card()

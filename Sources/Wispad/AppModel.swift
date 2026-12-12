@@ -372,7 +372,7 @@ final class AppModel {
     }
 
     func startMeetingRecording(for meetingID: String, includeSystemAudio: Bool) async {
-        guard recordingMeetingID == nil, transcribingMeetingID == nil else { return }
+        guard recordingMeetingID == nil, transcribingMeetingID == nil, updater.phase != .relaunching else { return }
         guard coordinator.phase == .idle else {
             meetingFeedback = String(localized: "Termine la dictée en cours avant d'enregistrer une réunion.")
             return
@@ -383,7 +383,7 @@ final class AppModel {
             openSettings(.permissions)
             return
         }
-        guard coordinator.phase == .idle, recordingMeetingID == nil, transcribingMeetingID == nil,
+        guard coordinator.phase == .idle, recordingMeetingID == nil, transcribingMeetingID == nil, updater.phase != .relaunching,
               meetings.contains(where: { $0.id == meetingID }) else { return }
         meetingFeedback = nil
         let take = MeetingTake(directory: meetingDirectory)
@@ -417,7 +417,7 @@ final class AppModel {
     }
 
     func retryMeetingTranscription(for meetingID: String) async {
-        guard !isRecordingMeeting, transcribingMeetingID == nil, let take = pendingMeetingAudio[meetingID]?.first else { return }
+        guard !isRecordingMeeting, transcribingMeetingID == nil, updater.phase != .relaunching, let take = pendingMeetingAudio[meetingID]?.first else { return }
         await transcribeMeetingAudio(take: take, for: meetingID)
     }
 

@@ -279,10 +279,12 @@ enum SettingsPresentation {
 
     static let sentData = SettingText(
         title: String(localized: "Ce qui est envoyé"),
-        summary: String(localized: "L'audio et un peu de contexte, à tes seuls fournisseurs."),
+        summary: String(localized: "Voix, correction, synchronisation et vérification des mises à jour."),
         details: [
-            String(localized: "Wispad envoie l'audio et, si disponible, l'application active, la sélection et un court extrait autour du curseur."),
-            String(localized: "L'historique et l'audio restent sur ce Mac.")
+            String(localized: "Le fournisseur de voix reçoit ton audio. La correction peut transmettre le texte, l’app active, la sélection et un extrait autour du curseur au modèle choisi."),
+            String(localized: "Si tu actives le contexte de fenêtre, la correction peut aussi utiliser la conversation visible et des dictées récentes."),
+            String(localized: "La synchro facultative envoie les textes et la consommation dans ton stockage chiffré. Le profil et les réglages sont optionnels. Les audios et clés API ne sont pas synchronisés."),
+            String(localized: "Les mises à jour passent par yatofix.com puis, si nécessaire, GitHub. Le relais compte les Mac par version publiée et par jour à partir de l’adresse IP.")
         ]
     )
 

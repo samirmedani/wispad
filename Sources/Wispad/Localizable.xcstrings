@@ -1558,6 +1558,16 @@
         }
       }
     },
+    "3 clés trouvées : xAI, OpenAI, DeepSeek": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 keys found: xAI, OpenAI, DeepSeek"
+          }
+        }
+      }
+    },
     "3. Vérifie que le problème n'est pas déjà signalé": {
       "localizations": {
         "en": {
@@ -2758,16 +2768,6 @@
         }
       }
     },
-    "Appuie sur Maj pour finir la dictée : le texte est collé, puis envoyé.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Press Shift to finish dictating: the text is pasted, then sent."
-          }
-        }
-      }
-    },
     "Appuie sur le raccourci…": {
       "localizations": {
         "en": {
@@ -2814,16 +2814,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "After two failures in a row, a service is set aside and its dictations go through the fallback. It's retried every minute and brought back after 30 minutes at most."
-          }
-        }
-      }
-    },
-    "Après la dictée…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "After the dictation…"
           }
         }
       }
@@ -3665,6 +3655,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Today: %@ estimated"
+          }
+        }
+      }
+    },
+    "Aujourd’hui · coût inconnu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today · cost unknown"
           }
         }
       }
@@ -5259,6 +5259,16 @@
         }
       }
     },
+    "Comparaison suspendue tant que des coûts manquent.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparison paused while costs are missing."
+          }
+        }
+      }
+    },
     "Compare ce que je décris avec les journaux, latence.log et le diagnostic : heure, autorisation manquante, raccourci qui n'écoute plus, service en échec, relais, délai anormal. Explique-moi simplement ce que tu as trouvé et ce que je peux essayer, et attends mon accord avant d'agir.": {
       "localizations": {
         "en": {
@@ -5385,6 +5395,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Incomplete configuration: check the required fields."
+          }
+        }
+      }
+    },
+    "Configuration à compléter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup incomplete"
           }
         }
       }
@@ -5825,6 +5845,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cost (USD)"
+          }
+        }
+      }
+    },
+    "Coût inconnu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cost unknown"
           }
         }
       }
@@ -7208,6 +7238,16 @@
         }
       }
     },
+    "Enregistrer l’audio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record audio"
+          }
+        }
+      }
+    },
     "Enregistré sur %@": {
       "localizations": {
         "en": {
@@ -7499,22 +7539,6 @@
           "stringUnit": {
             "state": "new",
             "value": "Face à %1$@, tu économises environ %2$@ par mois, soit %3$@ par an."
-          }
-        }
-      }
-    },
-    "Face à %@, tu économises jusqu'à %@ par mois, soit %@ par an.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compared with %1$@, you save up to %2$@ a month, or %3$@ a year."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "new",
-            "value": "Face à %1$@, tu économises jusqu'à %2$@ par mois, soit %3$@ par an."
           }
         }
       }
@@ -7843,16 +7867,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Drag to rotate it"
-          }
-        }
-      }
-    },
-    "Gratuit et open source. Tu paies tes fournisseurs directement.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Free and open source. You pay your providers directly."
           }
         }
       }
@@ -8488,26 +8502,6 @@
         }
       }
     },
-    "L'audio de cette réunion a été conservé après l'échec de transcription.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This meeting's audio was kept after the transcription failed."
-          }
-        }
-      }
-    },
-    "L'audio et un peu de contexte, à tes seuls fournisseurs.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The audio and a little context, only to your providers."
-          }
-        }
-      }
-    },
     "L'audio n'est plus disponible.": {
       "localizations": {
         "en": {
@@ -8554,16 +8548,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "An appointment time is written in this format: “at two thirty in the afternoon” becomes “at 14h30”, or “at 2:30 PM” in 12-hour time."
-          }
-        }
-      }
-    },
-    "L'historique et l'audio restent sur ce Mac.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "History and audio stay on this Mac."
           }
         }
       }
@@ -8819,6 +8803,16 @@
         }
       }
     },
+    "La synchro facultative envoie les textes et la consommation dans ton stockage chiffré. Le profil et les réglages sont optionnels. Les audios et clés API ne sont pas synchronisés.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional sync sends text and usage data to your encrypted storage. Including your profile and settings is optional. Audio and API keys are never synced."
+          }
+        }
+      }
+    },
     "La sélection est réécrite par le service de correction ; s'il ne répond pas, elle reste intacte.": {
       "localizations": {
         "en": {
@@ -8950,6 +8944,16 @@
         }
       }
     },
+    "Le coût total de cette période ne peut pas être estimé.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The total cost for this period can’t be estimated."
+          }
+        }
+      }
+    },
     "Le curseur a quitté le champ": {
       "localizations": {
         "en": {
@@ -9068,6 +9072,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The backup provider also failed once. Check your connection and your keys in Providers."
+          }
+        }
+      }
+    },
+    "Le fournisseur de voix reçoit ton audio. La correction peut transmettre le texte, l’app active, la sélection et un extrait autour du curseur au modèle choisi.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your voice provider receives your audio. Correction may send the text, active app, selection and a short excerpt around the cursor to your chosen model."
           }
         }
       }
@@ -9595,6 +9609,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Technical timings remain on the device that recorded this dictation."
+          }
+        }
+      }
+    },
+    "Les mises à jour passent par yatofix.com puis, si nécessaire, GitHub. Le relais compte les Mac par version publiée et par jour à partir de l’adresse IP.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates go through yatofix.com and, if needed, GitHub. The relay uses IP addresses to count Macs per published version each day."
           }
         }
       }
@@ -11658,6 +11682,16 @@
         }
       }
     },
+    "Pour dicter, il te faut une clé API xAI ou OpenAI. Une seule suffit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You need an xAI or OpenAI API key to dictate. Just one is enough."
+          }
+        }
+      }
+    },
     "Pour entendre ta voix, seulement pendant une dictée.": {
       "localizations": {
         "en": {
@@ -11948,16 +11982,6 @@
         }
       }
     },
-    "Prête : installation dès la fin de la dictée en cours.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ready: it installs as soon as the current dictation ends."
-          }
-        }
-      }
-    },
     "Publiée le %@": {
       "localizations": {
         "en": {
@@ -12045,16 +12069,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "When a service does not answer, Wispad sends the same request to another one so your dictation goes through."
-          }
-        }
-      }
-    },
-    "Quelques minutes pour tout vérifier : autorisations, micro, clé, touche, puis une vraie dictée.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A few minutes to check everything: permissions, microphone, key, shortcut, then a real dictation."
           }
         }
       }
@@ -13013,16 +13027,6 @@
         }
       }
     },
-    "Réessayer la transcription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retry transcription"
-          }
-        }
-      }
-    },
     "Réessayer les services maintenant": {
       "localizations": {
         "en": {
@@ -13587,6 +13591,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "If the first model doesn't respond, the text is pasted uncorrected."
+          }
+        }
+      }
+    },
+    "Si tu actives le contexte de fenêtre, la correction peut aussi utiliser la conversation visible et des dictées récentes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you enable window context, correction may also use the visible conversation and recent dictations."
           }
         }
       }
@@ -15205,16 +15219,6 @@
         }
       }
     },
-    "Transcription terminée (l'audio temporaire a été supprimé).": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Transcription complete (temporary audio deleted)."
-          }
-        }
-      }
-    },
     "Transcription terminée.": {
       "localizations": {
         "en": {
@@ -15383,6 +15387,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "You can dictate. These choices don't work while their key is missing or off."
+          }
+        }
+      }
+    },
+    "Tu peux reprendre les étapes laissées de côté dans Réglages.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can complete the steps you skipped in Settings."
           }
         }
       }
@@ -16111,6 +16125,16 @@
         }
       }
     },
+    "Voix, correction, synchronisation et vérification des mises à jour.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice, correction, sync and update checks."
+          }
+        }
+      }
+    },
     "Voix, relais et correction": {
       "localizations": {
         "en": {
@@ -16167,6 +16191,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Checking the signature…"
+          }
+        }
+      }
+    },
+    "Vérification en plus · %@/h": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extra file check · %@/h"
           }
         }
       }
@@ -16372,22 +16406,22 @@
         }
       }
     },
-    "Wispad envoie l'audio et, si disponible, l'application active, la sélection et un court extrait autour du curseur.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wispad sends the audio and, when available, the active app, the selection and a short excerpt around the cursor."
-          }
-        }
-      }
-    },
     "Wispad est entièrement gratuit et n'héberge aucun serveur central. La synchronisation est facultative et utilise ton propre stockage (dossier iCloud/OneDrive, Cloudflare R2 gratuit ou WebDAV), chiffré localement en AES-256-GCM.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Wispad is completely free and hosts no central server. Sync is optional and uses your own storage (iCloud/OneDrive folder, free Cloudflare R2, or WebDAV), encrypted locally with AES-256-GCM."
+          }
+        }
+      }
+    },
+    "Wispad est gratuit et open source. Ton fournisseur facture les appels selon ton offre.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad is free and open source. Your provider charges for API calls according to your plan."
           }
         }
       }

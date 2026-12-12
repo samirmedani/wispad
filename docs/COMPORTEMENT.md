@@ -410,6 +410,8 @@ barre de progression : Bienvenue, Autorisations, Micro, Fournisseur, Touche, Ess
 en cours, réussie (✓) ou en problème (✗, avec la marche à suivre) ; « Continuer » n'est actif qu'une fois l'étape
 réussie. « Plus tard » est proposé seulement pour le micro, la touche et l'essai.
 
+- Dès l’accueil, le guide explique qu’une clé API xAI ou OpenAI est nécessaire et que les appels sont facturés
+  par le fournisseur selon l’offre. Si une étape a été reportée, la fin indique « Configuration à compléter ».
 - **Bienvenue** : la bulle d'écoute telle qu'elle apparaît pendant une dictée (pilule de verre noir, 11 barres
   rouges, graves au centre), agrandie, animée à la cadence de l'écran par une voix simulée en boucle : syllabes
   avec attaque et retombée, courtes pauses entre les mots, respiration en fin de phrase. Aucun micro ni réseau.
@@ -1357,6 +1359,14 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
 
 ## Consommation
 
+- Un coût incomplet sans montant connu affiche « Coût inconnu ». Un montant partiel positif affiche « ≥ ».
+  Un coût nul confirmé reste affiché à zéro. Le montant des Statistiques en barre latérale précise « 30 jours ».
+- La comparaison mensuelle, les ratios et les projections d’économies sont suspendus si un coût manque ou si
+  le stockage est incomplet. Dans Fournisseurs, la ligne Voix précise le supplément horaire de la vérification
+  sur fichier lorsqu’elle est active.
+- Réglages › Confidentialité détaille ce qui part vers la voix et la correction, les options de contexte et de
+  synchronisation, ainsi que le relais de mise à jour et son comptage.
+
 - Chaque appel facturable est compté quand il a lieu : flux (durée d'audio), fichier, correction (jetons
   d'entrée, de cache et de sortie lus dans la réponse). Une dictée annulée compte l'audio déjà envoyé.
 - Coûts estimés d'après les tarifs publiés (`Pricing` dans `Usage.swift`) ; la facture du fournisseur fait foi.
@@ -1407,14 +1417,14 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
   en années (« 1 an, 2 mois et 3 jours »). Premier jour : la plus ancienne dictée (Accueil), le plus ancien appel
   enregistré (Consommation).
 - Carte « Coût par mois, face aux abonnements », sur chaque période : la dépense de la période ramenée à un mois
-  moyen (total ÷ jours × 30,44), taxe comprise, en dollars ; « ≥ » si des coûts sont inconnus. Jours comptés : un
+  moyen (total ÷ jours × 30,44), taxe comprise, en dollars, si tous les coûts sont connus. Jours comptés : un
   pour « Aujourd'hui » (« Au rythme d'aujourd'hui »), 7 ou 30 pour les derniers jours (« Au rythme des 7 derniers
   jours »), sans dépasser les jours d'utilisation (« Moyenne sur 12 jours d'utilisation » pour 30 jours après
   12 jours d'usage), tous les jours d'utilisation pour « Tout ». Sans appel sur la période, pas de carte. Barres
   comparées aux abonnements de dictée publics, au mois et hors taxes, relevés le 16 octobre 2026 :
   Wispr Flow Pro (15 $), Willow Voice Pro (15 $), Superwhisper Pro (8,49 $), chacun lié à sa page de tarifs, avec
   l'écart (« 7,8 fois plus cher ») quand il dépasse 10 %. Une phrase chiffre l'économie face à Wispr Flow Pro, par
-  mois et par an (« jusqu'à » si des coûts sont inconnus), ou dit que Wispad revient plus cher à ce rythme. Moins de
+  mois et par an, ou dit que Wispad revient plus cher à ce rythme. Moins de
   7 jours comptés : l'estimation est dite provisoire. Les prix à l'année sont rappelés en note.
 - Curseur « Taxes » de 0 à 27 % (20 % par défaut, la TVA française) : les prix publiés étant hors taxes, le taux
   s'ajoute aux abonnements comme aux appels d'API. Sous le curseur, le pays de repère au taux le plus proche, avec
@@ -1810,7 +1820,8 @@ Sous-onglet « Réunions » dans l'écran Dictées (barre de sous-onglets fixe e
   appels. L'enregistrement est porté par `AppModel` et continue même si l'on quitte l'onglet.
 - La barre des menus indique l’enregistrement et permet de l’arrêter depuis un autre onglet. La dictée
   n’ouvre pas un deuxième micro. Une mise à jour attend la fin de la capture, de la transcription, de
-  la synthèse et de l’écriture des brouillons.
+  la synthèse et de l’écriture des brouillons. La disponibilité est revérifiée juste avant de remplacer
+  l’application. Aucun enregistrement ne démarre pendant la relance.
 - Chaque prise est liée localement à sa réunion dès le départ. Wispad découpe les longs WAV par morceaux
   de 16 Mo et utilise la clé de voix configurée. Une erreur, une réponse vide ou un arrêt de l’app laisse
   la prise disponible. « Réessayer » reprend la plus ancienne prise de la réunion. Rien ne repart au lancement.

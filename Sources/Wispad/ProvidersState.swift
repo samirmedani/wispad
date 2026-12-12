@@ -270,6 +270,12 @@ struct ProvidersSnapshot: Equatable {
 
     // MARK: Boutons de modèle
 
+    var voiceDescription: String {
+        guard verifyWithFile else { return String(localized: "Transcrit pendant que tu parles.") }
+        let price = MoneyFormat.price(voice.batchUSDPerHour)
+        return String(localized: "Vérification en plus · \(price)/h")
+    }
+
     var voiceSummary: ModelSummary {
         ModelSummary(account: voice.provider.rawValue, title: voice.displayName,
                      caption: String(localized: "\(voice.provider.displayName) · \(MoneyFormat.price(voice.streamingUSDPerHour))/h"),

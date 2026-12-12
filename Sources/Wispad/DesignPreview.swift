@@ -28,6 +28,7 @@ import SwiftUI
 /// `--onboarding-step <étape> [--onboarding-state done|failed|progress]` : une étape du premier lancement guidé
 /// avec un état fictif (réussi, problème, en cours), sans aucune demande d'autorisation.
 /// `--shortcut-preview custom|long|disabled|recording` : Réglages › Raccourci avec des raccourcis fictifs.
+/// --meetings-preview affiche une prise en attente, --retry-preview les dictées à reprendre.
 /// `--settings-tab general|dictation|formatting|bubble|privacy|permissions|help` : onglet de Réglages.
 /// `--previous-versions-preview` : Réglages › Aide avec des versions précédentes fictives, rien n'est demandé à GitHub.
 /// `--period today|days7|days30|all` : période de l'Accueil et de Consommation (« all » : durée d'utilisation, coût par

@@ -676,9 +676,20 @@ struct SidebarRowDetail: View {
             }
         case .profile:
             let summary = model.usageSummary(for: .days30)
-            if summary.totalUSD > 0 {
-                meta(MoneyFormat.usd(summary.totalUSD))
-                    .help(String(localized: "Dépenses API · 30 derniers jours"))
+            let incomplete = summary.hasUnpricedCalls || model.usageLoadFailed
+            if summary.totalUSD > 0 || incomplete {
+                let amount = UsagePresentation.amount(summary.totalUSD, incomplete: incomplete)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(amount)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                    Text("30 jours")
+                        .font(.system(size: 9))
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+                .help(String(localized: "Dépenses API · 30 derniers jours"))
             } else if digest.streak >= 2 {
                 meta(String(localized: "\(digest.streak) j"))
             }

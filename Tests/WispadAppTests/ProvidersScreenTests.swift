@@ -40,6 +40,15 @@ private final class ProvidersFixture {
 /// les règles d'origine (clé active exigée, relais échangé ou remis sur « Aucun relais »).
 @MainActor
 struct ProvidersScreenTests {
+    @Test func voiceDescriptionDistinguishesTheOptionalFileCharge() throws {
+        let f = try ProvidersFixture()
+        defer { f.dispose() }
+        f.model.settings.verifyWithFile = true
+        #expect(f.snapshot.voiceDescription.contains(MoneyFormat.price(f.snapshot.voice.batchUSDPerHour)))
+        f.model.settings.verifyWithFile = false
+        #expect(f.snapshot.voiceDescription == "Transcrit pendant que tu parles.")
+    }
+
     /// Sans aucune clé : un seul message et un seul bouton, au lieu d'un bandeau par étape (voix, vérification,
     /// correction, mots appris).
     @Test func withoutAnyKeyTheScreenSaysOneThing() throws {

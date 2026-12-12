@@ -73,7 +73,6 @@ enum TaxText {
 struct MonthlyComparisonCard: View {
     @Environment(AppModel.self) private var model
     var totalUSD: Double
-    var incomplete: Bool
     var period: StatsPeriod
     /// Jours de la période ramenés à un mois (`MonthlyCost.days(for:usedDays:)`).
     var days: Int
@@ -92,7 +91,7 @@ struct MonthlyComparisonCard: View {
             CardTitle(String(localized: "Coût par mois, face aux abonnements"))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(UsagePresentation.amount(monthly, incomplete: incomplete))
+                    Text(MoneyFormat.usd(monthly))
                         .font(.system(size: 30, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText())
@@ -107,7 +106,7 @@ struct MonthlyComparisonCard: View {
             }
             VStack(spacing: 9) {
                 ComparisonBar(name: "Wispad", url: nil, price: monthly, scale: scale, tint: Theme.brand,
-                              priceText: UsagePresentation.amount(monthly, incomplete: incomplete), ratio: nil)
+                              priceText: MoneyFormat.usd(monthly), ratio: nil)
                 ForEach(Array(references.enumerated()), id: \.element.id) { index, reference in
                     ComparisonBar(name: "\(reference.name) \(reference.plan)", url: reference.url, price: prices[index], scale: scale,
                                   tint: Color.secondary.opacity(0.55), priceText: MoneyFormat.usd(prices[index]),
@@ -167,8 +166,7 @@ struct MonthlyComparisonCard: View {
                 if saved > 0 {
                     let month = MoneyFormat.usd(saved)
                     let year = MoneyFormat.usd(saved * 12)
-                    Text(incomplete ? String(localized: "Face à \(name), tu économises jusqu'à \(month) par mois, soit \(year) par an.")
-                         : String(localized: "Face à \(name), tu économises environ \(month) par mois, soit \(year) par an."))
+                    Text(String(localized: "Face à \(name), tu économises environ \(month) par mois, soit \(year) par an."))
                 } else {
                     Text("À ce rythme, Wispad te coûte plus cher que \(name).")
                 }

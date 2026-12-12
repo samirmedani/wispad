@@ -266,7 +266,7 @@ private struct ModelsSection: View {
     var body: some View {
         Section {
             ModelRow(symbol: "waveform", tint: Theme.brand, title: String(localized: "Voix"),
-                     summary: String(localized: "Transcrit pendant que tu parles.")) {
+                     summary: snapshot.voiceDescription) {
                 ModelSummaryButton(summary: snapshot.voiceSummary, help: String(localized: "Choisir le modèle de la voix")) {
                     picker = .voice
                 }
