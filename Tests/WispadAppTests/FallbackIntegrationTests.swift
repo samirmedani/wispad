@@ -10,7 +10,7 @@ enum FallbackStreamOutcome: Equatable, Sendable {
     case finishFailure
 }
 
-private final class FallbackTestAudio: AudioRecording, @unchecked Sendable {
+private final class FallbackTestAudio: GatedAudioRecording, @unchecked Sendable {
     var onPCM: (@Sendable (Data) -> Void)?
     let bands = Array(repeating: Float(0), count: SpectrumAnalyzer.bandCount)
     var startGate: AsyncResult<Void>?
@@ -238,14 +238,12 @@ struct FallbackIntegrationTests {
         #expect(f.summary.total == 0)
     }
 
-    @Test func cancellationBeforeStreamCreationDoesNotCountPlannedFallback() async throws {
-        let entered = AsyncResult<Void>()
-        let releaseAudio = AsyncResult<Void>()
+    @Test(.timeLimit(.minutes(1)))
+    func cancellationBeforeStreamCreationDoesNotCountPlannedFallback() async throws {
         let f = try FallbackFixture()
         defer { f.dispose() }
         f.pausePrimary()
-        f.audio.startGate = releaseAudio
-        f.audio.onStarting = { entered.resolve(.success(())) }
+        let (entered, releaseAudio) = f.audio.holdStart(for: f.model.coordinator)
         let begin = Task { await f.model.coordinator.begin(.toggle) }
         try await entered.value()
         f.model.coordinator.cancel()

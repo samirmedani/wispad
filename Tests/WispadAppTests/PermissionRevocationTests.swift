@@ -304,7 +304,7 @@ struct PermissionReadsTests {
     }
 }
 
-private final class FakeAudio: AudioRecording, @unchecked Sendable {
+private final class FakeAudio: GatedAudioRecording, @unchecked Sendable {
     @Guarded var onPCM: (@Sendable (Data) -> Void)?
     @Guarded var bands = Array(repeating: Float(0), count: SpectrumAnalyzer.bandCount)
     @Guarded var isRunning = false
@@ -468,13 +468,11 @@ struct DictationPermissionTests {
         #expect(pasted)
     }
 
-    @Test func keyboardWithdrawnWhileTheMicrophoneOpensAbandonsTheDictation() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func keyboardWithdrawnWhileTheMicrophoneOpensAbandonsTheDictation() async throws {
         let f = try DictationFixture()
         defer { f.dispose() }
-        let gate = AsyncResult<Void>()
-        let entered = AsyncResult<Void>()
-        f.audio.startGate = gate
-        f.audio.onStarting = { entered.resolve(.success(())) }
+        let (entered, gate) = f.audio.holdStart(for: f.model.coordinator)
         let coordinator = f.model.coordinator
         let begin = Task { await coordinator.begin(.toggle) }
         try await entered.value()
