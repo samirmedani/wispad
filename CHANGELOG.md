@@ -7,6 +7,24 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.5 (12 décembre 2026)
+
+Wispad 0.9.5 te permet de retrouver une réunion interrompue et de reprendre les dictées qui demandent ton attention.
+
+**Nouveau**
+- **Dictées** — Le filtre « À reprendre » regroupe les échecs, les textes en attente et les collages à vérifier. Le menu de chaque dictée est accessible au clavier. La recherche se fait en arrière-plan.
+- **Réunions** — Les prises en attente restent disponibles après fermeture. « Réessayer » reprend la plus ancienne. « Récupérer une prise » rattache un ancien enregistrement à une nouvelle réunion sans l'envoyer. Tu peux aussi arrêter l'enregistrement depuis la barre des menus.
+
+**Corrigé**
+- **Conservation** — Si une suppression échoue, l'audio et la dictée restent disponibles. Une transcription de réunion vide ou impossible à enregistrer conserve la prise.
+- **Maj pour envoyer** — Entrée ne part qu'après un collage confirmé, si le même champ est toujours actif.
+- **Synchronisation** — Un fichier arrivé en retard est repris au passage suivant. Les modifications faites pendant un envoi restent à synchroniser. La consommation reçue d'un autre appareil s'affiche sans relancer Wispad.
+- **Mises à jour** — L'installation attend aussi la fin de l'enregistrement et du traitement d'une réunion, ainsi que la sauvegarde des notes.
+
+**Amélioré**
+- **Coûts** — Wispad distingue un coût inconnu d'un appel gratuit et suspend les projections d'économies si des montants manquent. Le prix de la vérification sur fichier apparaît dans Fournisseurs.
+- **Configuration** — L'accueil précise quelle clé API est nécessaire. Réglages › Confidentialité détaille ce qui quitte le Mac.
+
 ## 0.9.4 (10 décembre 2026)
 
 Wispad 0.9.4 vérifie ses mises à jour par yatofix.com, qui compte les Mac actifs sans identifiant.
