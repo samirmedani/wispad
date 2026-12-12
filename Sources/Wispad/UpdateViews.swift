@@ -461,7 +461,7 @@ extension UpdateInstaller.Phase {
             guard let fraction else { return String(localized: "Téléchargement…") }
             return String(localized: "Téléchargement… \(fraction.formatted(.percent.precision(.fractionLength(0))))")
         case .verifying: return String(localized: "Vérification de la signature…")
-        case .waitingForDictation: return String(localized: "Prête : installation dès la fin de la dictée en cours.")
+        case .waitingForDictation: return String(localized: "Installation après la dictée, la réunion et la sauvegarde des notes.")
         case .installing: return String(localized: "Installation…")
         case .relaunching: return String(localized: "Relance de Wispad…")
         case .failed(let failure): return failure.message
@@ -486,7 +486,7 @@ extension UpdateInstaller.Phase {
             guard let fraction else { return String(localized: "Téléchargement…") }
             return String(localized: "Téléchargement… \(fraction.formatted(.percent.precision(.fractionLength(0))))")
         case .verifying: return String(localized: "Vérification…")
-        case .waitingForDictation: return String(localized: "Après la dictée…")
+        case .waitingForDictation: return String(localized: "En attente")
         case .installing: return String(localized: "Installation…")
         case .relaunching: return String(localized: "Relance…")
         case .failed: return String(localized: "Échec de la mise à jour")

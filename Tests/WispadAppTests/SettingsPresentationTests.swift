@@ -103,10 +103,10 @@ struct SettingsPresentationTests {
 
     /// Les informations de confidentialité ne sont pas perdues : elles sont dans la rangée du réglage concerné.
     @Test func privacyInformationStaysWithItsSetting() {
-        #expect(SettingsPresentation.sentData.details == [
-            "Wispad envoie l'audio et, si disponible, l'application active, la sélection et un court extrait autour du curseur.",
-            "L'historique et l'audio restent sur ce Mac."
-        ])
+        let disclosure = SettingsPresentation.sentData.details.joined(separator: " ")
+        for term in ["audio", "sélection", "curseur", "fenêtre", "synchro", "consommation", "profil", "yatofix.com", "GitHub"] {
+            #expect(disclosure.contains(term))
+        }
         let context = SettingsPresentation.windowContext
         #expect(context.title == "Comprendre le sujet grâce à la fenêtre active")
         #expect(context.details.contains { $0.contains("(2 000 caractères au plus)") })

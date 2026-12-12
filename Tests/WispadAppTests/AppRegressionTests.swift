@@ -7,7 +7,7 @@ import Testing
 @testable import WispadApp
 @testable import WispadCore
 
-private final class FakeAudio: AudioRecording, @unchecked Sendable {
+private final class FakeAudio: GatedAudioRecording, @unchecked Sendable {
     @Guarded var onPCM: (@Sendable (Data) -> Void)?
     /// Posé par la dictée : le test l'appelle pour simuler un micro qui disparaît en pleine écoute.
     @Guarded var onInterruption: (@Sendable () -> Void)?
@@ -950,13 +950,11 @@ struct AppRegressionTests {
         #expect(f.cues == [.cancel])
     }
 
-    @Test func cancellationDuringAudioStartupKeepsUIResponsiveAndDiscardsLateAudio() async throws {
-        let entered = AsyncResult<Void>()
-        let gate = AsyncResult<Void>()
+    @Test(.timeLimit(.minutes(1)))
+    func cancellationDuringAudioStartupKeepsUIResponsiveAndDiscardsLateAudio() async throws {
         let f = try Fixture()
         defer { f.dispose() }
-        f.audio.startGate = gate
-        f.audio.onStarting = { entered.resolve(.success(())) }
+        let (entered, gate) = f.audio.holdStart(for: f.model.coordinator)
         let begin = Task { await f.model.coordinator.begin(.toggle) }
         try await entered.value()
         #expect(f.model.coordinator.phase == .starting)
@@ -964,6 +962,7 @@ struct AppRegressionTests {
         gate.resolve(.success(()))
         await begin.value
         #expect(f.model.coordinator.phase == .idle)
+        #expect(f.audio.abandoned == 0)
         #expect(!f.audio.isRunning)
         #expect(!f.cues.contains(.start))
         #expect(f.transcriptions == 0 && f.inserted == 0)
@@ -1060,13 +1059,11 @@ struct AppRegressionTests {
         #expect(!f.cues.contains(.start))
     }
 
-    @Test func releaseDuringSlowAudioStartStillEndsTheDictation() async throws {
-        let entered = AsyncResult<Void>()
-        let gate = AsyncResult<Void>()
+    @Test(.timeLimit(.minutes(1)))
+    func releaseDuringSlowAudioStartStillEndsTheDictation() async throws {
         let f = try Fixture()
         defer { f.dispose() }
-        f.audio.startGate = gate
-        f.audio.onStarting = { entered.resolve(.success(())) }
+        let (entered, gate) = f.audio.holdStart(for: f.model.coordinator)
         let coordinator = f.model.coordinator
         coordinator.enqueue { await coordinator.begin(.pushToTalk) }
         // Touche relâchée pendant le démarrage à froid : la fin attend son tour, elle n'est pas perdue.
@@ -1077,6 +1074,7 @@ struct AppRegressionTests {
         let pasted = await waitFor { f.inserted == 1 }
         #expect(pasted)
         #expect(coordinator.phase == .idle)
+        #expect(f.audio.abandoned == 0)
         #expect(!f.audio.isRunning)
     }
 

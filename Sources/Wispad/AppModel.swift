@@ -37,7 +37,15 @@ final class AppModel {
     private(set) var recordingMeetingStartedAt: Date?
     private(set) var transcribingMeetingID: String?
     private(set) var meetingTranscribeProgress: String?
-    var pendingRetryMeetingAudio: [String: URL] = [:]
+    var pendingMeetingAudio: [String: [MeetingTake]] = [:]
+    var unassignedMeetingAudio: [MeetingTake] = []
+    var unsavedMeetingDrafts: [String: MeetingRecord] = [:]
+    @ObservationIgnored var currentMeetingDraft: MeetingRecord?
+    var enhancingMeetingID: String?
+    var readyForUpdate: Bool {
+        coordinator.phase == .idle && !isRecordingMeeting && transcribingMeetingID == nil &&
+            enhancingMeetingID == nil && currentMeetingDraft == nil && unsavedMeetingDrafts.isEmpty
+    }
     var meetingFeedback: String?
     var isRecordingMeeting: Bool { recordingMeetingID != nil }
     /// Suggestions et usage de l'écran Dictionnaire, calculés hors du fil principal (`refreshDictionaryInsights`).
@@ -298,7 +306,7 @@ final class AppModel {
         reloadUsage()
     }
 
-    private func reloadUsage() {
+    func reloadUsage() {
         do {
             let stored = try store.usageEvents()
             let storedIDs = Set(stored.map(\.id))
@@ -322,32 +330,49 @@ final class AppModel {
     }
 
     func reloadMeetings() {
-        do { meetings = try store.meetings() } catch { Self.storageLog.error("lecture des réunions impossible") }
+        do {
+            meetings = try store.meetings()
+            restoreMeetingAudio()
+        } catch {
+            Self.storageLog.error("lecture des réunions impossible")
+        }
     }
 
-    func saveMeeting(_ meeting: MeetingRecord) {
-        persist("enregistrement d'une réunion") { try store.upsertMeeting(meeting) }
+    @discardableResult
+    func saveMeeting(_ meeting: MeetingRecord) -> Bool {
+        guard persist("enregistrement d'une réunion", { try store.upsertMeeting(meeting) }) else {
+            if meetings.contains(where: { $0.id == meeting.id }) { unsavedMeetingDrafts[meeting.id] = meeting }
+            meetingFeedback = String(localized: "L'enregistrement local a échoué.")
+            return false
+        }
+        if unsavedMeetingDrafts.removeValue(forKey: meeting.id) != nil { meetingFeedback = nil }
+        if let index = meetings.firstIndex(where: { $0.id == meeting.id }) {
+            meetings[index] = meeting
+        } else {
+            reloadMeetings()
+        }
+        sync.scheduleSyncIfEnabled(model: self)
+        return true
+    }
+
+    @discardableResult
+    func deleteMeeting(_ meeting: MeetingRecord) -> Bool {
+        guard recordingMeetingID != meeting.id, transcribingMeetingID != meeting.id,
+              enhancingMeetingID != meeting.id else { return false }
+        guard confirmDeletion("suppression d'une réunion", { try store.deleteMeeting(id: meeting.id) }) else {
+            meetingFeedback = statusBanner
+            return false
+        }
+        unsavedMeetingDrafts.removeValue(forKey: meeting.id)
+        if currentMeetingDraft?.id == meeting.id { currentMeetingDraft = nil }
+        meetingFeedback = nil
         reloadMeetings()
         sync.scheduleSyncIfEnabled(model: self)
-    }
-
-    func deleteMeeting(_ meeting: MeetingRecord) {
-        if recordingMeetingID == meeting.id {
-            let stopped = meetingRecorder.stop()
-            if let url = stopped.url { try? FileManager.default.removeItem(at: url) }
-            recordingMeetingID = nil
-            recordingMeetingStartedAt = nil
-        }
-        if let pendingURL = pendingRetryMeetingAudio.removeValue(forKey: meeting.id) {
-            try? FileManager.default.removeItem(at: pendingURL)
-        }
-        persist("suppression d'une réunion") { try store.deleteMeeting(id: meeting.id) }
-        meetings.removeAll { $0.id == meeting.id }
-        sync.scheduleSyncIfEnabled(model: self)
+        return true
     }
 
     func startMeetingRecording(for meetingID: String, includeSystemAudio: Bool) async {
-        guard recordingMeetingID == nil, transcribingMeetingID == nil else { return }
+        guard recordingMeetingID == nil, transcribingMeetingID == nil, updater.phase != .relaunching else { return }
         guard coordinator.phase == .idle else {
             meetingFeedback = String(localized: "Termine la dictée en cours avant d'enregistrer une réunion.")
             return
@@ -358,14 +383,21 @@ final class AppModel {
             openSettings(.permissions)
             return
         }
+        guard coordinator.phase == .idle, recordingMeetingID == nil, transcribingMeetingID == nil, updater.phase != .relaunching,
+              meetings.contains(where: { $0.id == meetingID }) else { return }
         meetingFeedback = nil
-        let dir = supportURL.appendingPathComponent("MeetingsAudio", isDirectory: true)
+        let take = MeetingTake(directory: meetingDirectory)
+        guard persist("préparation de la prise", { try store.registerMeetingAudio(take.id, meetingID: meetingID) }) else {
+            meetingFeedback = String(localized: "L'enregistrement local a échoué.")
+            return
+        }
         do {
-            let started = try meetingRecorder.start(directory: dir, includeSystemAudio: includeSystemAudio)
+            recordingMeetingMode = try meetingRecorder.start(url: take.url, includeSystemAudio: includeSystemAudio)
             recordingMeetingID = meetingID
-            recordingMeetingMode = started.mode
             recordingMeetingStartedAt = Date()
+            coordinator.onChange?()
         } catch {
+            restoreMeetingAudio()
             meetingFeedback = error.localizedDescription
         }
     }
@@ -375,31 +407,39 @@ final class AppModel {
         let result = meetingRecorder.stop()
         recordingMeetingID = nil
         recordingMeetingStartedAt = nil
-        guard let url = result.url else { return }
-        await transcribeMeetingAudio(url: url, duration: result.duration, for: meetingID)
+        coordinator.onChange?()
+        restoreMeetingAudio()
+        guard let url = result.url, let take = pendingMeetingAudio[meetingID]?.first(where: { $0.url == url }) else {
+            meetingFeedback = String(localized: "Aucun audio exploitable pour cette prise.")
+            return
+        }
+        await transcribeMeetingAudio(take: take, for: meetingID)
     }
 
     func retryMeetingTranscription(for meetingID: String) async {
-        guard transcribingMeetingID == nil, let url = pendingRetryMeetingAudio[meetingID] else { return }
-        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-        let bytes = (attrs?[.size] as? Int) ?? 0
-        let estimatedSeconds = max(0, Double(max(0, bytes - 44)) / Double(16_000 * 2))
-        await transcribeMeetingAudio(url: url, duration: estimatedSeconds, for: meetingID)
+        guard !isRecordingMeeting, transcribingMeetingID == nil, updater.phase != .relaunching, let take = pendingMeetingAudio[meetingID]?.first else { return }
+        await transcribeMeetingAudio(take: take, for: meetingID)
     }
 
-    private func transcribeMeetingAudio(url: URL, duration: TimeInterval, for meetingID: String) async {
+    private func transcribeMeetingAudio(take: MeetingTake, for meetingID: String) async {
+        let url = take.url
+        guard MeetingTake(file: url) != nil, let duration = WAVStream.repair(url: url) else {
+            meetingFeedback = String(localized: "Aucun audio exploitable pour cette prise.")
+            return
+        }
         let speech = speechRequest(context: nil)
         guard !speech.apiKey.isEmpty else {
-            pendingRetryMeetingAudio[meetingID] = url
             meetingFeedback = String(localized: "Ajoute une clé API (xAI ou OpenAI) dans Fournisseurs pour transcrire. L'audio est conservé.")
             return
         }
         transcribingMeetingID = meetingID
+        coordinator.onChange?()
         meetingTranscribeProgress = String(localized: "Transcription en cours…")
         meetingFeedback = nil
         let began = Date()
         defer {
             transcribingMeetingID = nil
+            coordinator.onChange?()
             meetingTranscribeProgress = nil
         }
         do {
@@ -408,7 +448,7 @@ final class AppModel {
                 request: speech,
                 onProgress: { [weak self] done, total in
                     Task { @MainActor [weak self] in
-                        guard let self, total > 1 else { return }
+                        guard let self, self.transcribingMeetingID == meetingID, total > 1 else { return }
                         self.meetingTranscribeProgress = String(localized: "Transcription (\(done)/\(total))…")
                     }
                 }
@@ -423,17 +463,7 @@ final class AppModel {
                 latencyMs: latencyMs,
                 succeeded: true
             ))
-            pendingRetryMeetingAudio.removeValue(forKey: meetingID)
-            try? FileManager.default.removeItem(at: url)
-            guard var updated = meetings.first(where: { $0.id == meetingID }) else { return }
-            updated.durationSeconds += duration
-            let piece = transcriptText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !piece.isEmpty {
-                updated.rawTranscript = updated.rawTranscript.isEmpty ? piece : (updated.rawTranscript + "\n\n" + piece)
-            }
-            updated.updatedAt = Date()
-            saveMeeting(updated)
-            meetingFeedback = String(localized: "Transcription terminée (l'audio temporaire a été supprimé).")
+            commitMeetingTranscript(transcriptText, take: take, duration: duration, meetingID: meetingID)
         } catch {
             let latencyMs = max(0, Int(Date().timeIntervalSince(began) * 1_000))
             recordUsage(UsageEvent.transcription(
@@ -446,8 +476,20 @@ final class AppModel {
                 succeeded: false,
                 failureCause: APIFailureCause.classify(error)
             ))
-            pendingRetryMeetingAudio[meetingID] = url
             meetingFeedback = String(localized: "Échec de la transcription : l'audio est conservé, tu peux réessayer.")
+        }
+    }
+
+    func saveMeetingDraftsForTermination() {
+        var drafts = unsavedMeetingDrafts
+        if let draft = currentMeetingDraft { drafts[draft.id] = draft }
+        for (id, draft) in drafts {
+            guard var latest = meetings.first(where: { $0.id == id }) else { continue }
+            latest.title = draft.title
+            latest.userNotes = draft.userNotes
+            latest.enhancedNotes = draft.enhancedNotes
+            latest.updatedAt = Date()
+            saveMeeting(latest)
         }
     }
 
@@ -616,7 +658,6 @@ final class AppModel {
 
     /// Retire un mot par son nom (menu de la barre : mot appris à tort).
     func removeTerm(named term: String) {
-        recentlyLearned.removeAll { $0 == term }
         guard let entry = dictionary.first(where: { $0.term.caseInsensitiveCompare(term) == .orderedSame }) else { return }
         deleteTerm(entry)
     }
@@ -624,6 +665,7 @@ final class AppModel {
     /// Non dans la bulle : le mot sort du dictionnaire et ne sera plus proposé.
     func refuseLearnedTerm(_ term: String) {
         removeTerm(named: term)
+        guard !dictionary.contains(where: { $0.term.caseInsensitiveCompare(term) == .orderedSame }) else { return }
         persist("refus d'un mot") { try store.rememberRefusal(term) }
         insightsInputsRevision &+= 1
         sync.scheduleSyncIfEnabled(model: self)
@@ -1134,7 +1176,7 @@ final class AppModel {
         guard let version = status.version else { return }
         let started = updater.install(
             release, kind: status.kind, installed: version,
-            isIdle: { [weak self] in self?.coordinator.phase == .idle },
+            isIdle: { [weak self] in self?.readyForUpdate == true },
             relaunchArguments: { [weak self] in self?.relaunchArguments() ?? ["--updated"] },
             // Fenêtre de mise à jour fermée par son état SwiftUI : macOS refuse de quitter tant qu'elle est en feuille.
             beforeQuit: { [weak self] in self?.updateSheet = nil }
@@ -1168,7 +1210,7 @@ final class AppModel {
         guard let version = status.version, let current = SemanticVersion(version), release.version < current else { return }
         let started = updater.install(
             release, kind: status.kind, installed: version, target: release.version,
-            isIdle: { [weak self] in self?.coordinator.phase == .idle },
+            isIdle: { [weak self] in self?.readyForUpdate == true },
             relaunchArguments: { [weak self] in self?.relaunchArguments() ?? ["--updated"] },
             beforeQuit: { [weak self] in self?.updateSheet = nil }
         )
@@ -1611,32 +1653,47 @@ final class AppModel {
         return dictionary.first { $0.term.caseInsensitiveCompare(cleaned) == .orderedSame }.map { .added(id: $0.id) }
     }
 
+    private func confirmDeletion(_ action: String, _ work: () throws -> Void) -> Bool {
+        guard persist(action, work) else {
+            statusBanner = String(localized: "Suppression impossible. Les données sont conservées. Réessaie dans un instant.")
+            return false
+        }
+        return true
+    }
+
     func deleteTerm(_ entry: DictionaryEntry) {
-        persist("retrait du dictionnaire") { try store.deleteTerm(id: entry.id) }
+        guard confirmDeletion("retrait du dictionnaire", { try store.deleteTerm(id: entry.id) }) else { return }
+        recentlyLearned.removeAll { $0.caseInsensitiveCompare(entry.term) == .orderedSame }
         dictionary.removeAll { $0.id == entry.id }
         sync.scheduleSyncIfEnabled(model: self)
     }
 
     func deleteHistory(_ record: DictationRecord) {
+        guard confirmDeletion("suppression d'une dictée", { try store.deleteDictation(id: record.id) }) else { return }
         if historyPlayer.recordID == record.id { historyPlayer.close() }
-        if let path = record.audioPath {
-            try? FileManager.default.removeItem(atPath: path)
-        }
-        persist("suppression d'une dictée") { try store.deleteDictation(id: record.id) }
+        if let path = record.audioPath { removeLocalAudio(at: path) }
         history.removeAll { $0.id == record.id }
         sync.scheduleSyncIfEnabled(model: self)
     }
 
     func deleteAllHistory() {
+        guard confirmDeletion("suppression de l'historique", { try store.deleteAllDictations() }) else { return }
         historyPlayer.close()
         for record in history {
-            if let path = record.audioPath {
-                try? FileManager.default.removeItem(atPath: path)
-            }
+            if let path = record.audioPath { removeLocalAudio(at: path) }
         }
-        persist("suppression de l'historique") { try store.deleteAllDictations() }
         history.removeAll()
         sync.scheduleSyncIfEnabled(model: self)
+    }
+
+    func removeLocalAudio(at path: String) {
+        do {
+            try FileManager.default.removeItem(atPath: path)
+        } catch CocoaError.fileNoSuchFile {
+            return
+        } catch {
+            statusBanner = String(localized: "Un fichier audio n’a pas pu être effacé de ce Mac.")
+        }
     }
 
     /// Note ce qui a vraiment été dit, avec ce que Wispad a entendu et écrit et une copie de l'audio.
@@ -1790,16 +1847,15 @@ final class AppModel {
             maxBytes: max(1_000_000, settings.maxStorageMB * 1_048_576)
         )
         guard !victims.isEmpty else { return }
+        guard confirmDeletion("purge des audios", { try store.clearAudio(ids: victims) }) else { return }
         if let id = historyPlayer.recordID, victims.contains(id) { historyPlayer.close() }
         // Audio de chaque dictée, lu une fois : chercher chaque victime dans tout l'historique était quadratique.
         let audioPaths = Dictionary(history.map { ($0.id, $0.audioPath) }, uniquingKeysWith: { first, _ in first })
         for id in victims {
             if let path = audioPaths[id] ?? nil {
-                try? FileManager.default.removeItem(atPath: path)
+                removeLocalAudio(at: path)
             }
         }
-        // Une seule écriture pour tous : une par audio attendait chaque fois une base occupée (2 s), sur ce fil.
-        persist("purge des audios") { try store.clearAudio(ids: victims) }
         reloadHistory()
     }
 
@@ -1852,32 +1908,65 @@ final class AppModel {
         return groups
     }
 
-    /// Liste plate (en-têtes journaliers + dictées) mise en cache pour un défilement fluide sans `Section` imbriquée.
-    func historyStreamEntries(query: String, filter: HistoryFilter?) -> [StreamEntry] {
+    /// Seul le fil sans recherche vit dans le cache du modèle. La vue ne garde qu’une réponse filtrée.
+    func historyStreamEntries() -> [StreamEntry] {
         _ = historyRevision
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let filterKey = filter.map { "\($0.title):\($0.dictations.count):\($0.dictations.sorted().joined(separator: ","))" } ?? ""
-        let key = "stream|\(historyRevision)|\(needle)|\(filterKey)"
-        if let cached = historyDerived[key] as? [StreamEntry] { return cached }
-        let groups = historyDayGroups(query: query, filter: filter)
-        var entries: [StreamEntry] = []
-        entries.reserveCapacity(groups.reduce(groups.count) { $0 + $1.records.count })
-        for group in groups {
-            entries.append(.header(day: group.day, title: group.title, count: group.records.count))
-            let lastIndex = group.records.count - 1
-            for (index, record) in group.records.enumerated() {
-                entries.append(.record(record: record, isLastInDay: index == lastIndex))
-            }
-        }
-        historyDerived[key] = entries
+        if let cached = historyDerived["stream"] as? [StreamEntry] { return cached }
+        let entries = StreamEntry.make(historyDayGroups(query: "", filter: nil))
+        historyDerived["stream"] = entries
         return entries
     }
 }
 
-/// Élément plat du fil des dictées : un seul `ForEach` dans un `LazyVStack` sans en-têtes épinglés coûteux.
-enum StreamEntry: Identifiable, Equatable {
+struct HistoryStreamRequest: Equatable, Sendable {
+    let revision: Int
+    let query: String
+    let filter: HistoryFilter?
+    let needsAttention: Bool
+
+    var isFiltered: Bool { !query.isEmpty || needsAttention || filter != nil }
+
+    /// Utilise le même prédicat que l’historique, y compris les fragments de mots
+    /// et les deux transcriptions. Un nouveau caractère annule le travail précédent.
+    func entries(in records: [DictationRecord]) async throws -> [StreamEntry] {
+        let task = Task.detached(priority: .userInitiated) {
+            var matches: [DictationRecord] = []
+            for (index, record) in records.enumerated() {
+                if index.isMultiple(of: 64) { try Task.checkCancellation() }
+                if let filter, !filter.dictations.contains(record.id) { continue }
+                if needsAttention {
+                    switch InsertionStatus(rawValue: record.insertionStatus) {
+                    case .transcriptionFailed, .failed, .noTarget, .refusedSecure, .pending, .pasteSent: break
+                    default: continue
+                    }
+                }
+                if query.isEmpty || record.matches(search: query) { matches.append(record) }
+            }
+            try Task.checkCancellation()
+            return StreamEntry.make(DayGroup.make(matches))
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+    }
+}
+
+/// Élément plat du fil des dictées.
+enum StreamEntry: Identifiable, Equatable, Sendable {
     case header(day: Date, title: String, count: Int)
     case record(record: DictationRecord, isLastInDay: Bool)
+
+    static func make(_ groups: [DayGroup]) -> [StreamEntry] {
+        var entries: [StreamEntry] = []
+        entries.reserveCapacity(groups.reduce(groups.count) { $0 + $1.records.count })
+        for group in groups {
+            entries.append(.header(day: group.day, title: group.title, count: group.records.count))
+            for (index, record) in group.records.enumerated() {
+                entries.append(.record(record: record, isLastInDay: index == group.records.count - 1))
+            }
+        }
+        return entries
+    }
 
     var id: String {
         switch self {
@@ -1957,7 +2046,7 @@ struct HomeSnapshot {
 }
 
 /// Dictées d'un sujet ou d'un mot choisi dans le cerveau du Profil.
-struct HistoryFilter: Equatable {
+struct HistoryFilter: Equatable, Sendable {
     var title: String
     var dictations: Set<String>
 }

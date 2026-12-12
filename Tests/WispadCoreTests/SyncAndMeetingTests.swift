@@ -3,6 +3,56 @@ import Testing
 @testable import WispadCore
 
 struct SyncAndMeetingTests {
+    @Test func lateDeltaIsAppliedEvenAfterRestartAndLegacyCursor() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = FolderSyncTransport(rootURL: root)
+        let key = SyncKey.generate()
+        let left = try HistoryStore(path: root.appendingPathComponent("left.sqlite").path)
+        let rightPath = root.appendingPathComponent("right.sqlite").path
+        let a = DeviceIdentity(deviceId: "a", deviceName: "A", platform: .macos)
+        let b = DeviceIdentity(deviceId: "b", deviceName: "B", platform: .macos)
+        for id in ["one", "two"] {
+            try left.upsertMeeting(MeetingRecord(id: id, title: "Atelier"))
+            _ = try await WispadSyncEngine.sync(store: left, device: a, key: key, transport: transport)
+        }
+        let first = root.appendingPathComponent(WispadSyncEngine.deltaPath(deviceId: "a", sequence: 1))
+        let delayed = root.appendingPathComponent("delayed")
+        try FileManager.default.moveItem(at: first, to: delayed)
+        do {
+            let right = try HistoryStore(path: rightPath)
+            try right.setSyncCursor(deviceID: "a", sequence: 2)
+            let report = try await WispadSyncEngine.sync(store: right, device: b, key: key, transport: transport)
+            #expect(report.skippedPeerBlobs > 0)
+        }
+        try FileManager.default.moveItem(at: delayed, to: first)
+        let right = try HistoryStore(path: rightPath)
+        _ = try await WispadSyncEngine.sync(store: right, device: b, key: key, transport: transport)
+        #expect(try right.meetings().map(\.id).sorted() == ["one", "two"])
+        let settled = try await WispadSyncEngine.sync(store: right, device: b, key: key, transport: transport)
+        #expect(settled.totalPulled == 0 && settled.totalPushed == 0 && settled.skippedPeerBlobs == 0)
+    }
+
+    @Test func acknowledgingAnUploadPreservesLaterEditsAndDeletions() throws {
+        let store = try HistoryStore(path: ":memory:")
+        let device = DeviceIdentity(deviceId: "a", deviceName: "A", platform: .macos)
+        var meeting = MeetingRecord(id: "m", title: "Brouillon")
+        try store.upsertMeeting(meeting)
+        let first = try store.pendingSyncBatch(localDevice: device)
+        meeting.title = "Décision"
+        try store.upsertMeeting(meeting)
+        try store.clearSyncOutbox(first)
+        let edited = try store.pendingSyncBatch(localDevice: device)
+        #expect(edited.meetings.first?.title == "Décision")
+        try store.deleteMeeting(id: meeting.id)
+        try store.clearSyncOutbox(edited)
+        let deleted = try store.pendingSyncBatch(localDevice: device)
+        #expect(deleted.meetings.first?.deletedAt != nil)
+        try store.clearSyncOutbox(deleted)
+        #expect(try store.pendingSyncBatch(localDevice: device).isEmpty)
+    }
+
     @Test func syncKeyRoundTripsEmptyAndNonEmptyAndDetectsTampering() throws {
         let key = SyncKey.generate()
         #expect(key.base64URL.count == 43)

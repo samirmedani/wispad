@@ -34,7 +34,7 @@ struct SyncSettingsView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Texte seul (quelques kilo-octets) : tes dictées, notes de réunion, dictionnaire et réglages d'écriture suivent tous tes appareils. L'audio reste sur l'appareil qui l'a enregistré pour éviter de saturer ton stockage et ton débit. Tes clés API ne sont jamais synchronisées.")
+                Text("Le coffre contient tes dictées, réunions, mots du dictionnaire, refus d'apprentissage et données de consommation. Le partage des réglages et du profil est facultatif. Les audios et clés API restent sur leur appareil.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -82,7 +82,7 @@ struct SyncSettingsView: View {
                 get: { sync.config.deviceName },
                 set: { sync.config.deviceName = $0; sync.saveConfig() }
             ))
-            Toggle("Synchroniser les réglages d'écriture (langue, correction, tons)", isOn: Binding(
+            Toggle("Synchroniser les réglages et le profil", isOn: Binding(
                 get: { sync.config.syncSharedSettings },
                 set: { sync.config.syncSharedSettings = $0; sync.saveConfig() }
             ))
@@ -350,6 +350,10 @@ struct SyncSettingsView: View {
                 Label(String(localized: "Connecté"), systemImage: "checkmark.circle.fill")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.green)
+            case .pending:
+                Label(String(localized: "En attente"), systemImage: "clock")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.orange)
             case .failed:
                 Label(String(localized: "Échec"), systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 11.5, weight: .medium))

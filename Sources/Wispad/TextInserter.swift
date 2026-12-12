@@ -346,6 +346,7 @@ enum TextInserter {
         let lateDeadline = sentAt.addingTimeInterval(max(system.confirmationLimit, system.lateConfirmationLimit))
         var unchangedTarget = false
         var confirmed = false
+        var confirmedElement = field.element
         repeat {
             // Relire immédiatement : une insertion déjà visible n'attend aucun minuteur.
             // Chaque lecture système est elle-même bornée à fieldReadLimit.
@@ -373,6 +374,7 @@ enum TextInserter {
                 ((sameTarget || field.element == nil) && InsertionCheck.confirms(before: field.value, after: after.value, inserted: joined)) ||
                 (sameTarget && InsertionCheck.confirmsBeforeCursor(before: field.before, after: after.before, inserted: joined)) {
                 confirmed = true
+                confirmedElement = after.element
                 break
             }
             if transaction.wasRead, system.keystrokes() != keystrokes {
@@ -417,7 +419,7 @@ enum TextInserter {
             InputZoneTracker.note(await system.locate(pid), pid: pid)
         }
         // Un texte non confirmé ne doit jamais servir à inventer une espace à la dictée suivante.
-        last = confirmed ? Memory(pid: pid, element: field.element, text: joined, keystrokes: keystrokes, at: Date()) : nil
+        last = confirmed ? Memory(pid: pid, element: confirmedElement, text: joined, keystrokes: keystrokes, at: Date()) : nil
         // Champ confirmé : il compte pour les prochaines dictées finies sans curseur dans un champ.
         if confirmed, context.probableInputKeys != nil { system.remember(pid, bundle, field.element) }
         if confirmed {
@@ -689,6 +691,8 @@ enum TextInserter {
     /// Maj pour envoyer : Entrée seule, sans modificateur, dans l'app qui vient de recevoir le texte et toujours au
     /// premier plan. Maj encore tenue après une seconde : rien n'est envoyé (⇧↩ ferait un retour à la ligne).
     @MainActor static func pressReturn(pid: pid_t) async -> Bool {
+        guard let paste = last, paste.pid == pid, let target = paste.element,
+              paste.keystrokes == KeyboardTap.keystrokes else { return false }
         // Le collage passe d'abord dans la file de l'app (page web, Electron).
         try? await Task.sleep(nanoseconds: 60_000_000)
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
@@ -696,7 +700,12 @@ enum TextInserter {
             return false
         }
         let held = await waitForModifierRelease(limit: 1)
-        guard held == 0, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        guard held == 0, !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+        // Le focus peut changer de conversation dans le même processus, même sans frappe.
+        let field = await InsertionField.read(pid: pid, within: fieldReadLimit)
+        guard !Task.isCancelled, !field.isSecure, let active = field.element, CFEqual(active, target),
+              last?.at == paste.at, KeyboardTap.keystrokes == paste.keystrokes,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
             log.notice("Entrée retenue : touches encore maintenues ou app changée")
             return false
         }

@@ -132,7 +132,7 @@ struct ShiftToSendAppTests {
         #expect(f.returns.isEmpty)
     }
 
-    @Test(arguments: [InsertionStatus.noTarget, .failed, .refusedSecure])
+    @Test(arguments: [InsertionStatus.noTarget, .failed, .refusedSecure, .pasteSent])
     func textThatDidNotArriveIsNeverSent(status: InsertionStatus) async throws {
         let f = try SendFixture(status: status)
         defer { f.dispose() }
@@ -140,14 +140,14 @@ struct ShiftToSendAppTests {
         #expect(f.returns.isEmpty)
     }
 
-    @Test func onlyADeliveredTextWithNothingTypedSinceIsSent() {
+    @Test func onlyAConfirmedInsertionWithNothingTypedSinceIsSent() {
         func sends(status: InsertionStatus = .inserted, enabled: Bool = true, typed: Int = 0,
                    selection: Bool = false, trial: Bool = false) -> Bool {
             DictationCoordinator.sendsAfterPaste(requested: true, enabled: enabled, status: status, keystrokesAtEnd: 10,
                                                  keystrokesNow: 10 + typed, selectionCommand: selection, trial: trial)
         }
         #expect(sends())
-        #expect(sends(status: .pasteSent))
+        #expect(!sends(status: .pasteSent))
         #expect(!sends(typed: 1))
         #expect(!sends(enabled: false))
         #expect(!sends(selection: true))

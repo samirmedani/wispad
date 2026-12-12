@@ -12,7 +12,8 @@ struct MeetingsView: View {
     @State private var editorTab: EditorTab = .notes
     @State private var includeSystemAudio = true
     @State private var elapsedSeconds: Int = 0
-    @State private var isEnhancing = false
+    @State private var confirmingDeletion = false
+    private var isEnhancing: Bool { model.enhancingMeetingID != nil }
 
     // Tampons locaux d'édition : évite d'écrire SQLite et de relancer la synchro à chaque touche.
     @State private var loadedMeetingID: String?
@@ -52,7 +53,12 @@ struct MeetingsView: View {
             if let meeting = selectedMeeting {
                 meetingEditor(meeting)
             } else {
-                emptyDetail
+                VStack {
+                    if let message = model.meetingFeedback {
+                        Text(message).font(.callout).padding()
+                    }
+                    emptyDetail
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -104,6 +110,19 @@ struct MeetingsView: View {
             }
             .padding(10)
             Rectangle().fill(Theme.cardBorder).frame(height: 1)
+            if !model.unassignedMeetingAudio.isEmpty {
+                Menu(String(localized: "Récupérer une prise")) {
+                    ForEach(model.unassignedMeetingAudio) { take in
+                        Button(take.date.formatted(.dateTime.day().month().year().hour().minute().second().locale(appLocale))) {
+                            guard flushDraft(), let id = model.recoverMeetingAudio(take) else { return }
+                            selectedID = id
+                        }
+                    }
+                }
+                .disabled(model.isRecordingMeeting)
+                .padding(10)
+                .help(String(localized: "Créer une réunion avec cet audio local, sans l’envoyer."))
+            }
             if model.meetings.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "doc.text.magnifyingglass")
@@ -126,13 +145,19 @@ struct MeetingsView: View {
                             let isSelected = selectedMeeting?.id == meeting.id
                             let isRecordingThis = model.recordingMeetingID == meeting.id
                             Button {
-                                flushDraft()
+                                guard flushDraft() else { return }
+                                model.meetingFeedback = nil
                                 selectedID = meeting.id
                             } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 5) {
                                         if isRecordingThis {
                                             Circle().fill(Theme.brand).frame(width: 6, height: 6)
+                                        }
+                                        if model.pendingMeetingAudio[meeting.id] != nil && !isRecordingThis {
+                                            Image(systemName: "clock.fill")
+                                                .foregroundStyle(.orange)
+                                                .accessibilityLabel("Audio en attente")
                                         }
                                         Text(meeting.title.isEmpty ? String(localized: "Réunion sans titre") : meeting.title)
                                             .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
@@ -173,7 +198,7 @@ struct MeetingsView: View {
         let isRecordingThis = model.recordingMeetingID == meeting.id
         let isRecordingOther = model.isRecordingMeeting && !isRecordingThis
         let isTranscribingThis = model.transcribingMeetingID == meeting.id
-        let hasRetryAudio = model.pendingRetryMeetingAudio[meeting.id] != nil
+        let takeCount = model.pendingMeetingAudio[meeting.id]?.count ?? 0
 
         let bindingTitle = Binding<String>(
             get: { loadedMeetingID == meeting.id ? draftTitle : meeting.title },
@@ -222,8 +247,6 @@ struct MeetingsView: View {
                     recordControls(for: meeting, isRecordingThis: isRecordingThis, isRecordingOther: isRecordingOther, isTranscribingThis: isTranscribingThis)
                 }
                 HStack(spacing: 10) {
-                    PillPicker(options: EditorTab.allCases, selection: $editorTab, title: \.title)
-                    Spacer()
                     if isRecordingThis {
                         HStack(spacing: 5) {
                             Circle().fill(Theme.brand).frame(width: 6, height: 6)
@@ -249,20 +272,24 @@ struct MeetingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                if hasRetryAudio, !isTranscribingThis {
+                PillPicker(options: EditorTab.allCases, selection: $editorTab, title: \.title)
+                if takeCount > 0, !isTranscribingThis, !isRecordingThis {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(.orange)
-                        Text("L'audio de cette réunion a été conservé après l'échec de transcription.")
+                        Text(takeCount == 1 ? String(localized: "Audio en attente") : String(localized: "\(takeCount) prises en attente"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button(String(localized: "Réessayer la transcription")) {
+                        Button(String(localized: "Réessayer")) {
+                            guard flushDraft() else { return }
                             Task { await model.retryMeetingTranscription(for: meeting.id) }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .disabled(model.isRecordingMeeting || model.transcribingMeetingID != nil)
+                        .help(String(localized: "Transcrire la plus ancienne prise en attente."))
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -272,6 +299,9 @@ struct MeetingsView: View {
                     Text(msg)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                }
+                if model.unsavedMeetingDrafts[meeting.id] != nil {
+                    Button(String(localized: "Réessayer")) { flushDraft() }
                 }
             }
             .padding(.horizontal, 20)
@@ -335,7 +365,7 @@ struct MeetingsView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    flushDraft()
+                    guard flushDraft() else { return }
                     if let fresh = model.meetings.first(where: { $0.id == meeting.id }) {
                         Task { await enhance(fresh) }
                     }
@@ -365,10 +395,7 @@ struct MeetingsView: View {
                 Spacer()
 
                 Button(role: .destructive) {
-                    saveTask?.cancel()
-                    draftDirty = false
-                    model.deleteMeeting(meeting)
-                    if selectedID == meeting.id { selectedID = model.meetings.first?.id }
+                    confirmingDeletion = true
                 } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12))
@@ -376,6 +403,18 @@ struct MeetingsView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help(String(localized: "Supprimer cette réunion"))
+                .accessibilityLabel("Supprimer cette réunion")
+                .disabled(isRecordingThis || isTranscribingThis || model.enhancingMeetingID == meeting.id)
+                .confirmationDialog(String(localized: "Supprimer cette réunion et ses audios en attente ?"),
+                                    isPresented: $confirmingDeletion, titleVisibility: .visible) {
+                    Button(String(localized: "Supprimer"), role: .destructive) {
+                        guard model.deleteMeeting(meeting) else { return }
+                        saveTask?.cancel()
+                        draftDirty = false
+                        selectedID = model.meetings.first?.id
+                    }
+                    Button(String(localized: "Annuler"), role: .cancel) {}
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -384,10 +423,11 @@ struct MeetingsView: View {
 
     private func recordControls(for meeting: MeetingRecord, isRecordingThis: Bool, isRecordingOther: Bool, isTranscribingThis: Bool) -> some View {
         Button {
-            flushDraft()
             if isRecordingThis {
+                flushDraft()
                 Task { await model.stopMeetingRecording() }
             } else {
+                guard flushDraft() else { return }
                 Task { await model.startMeetingRecording(for: meeting.id, includeSystemAudio: includeSystemAudio) }
             }
         } label: {
@@ -395,7 +435,7 @@ struct MeetingsView: View {
                 Circle()
                     .fill(isRecordingThis ? Color.white : Theme.brand)
                     .frame(width: 6.5, height: 6.5)
-                Text(isRecordingThis ? String(localized: "Arrêter") : String(localized: "Enregistrer"))
+                Text(isRecordingThis ? String(localized: "Arrêter") : String(localized: "Enregistrer l’audio"))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(isRecordingThis ? Color.white : Color.primary)
             }
@@ -430,14 +470,21 @@ struct MeetingsView: View {
     private func loadDraft(from meeting: MeetingRecord) {
         saveTask?.cancel()
         loadedMeetingID = meeting.id
-        draftTitle = meeting.title
-        draftNotes = meeting.userNotes
-        draftEnhanced = meeting.enhancedNotes
-        draftDirty = false
+        let draft = model.unsavedMeetingDrafts[meeting.id] ?? meeting
+        draftTitle = draft.title
+        draftNotes = draft.userNotes
+        draftEnhanced = draft.enhancedNotes
+        draftDirty = model.unsavedMeetingDrafts[meeting.id] != nil
     }
 
     private func scheduleDraftSave() {
         draftDirty = true
+        if let id = loadedMeetingID, var draft = model.meetings.first(where: { $0.id == id }) {
+            draft.title = draftTitle
+            draft.userNotes = draftNotes
+            draft.enhancedNotes = draftEnhanced
+            model.currentMeetingDraft = draft
+        }
         saveTask?.cancel()
         saveTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(500))
@@ -446,27 +493,24 @@ struct MeetingsView: View {
         }
     }
 
-    private func flushDraft() {
+    @discardableResult
+    private func flushDraft() -> Bool {
         saveTask?.cancel()
         saveTask = nil
-        guard draftDirty, let id = loadedMeetingID,
-              var current = model.meetings.first(where: { $0.id == id }) else {
-            draftDirty = false
-            return
-        }
-        draftDirty = false
-        guard current.title != draftTitle || current.userNotes != draftNotes || current.enhancedNotes != draftEnhanced else {
-            return
-        }
+        guard draftDirty, let id = loadedMeetingID else { return true }
+        defer { if model.currentMeetingDraft?.id == id { model.currentMeetingDraft = nil } }
+        guard var current = model.meetings.first(where: { $0.id == id }) else { return false }
         current.title = draftTitle
         current.userNotes = draftNotes
         current.enhancedNotes = draftEnhanced
         current.updatedAt = Date()
-        model.saveMeeting(current)
+        guard model.saveMeeting(current) else { return false }
+        draftDirty = false
+        return true
     }
 
     private func createMeeting() {
-        flushDraft()
+        guard flushDraft() else { return }
         let identity = model.sync.deviceIdentity
         let formatted = Date().formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(appLocale))
         let meeting = MeetingRecord(
@@ -475,7 +519,7 @@ struct MeetingsView: View {
             sourceDeviceName: identity.deviceName,
             sourceDevicePlatform: identity.platform.rawValue
         )
-        model.saveMeeting(meeting)
+        guard model.saveMeeting(meeting) else { return }
         selectedID = meeting.id
         loadDraft(from: meeting)
         editorTab = .notes
@@ -484,9 +528,10 @@ struct MeetingsView: View {
 
     private func enhance(_ meeting: MeetingRecord) async {
         let speech = model.speechRequest(context: nil)
-        isEnhancing = true
+        guard !isEnhancing else { return }
+        model.enhancingMeetingID = meeting.id
         model.meetingFeedback = nil
-        defer { isEnhancing = false }
+        defer { model.enhancingMeetingID = nil }
         let result = await TextCleaner.enhanceMeeting(
             title: meeting.title,
             userNotes: meeting.userNotes,
@@ -501,14 +546,16 @@ struct MeetingsView: View {
             model.meetingFeedback = String(localized: "Aucune synthèse reçue : vérifie tes clés de correction dans Fournisseurs.")
             return
         }
-        guard var updated = model.meetings.first(where: { $0.id == meeting.id }) else { return }
+        if loadedMeetingID == meeting.id, !flushDraft() { return }
+        guard var updated = model.meetings.first(where: { $0.id == meeting.id }),
+              updated.enhancedNotes == meeting.enhancedNotes else { return }
         updated.enhancedNotes = cleaned
         updated.updatedAt = Date()
-        model.saveMeeting(updated)
-        if loadedMeetingID == updated.id {
-            draftEnhanced = cleaned
-            draftDirty = false
-        }
+        let saved = model.saveMeeting(updated)
+        guard loadedMeetingID == updated.id else { return }
+        draftEnhanced = cleaned
+        draftDirty = !saved
+        guard saved else { return }
         editorTab = .enhanced
         model.meetingFeedback = String(localized: "Synthèse IA enregistrée et prête à synchroniser.")
     }

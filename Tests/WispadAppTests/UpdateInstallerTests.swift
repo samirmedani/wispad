@@ -241,6 +241,23 @@ struct UpdateInstallerTests {
         #expect(installer.phase == .idle)
     }
 
+    @Test func recordingStartedDuringInstallAnimationDelaysReplacement() async throws {
+        let journal = Journal()
+        let installer = makeInstaller(journal)
+        installer.system.pause = { [weak installer] _ in
+            if installer?.phase == .installing, journal.paused.isEmpty {
+                journal.paused.append(.installing)
+                journal.idle = false
+            }
+        }
+        install(installer, journal)
+        try await waitUntil { installer.phase == .waitingForDictation }
+        #expect(!journal.steps.contains { $0.hasPrefix("swap") })
+        journal.idle = true
+        try await waitUntil { journal.terminated }
+        #expect(journal.steps.filter { $0.hasPrefix("swap") }.count == 1)
+    }
+
     /// Jamais pendant une dictée : la nouvelle version attend, vérifiée, puis remplace l'app à la fin de la dictée.
     @Test func waitsForTheDictationToEnd() async throws {
         let journal = Journal()

@@ -149,6 +149,7 @@ public enum StoreError: Error, CustomStringConvertible {
 }
 
 public final class HistoryStore: @unchecked Sendable {
+    private static let busyTimeout: Int32 = 2_000
     private var db: OpaquePointer?
     private let queue = DispatchQueue(label: "com.yatofix.wispad.sqlite")
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -175,7 +176,7 @@ public final class HistoryStore: @unchecked Sendable {
                 }
             }
         }
-        sqlite3_busy_timeout(connection, 2_000)
+        sqlite3_busy_timeout(connection, Self.busyTimeout)
         try execute("PRAGMA journal_mode = WAL;")
         if path != ":memory:", !path.isEmpty {
             for suffix in ["-wal", "-shm"] {
@@ -235,6 +236,17 @@ public final class HistoryStore: @unchecked Sendable {
             );
             """
         )
+        // Exclusivement local. L'identifiant de prise permet de retrouver son WAV sans stocker
+        // de chemin. Une prise terminée attend seulement la suppression physique du fichier.
+        try execute(
+            """
+            CREATE TABLE IF NOT EXISTS meeting_audio (
+                take_id TEXT PRIMARY KEY,
+                meeting_id TEXT NOT NULL,
+                finished INTEGER NOT NULL DEFAULT 0
+            );
+            """
+        )
         try execute("CREATE INDEX IF NOT EXISTS meetings_created ON meetings(created_at DESC);")
         try execute(
             """
@@ -266,6 +278,16 @@ public final class HistoryStore: @unchecked Sendable {
             );
             """
         )
+        // Les anciens curseurs indiquent le maximum observé, sans garantir que les fichiers
+        // précédents soient tous arrivés. Revalider une fois la suite reçue, jamais le numéro d'envoi.
+        let peerColumns = try query("PRAGMA table_info(sync_peers);") { column(1, $0) }
+        if !peerColumns.contains("received_through") {
+            try execute("ALTER TABLE sync_peers ADD COLUMN received_through INTEGER NOT NULL DEFAULT 0;")
+        }
+        let outboxColumns = try query("PRAGMA table_info(sync_outbox);") { column(1, $0) }
+        if !outboxColumns.contains("revision") {
+            try execute("ALTER TABLE sync_outbox ADD COLUMN revision TEXT NOT NULL DEFAULT '';")
+        }
         // Index plein texte FTS5 pour des recherches instantanées même sur des milliers de dictées.
         try? execute(
             """
@@ -656,7 +678,7 @@ public final class HistoryStore: @unchecked Sendable {
     /// audio attendait chaque fois une base occupée (jusqu'à 2 s), sur le fil principal. Tout ou rien.
     public func clearAudio(ids: [String]) throws {
         guard !ids.isEmpty else { return }
-        try transaction {
+        try transaction(interactive: true) {
             for id in ids {
                 try runOnQueue("UPDATE dictations SET audio_path = NULL, audio_expires_at = NULL WHERE id = ?;") { statement in
                     bind(id, at: 1, statement)
@@ -667,7 +689,7 @@ public final class HistoryStore: @unchecked Sendable {
 
     public func deleteDictation(id: String) throws {
         let now = Date().timeIntervalSince1970
-        try transaction {
+        try transaction(interactive: true) {
             // La clé étrangère supprime aussi les traces, dans la même opération SQLite.
             try runOnQueue("DELETE FROM dictations WHERE id = ?;") { statement in
                 bind(id, at: 1, statement)
@@ -680,7 +702,7 @@ public final class HistoryStore: @unchecked Sendable {
 
     public func deleteAllDictations() throws {
         let now = Date().timeIntervalSince1970
-        try transaction {
+        try transaction(interactive: true) {
             let ids = try queryOnQueue("SELECT id FROM dictations;") { column(0, $0) }
             try executeOnQueue("DELETE FROM dictations;")
             try? executeOnQueue("DELETE FROM dictations_fts;")
@@ -965,7 +987,7 @@ public final class HistoryStore: @unchecked Sendable {
 
     public func deleteTerm(id: String) throws {
         let now = Date().timeIntervalSince1970
-        try transaction {
+        try transaction(interactive: true) {
             try runOnQueue("DELETE FROM dictionary WHERE id = ?;") { statement in
                 bind(id, at: 1, statement)
             }
@@ -1000,8 +1022,65 @@ public final class HistoryStore: @unchecked Sendable {
         }
     }
 
-    public func upsertMeeting(_ meeting: MeetingRecord) throws {
-        try transaction {
+    public func meetingAudio() throws -> [(id: UUID, meetingID: String, finished: Bool)] {
+        try query("SELECT take_id, meeting_id, finished FROM meeting_audio ORDER BY rowid;") { statement in
+            guard let id = UUID(uuidString: column(0, statement)) else { throw StoreError.message("meeting_audio") }
+            return (id, column(1, statement), sqlite3_column_int(statement, 2) != 0)
+        }
+    }
+
+    private func registerTakeOnQueue(_ id: UUID, meetingID: String) throws {
+        try runOnQueue(
+            """
+            INSERT INTO meeting_audio (take_id, meeting_id) VALUES (?, ?)
+            ON CONFLICT(take_id) DO UPDATE SET meeting_id = excluded.meeting_id
+            WHERE finished = 0 AND NOT EXISTS (SELECT 1 FROM meetings WHERE id = meeting_audio.meeting_id);
+            """
+        ) {
+            bind(id.uuidString, at: 1, $0)
+            bind(meetingID, at: 2, $0)
+        }
+        guard sqlite3_changes(db) == 1 else { throw StoreError.message("meeting_audio") }
+    }
+
+    public func registerMeetingAudio(_ id: UUID, meetingID: String) throws {
+        try transaction(interactive: true) { try registerTakeOnQueue(id, meetingID: meetingID) }
+    }
+
+    public func forgetMeetingAudio(_ id: UUID) throws {
+        try transaction(interactive: true) {
+            try runOnQueue("DELETE FROM meeting_audio WHERE take_id = ?;") { bind(id.uuidString, at: 1, $0) }
+        }
+    }
+
+    /// Une confirmation reçue deux fois ne doit pas ajouter deux fois le texte ni la durée.
+    /// Écrire uniquement la transcription pour garder les notes modifiées pendant l'appel.
+    public func finishMeetingAudio(_ id: UUID, meetingID: String, text: String, duration: TimeInterval) throws {
+        try transaction(interactive: true) {
+            try runOnQueue("UPDATE meeting_audio SET finished = 1 WHERE take_id = ? AND meeting_id = ? AND finished = 0;") {
+                bind(id.uuidString, at: 1, $0)
+                bind(meetingID, at: 2, $0)
+            }
+            guard sqlite3_changes(db) == 1 else { throw StoreError.message("meeting_audio") }
+            try runOnQueue(
+                """
+                UPDATE meetings SET raw_transcript = CASE WHEN raw_transcript = '' THEN ?1
+                    ELSE raw_transcript || char(10, 10) || ?1 END,
+                    duration_seconds = duration_seconds + ?2, updated_at = ?3 WHERE id = ?4;
+                """
+            ) {
+                bind(text, at: 1, $0)
+                sqlite3_bind_double($0, 2, duration)
+                sqlite3_bind_double($0, 3, Date().timeIntervalSince1970)
+                bind(meetingID, at: 4, $0)
+            }
+            guard sqlite3_changes(db) == 1 else { throw StoreError.message("meeting_audio") }
+            try markOutboxOnQueue(entityType: "meeting", entityID: meetingID)
+        }
+    }
+
+    public func upsertMeeting(_ meeting: MeetingRecord, attaching takeID: UUID? = nil) throws {
+        try transaction(interactive: true) {
             try runOnQueue(
                 """
                 INSERT INTO meetings (
@@ -1032,14 +1111,16 @@ public final class HistoryStore: @unchecked Sendable {
                 bindOptional(meeting.sourceDeviceName, at: 10, statement)
                 bindOptional(meeting.sourceDevicePlatform, at: 11, statement)
             }
+            if let takeID { try registerTakeOnQueue(takeID, meetingID: meeting.id) }
             try markOutboxOnQueue(entityType: "meeting", entityID: meeting.id)
         }
     }
 
     public func deleteMeeting(id: String) throws {
         let now = Date().timeIntervalSince1970
-        try transaction {
+        try transaction(interactive: true) {
             try runOnQueue("DELETE FROM meetings WHERE id = ?;") { bind(id, at: 1, $0) }
+            try runOnQueue("UPDATE meeting_audio SET finished = 1 WHERE meeting_id = ?;") { bind(id, at: 1, $0) }
             try recordTombstoneOnQueue(entityType: "meeting", entityID: id, at: now)
             try markOutboxOnQueue(entityType: "meeting", entityID: id)
         }
@@ -1049,6 +1130,12 @@ public final class HistoryStore: @unchecked Sendable {
 
     public func syncCursor(for deviceID: String) throws -> Int {
         try query("SELECT last_sequence FROM sync_peers WHERE device_id = ?;", bind: { bind(deviceID, at: 1, $0) }) {
+            Int(sqlite3_column_int64($0, 0))
+        }.first ?? 0
+    }
+
+    func receivedThrough(deviceID: String) throws -> Int {
+        try query("SELECT received_through FROM sync_peers WHERE device_id = ?;", bind: { bind(deviceID, at: 1, $0) }) {
             Int(sqlite3_column_int64($0, 0))
         }.first ?? 0
     }
@@ -1222,6 +1309,8 @@ public final class HistoryStore: @unchecked Sendable {
         public var refusals: [SyncRefusal]
         public var apiCalls: [SyncApiCall] = []
 
+        fileprivate var revisions: [(type: String, id: String, revision: String)] = []
+
         public var isEmpty: Bool {
             dictations.isEmpty && meetings.isEmpty && dictionary.isEmpty && refusals.isEmpty && apiCalls.isEmpty
         }
@@ -1236,10 +1325,22 @@ public final class HistoryStore: @unchecked Sendable {
             var terms: [SyncDictionaryTerm] = []
             var refusals: [SyncRefusal] = []
 
-            let dictIDs = try queryOnQueue(
-                "SELECT entity_id FROM sync_outbox WHERE entity_type = 'dictation' LIMIT ?;",
-                bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-            ) { column(0, $0) }
+            var revisions: [(type: String, id: String, revision: String)] = []
+            func pendingIDs(_ type: String) throws -> [String] {
+                try queryOnQueue(
+                    "SELECT entity_id, revision FROM sync_outbox WHERE entity_type = ? LIMIT ?;",
+                    bind: {
+                        bind(type, at: 1, $0)
+                        sqlite3_bind_int64($0, 2, Int64(remaining))
+                    }
+                ) { statement in
+                    let id = column(0, statement)
+                    revisions.append((type, id, column(1, statement)))
+                    return id
+                }
+            }
+
+            let dictIDs = try pendingIDs("dictation")
             for id in dictIDs {
                 let rows: [SyncDictation] = try queryOnQueue(
                     """
@@ -1294,10 +1395,7 @@ public final class HistoryStore: @unchecked Sendable {
             remaining = max(0, remaining - dictations.count)
 
             if remaining > 0 {
-                let meetIDs = try queryOnQueue(
-                    "SELECT entity_id FROM sync_outbox WHERE entity_type = 'meeting' LIMIT ?;",
-                    bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-                ) { column(0, $0) }
+                let meetIDs = try pendingIDs("meeting")
                 for id in meetIDs {
                     let rows: [SyncMeeting] = try queryOnQueue(
                         """
@@ -1346,10 +1444,7 @@ public final class HistoryStore: @unchecked Sendable {
             }
 
             if remaining > 0 {
-                let termIDs = try queryOnQueue(
-                    "SELECT entity_id FROM sync_outbox WHERE entity_type = 'dictionary' LIMIT ?;",
-                    bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-                ) { column(0, $0) }
+                let termIDs = try pendingIDs("dictionary")
                 for id in termIDs {
                     let rows: [SyncDictionaryTerm] = try queryOnQueue(
                         """
@@ -1389,10 +1484,7 @@ public final class HistoryStore: @unchecked Sendable {
             }
 
             if remaining > 0 {
-                let refTerms = try queryOnQueue(
-                    "SELECT entity_id FROM sync_outbox WHERE entity_type = 'refusal' LIMIT ?;",
-                    bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-                ) { column(0, $0) }
+                let refTerms = try pendingIDs("refusal")
                 for term in refTerms {
                     let rows: [SyncRefusal] = try queryOnQueue(
                         "SELECT term, created_at FROM learning_refusals WHERE term = ? COLLATE NOCASE LIMIT 1;",
@@ -1411,10 +1503,7 @@ public final class HistoryStore: @unchecked Sendable {
 
             var apiCalls: [SyncApiCall] = []
             if remaining > 0 {
-                let callIDs = try queryOnQueue(
-                    "SELECT entity_id FROM sync_outbox WHERE entity_type = 'api_call' LIMIT ?;",
-                    bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-                ) { column(0, $0) }
+                let callIDs = try pendingIDs("api_call")
                 for id in callIDs {
                     let rows: [SyncApiCall] = try queryOnQueue(
                         """
@@ -1454,18 +1543,21 @@ public final class HistoryStore: @unchecked Sendable {
             }
 
             return SyncOutboxBatch(
-                dictations: dictations, meetings: meetings, dictionary: terms, refusals: refusals, apiCalls: apiCalls
+                dictations: dictations, meetings: meetings, dictionary: terms, refusals: refusals, apiCalls: apiCalls, revisions: revisions
             )
         }
     }
 
     public func clearSyncOutbox(_ batch: SyncOutboxBatch) throws {
         try transaction {
-            for item in batch.dictations { try clearOutboxOnQueue(entityType: "dictation", entityID: item.id) }
-            for item in batch.meetings { try clearOutboxOnQueue(entityType: "meeting", entityID: item.id) }
-            for item in batch.dictionary { try clearOutboxOnQueue(entityType: "dictionary", entityID: item.id) }
-            for item in batch.refusals { try clearOutboxOnQueue(entityType: "refusal", entityID: item.term) }
-            for item in batch.apiCalls { try clearOutboxOnQueue(entityType: "api_call", entityID: item.id) }
+            // Une deuxième modification du même objet pendant le PUT reste à envoyer.
+            for item in batch.revisions {
+                try runOnQueue("DELETE FROM sync_outbox WHERE entity_type = ? AND entity_id = ? AND revision = ?;") {
+                    bind(item.type, at: 1, $0)
+                    bind(item.id, at: 2, $0)
+                    bind(item.revision, at: 3, $0)
+                }
+            }
         }
     }
 
@@ -1475,11 +1567,12 @@ public final class HistoryStore: @unchecked Sendable {
         _ delta: SyncDelta,
         peerDeviceID: String,
         sequence: Int
-    ) throws -> (dictations: Int, meetings: Int, terms: Int) {
+    ) throws -> (dictations: Int, meetings: Int, terms: Int, apiCalls: Int) {
         try transaction {
             var pulledDictations = 0
             var pulledMeetings = 0
             var pulledTerms = 0
+            var pulledCalls = 0
             for item in delta.dictations {
                 if try applySyncedDictationOnQueue(item) { pulledDictations += 1 }
             }
@@ -1524,18 +1617,20 @@ public final class HistoryStore: @unchecked Sendable {
                     bindOptional(call.failureCause, at: 15, statement)
                     bindOptional(call.retryOf, at: 16, statement)
                 }
+                pulledCalls += Int(sqlite3_changes(db))
             }
             try runOnQueue(
                 """
-                INSERT INTO sync_peers (device_id, last_sequence, updated_at) VALUES (?, ?, ?)
-                ON CONFLICT(device_id) DO UPDATE SET last_sequence = excluded.last_sequence, updated_at = excluded.updated_at;
+                INSERT INTO sync_peers (device_id, last_sequence, updated_at, received_through) VALUES (?, ?2, ?3, ?2)
+                ON CONFLICT(device_id) DO UPDATE SET last_sequence = MAX(last_sequence, excluded.last_sequence),
+                    received_through = excluded.received_through, updated_at = excluded.updated_at;
                 """
             ) { statement in
                 bind(peerDeviceID, at: 1, statement)
                 sqlite3_bind_int64(statement, 2, Int64(sequence))
                 sqlite3_bind_double(statement, 3, Date().timeIntervalSince1970)
             }
-            return (pulledDictations, pulledMeetings, pulledTerms)
+            return (pulledDictations, pulledMeetings, pulledTerms, pulledCalls)
         }
     }
 
@@ -1748,7 +1843,12 @@ public final class HistoryStore: @unchecked Sendable {
     }
 
     private func markOutboxOnQueue(entityType: String, entityID: String) throws {
-        try runOnQueue("INSERT OR IGNORE INTO sync_outbox (entity_type, entity_id) VALUES (?, ?);") { statement in
+        try runOnQueue(
+            """
+            INSERT INTO sync_outbox (entity_type, entity_id, revision) VALUES (?, ?, hex(randomblob(16)))
+            ON CONFLICT(entity_type, entity_id) DO UPDATE SET revision = excluded.revision;
+            """
+        ) { statement in
             bind(entityType, at: 1, statement)
             bind(entityID, at: 2, statement)
         }
@@ -1871,8 +1971,12 @@ public final class HistoryStore: @unchecked Sendable {
         return rows
     }
 
-    private func transaction<T>(_ operation: () throws -> T) throws -> T {
+    private func transaction<T>(interactive: Bool = false, _ operation: () throws -> T) throws -> T {
         try queue.sync {
+            // Les actions réessayables de l'interface doivent rendre la main même si un autre
+            // processus tient le verrou. Les écritures de dictée conservent leur attente habituelle.
+            if interactive { sqlite3_busy_timeout(db, 75) }
+            defer { if interactive { sqlite3_busy_timeout(db, Self.busyTimeout) } }
             try executeOnQueue("BEGIN IMMEDIATE TRANSACTION;")
             do {
                 let result = try operation()

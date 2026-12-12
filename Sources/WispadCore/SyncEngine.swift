@@ -11,9 +11,11 @@ public struct SyncReport: Equatable, Sendable {
     public var pushedDictations: Int
     public var pushedMeetings: Int
     public var pushedTerms: Int
+    public var pushedAPICalls: Int
     public var pulledDictations: Int
     public var pulledMeetings: Int
     public var pulledTerms: Int
+    public var pulledAPICalls: Int
     public var skippedPeerBlobs: Int
     public var updatedSharedSettings: Bool
     public var remoteSharedSettings: SyncSharedSettings?
@@ -24,9 +26,11 @@ public struct SyncReport: Equatable, Sendable {
         pushedDictations: Int = 0,
         pushedMeetings: Int = 0,
         pushedTerms: Int = 0,
+        pushedAPICalls: Int = 0,
         pulledDictations: Int = 0,
         pulledMeetings: Int = 0,
         pulledTerms: Int = 0,
+        pulledAPICalls: Int = 0,
         skippedPeerBlobs: Int = 0,
         updatedSharedSettings: Bool = false,
         remoteSharedSettings: SyncSharedSettings? = nil,
@@ -36,17 +40,19 @@ public struct SyncReport: Equatable, Sendable {
         self.pushedDictations = pushedDictations
         self.pushedMeetings = pushedMeetings
         self.pushedTerms = pushedTerms
+        self.pushedAPICalls = pushedAPICalls
         self.pulledDictations = pulledDictations
         self.pulledMeetings = pulledMeetings
         self.pulledTerms = pulledTerms
+        self.pulledAPICalls = pulledAPICalls
         self.skippedPeerBlobs = skippedPeerBlobs
         self.updatedSharedSettings = updatedSharedSettings
         self.remoteSharedSettings = remoteSharedSettings
         self.syncedAt = syncedAt
     }
 
-    public var totalPulled: Int { pulledDictations + pulledMeetings + pulledTerms }
-    public var totalPushed: Int { pushedDictations + pushedMeetings + pushedTerms }
+    public var totalPulled: Int { pulledDictations + pulledMeetings + pulledTerms + pulledAPICalls }
+    public var totalPushed: Int { pushedDictations + pushedMeetings + pushedTerms + pushedAPICalls }
 }
 
 /// Moteur local-first de synchronisation E2EE BYOS :
@@ -135,11 +141,17 @@ public enum WispadSyncEngine {
             if let cached = appliedByDevice[entry.deviceId] {
                 lastApplied = cached
             } else {
-                lastApplied = try await storeQueue.run { try store.syncCursor(for: entry.deviceId) }
+                lastApplied = try await storeQueue.run { try store.receivedThrough(deviceID: entry.deviceId) }
                 appliedByDevice[entry.deviceId] = lastApplied
             }
             guard entry.sequence > lastApplied else { continue }
-            guard let encrypted = try await transport.get(path: entry.path) else { continue }
+            // Un LIST incomplet ou un fichier encore indisponible ne doit jamais faire
+            // sauter une séquence. Les autres appareils et notre envoi restent indépendants.
+            guard entry.sequence == lastApplied + 1, let encrypted = try await transport.get(path: entry.path) else {
+                stalledPeers.insert(entry.deviceId)
+                report.skippedPeerBlobs += 1
+                continue
+            }
 
             // Un fichier partiellement synchronisé par Dropbox/OneDrive ne bloque pas les autres pairs ni le push.
             let delta: SyncDelta
@@ -158,6 +170,7 @@ public enum WispadSyncEngine {
             report.pulledDictations += counts.dictations
             report.pulledMeetings += counts.meetings
             report.pulledTerms += counts.terms
+            report.pulledAPICalls += counts.apiCalls
 
             if let remoteSettings = delta.sharedSettings {
                 if latestRemoteSettings == nil || remoteSettings.updatedAt > (latestRemoteSettings?.updatedAt ?? 0) {
@@ -229,6 +242,7 @@ public enum WispadSyncEngine {
             report.pushedDictations += batch.dictations.count
             report.pushedMeetings += batch.meetings.count
             report.pushedTerms += batch.dictionary.count
+            report.pushedAPICalls += batch.apiCalls.count
             pendingSettingsToPush = nil
             nextSequence += 1
 

@@ -30,9 +30,19 @@ struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.historyRowDidRender) private var didRender
     @Environment(\.interactionReduceMotion) private var reduceMotion
+    #if DEBUG
+    @State private var subTab: HomeSubTab = CommandLine.arguments.contains("--meetings-preview") ? .meetings : .dictations
+    @State private var needsAttention = CommandLine.arguments.contains("--retry-preview")
+    #else
     @State private var subTab: HomeSubTab = .dictations
+    @State private var needsAttention = false
+    #endif
     @State private var query = ""
-    @State private var appliedQuery = ""
+    @State private var searchResult: (request: HistoryStreamRequest, entries: [StreamEntry])?
+    private var request: HistoryStreamRequest {
+        HistoryStreamRequest(revision: model.historyRevision, query: query.trimmingCharacters(in: .whitespacesAndNewlines),
+                             filter: model.historyFilter, needsAttention: needsAttention)
+    }
     @State private var detailRecord: DictationRecord?
     @State private var pendingDeleteAll = false
     @State private var scrollActivity = HistoryScrollActivity()
@@ -61,12 +71,15 @@ struct HomeView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { HistoryAudioDock() }
-        .task(id: query) {
-            if !query.isEmpty {
+        .task(id: request) {
+            let input = request
+            guard input.isFiltered else { searchResult = nil; return }
+            if !input.query.isEmpty, searchResult?.request.query != input.query {
                 try? await Task.sleep(for: .milliseconds(HistoryView.searchDelayMilliseconds))
-                guard !Task.isCancelled else { return }
             }
-            appliedQuery = query
+            guard !Task.isCancelled, let entries = try? await input.entries(in: model.history),
+                  !Task.isCancelled, input == request else { return }
+            searchResult = (input, entries)
         }
         .sheet(item: $detailRecord) { record in
             DictationDetailView(record: record)
@@ -82,13 +95,19 @@ struct HomeView: View {
     private var dictationsBody: some View {
         let snap = model.homeSnapshot(for: period)
         let usage = model.usageSummary(for: period)
-        let allEntries = model.historyStreamEntries(query: appliedQuery, filter: model.historyFilter)
+        let input = request
+        let upToDate = searchResult?.request == input
+        let filtered = searchResult?.request.revision == input.revision &&
+            searchResult?.request.filter == input.filter && searchResult?.request.needsAttention == input.needsAttention
+            ? searchResult?.entries : nil
+        let allEntries = input.isFiltered ? (filtered ?? []) : model.historyStreamEntries()
+        let appliedQuery = input.query
         let blurred = model.settings.blurRecentDictations
         let activeAudioID = model.historyPlayer.recordID
         let localDeviceID = model.sync.config.deviceId
 
         VStack(alignment: .leading, spacing: 14) {
-            summaryRibbon(snap: snap, spendUSD: usage.totalUSD)
+            summaryRibbon(snap: snap, usage: usage)
             Rectangle().fill(Theme.cardBorder).frame(height: 1)
             flatSearchBar(blurred: blurred)
             if let filter = model.historyFilter {
@@ -101,7 +120,15 @@ struct HomeView: View {
         .frame(maxWidth: 780)
         .frame(maxWidth: .infinity)
 
-        if allEntries.isEmpty {
+        if allEntries.isEmpty && input.isFiltered && !upToDate {
+            Spacer()
+            ProgressView().controlSize(.small)
+            Spacer()
+        } else if allEntries.isEmpty && needsAttention {
+            EmptyState(symbol: "checkmark.circle", title: String(localized: "Aucune dictée à reprendre"),
+                       message: String(localized: "Désactive le filtre pour revoir toutes tes dictées."))
+            Spacer()
+        } else if allEntries.isEmpty {
             EmptyState(
                 symbol: appliedQuery.isEmpty ? "waveform" : "magnifyingglass",
                 title: appliedQuery.isEmpty ? String(localized: "Aucune dictée") : String(localized: "Aucun résultat"),
@@ -150,7 +177,7 @@ struct HomeView: View {
         }
     }
 
-    private func summaryRibbon(snap: HomeSnapshot, spendUSD: Double) -> some View {
+    private func summaryRibbon(snap: HomeSnapshot, usage: UsageSummary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 18) {
@@ -159,8 +186,8 @@ struct HomeView: View {
                                  label: String(localized: "m/min"))
                     metricInline(value: DurationFormat.saved(snap.summary.savedSeconds),
                                  label: String(localized: "gagnées"))
-                    if spendUSD > 0 {
-                        metricInline(value: MoneyFormat.usd(spendUSD), label: "")
+                    if usage.totalUSD > 0 || usage.hasUnpricedCalls || model.usageLoadFailed {
+                        metricInline(value: UsagePresentation.amount(usage.totalUSD, incomplete: usage.hasUnpricedCalls || model.usageLoadFailed), label: "")
                     }
                 }
                 Spacer(minLength: 8)
@@ -222,7 +249,7 @@ struct HomeView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(model.coordinator.phase == .starting)
+        .disabled(model.coordinator.phase == .starting || model.isRecordingMeeting)
         .animation(reduceMotion ? nil : Theme.quick, value: listening)
         .help(listening ? String(localized: "Terminer la dictée") : String(localized: "Dicter (mains libres)"))
     }
@@ -245,6 +272,13 @@ struct HomeView: View {
                 .buttonStyle(.plain)
                 .help("Effacer la recherche")
             }
+            Toggle(isOn: $needsAttention) {
+                Label(String(localized: "À reprendre"), systemImage: "arrow.clockwise.circle")
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .toggleStyle(.button)
+            .controlSize(.small)
+            .help("Afficher les dictées en attente, en échec ou dont le collage reste à vérifier.")
             Button {
                 model.settings.blurRecentDictations.toggle()
                 model.saveSettings()
@@ -341,8 +375,8 @@ private struct MiniSpectrumBars: View {
     }
 }
 
-/// Ligne ultra-légère du fil : `Equatable`, zéro lecture `AppModel`, boutons d'action montés uniquement au survol
-/// (et jamais pendant un défilement actif) pour garder 60–120 ips.
+/// Ligne du fil : `Equatable`, zéro lecture `AppModel`, boutons d'action montés uniquement au survol
+/// et menu toujours accessible au clavier.
 private struct StreamDictationRow: View, Equatable {
     let item: HistoryRowItem
     let isLastInDay: Bool
@@ -358,6 +392,7 @@ private struct StreamDictationRow: View, Equatable {
     @State private var hovering = false
     @State private var expanded = false
     @State private var copied = false
+    @State private var confirmDeletion = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item
@@ -413,8 +448,29 @@ private struct StreamDictationRow: View, Equatable {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // Colonne réservée fixe : les actions posées en surimpression ne font jamais bouger la hauteur de la ligne.
-            Color.clear
-                .frame(width: 124, height: 1)
+            Menu {
+                if !item.text.isEmpty { Button("Copier", action: onCopy) }
+                if let onPlay { Button("Écouter l'audio", action: onPlay) }
+                if let onRetranscribe { Button("Retranscrire", action: onRetranscribe) }
+                Button("Détails de la dictée", action: onDetails)
+                Divider()
+                Button("Supprimer", role: .destructive) { confirmDeletion = true }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Actions de la dictée")
+            .help("Actions de la dictée")
+            .frame(width: 128, height: 24, alignment: .trailing)
+            .confirmationDialog("Supprimer cette dictée ?", isPresented: $confirmDeletion) {
+                Button("Supprimer", role: .destructive, action: onDelete)
+                Button("Annuler", role: .cancel) {}
+            }
         }
         .padding(.vertical, 12)
         .overlay(alignment: .topTrailing) {
@@ -454,11 +510,8 @@ private struct StreamDictationRow: View, Equatable {
                               help: String(localized: "Détails de la dictée"),
                               tint: .secondary,
                               action: onDetails)
-                    rowAction(symbol: "trash",
-                              help: String(localized: "Supprimer"),
-                              tint: .secondary,
-                              action: onDelete)
                 }
+                .padding(.trailing, 28)
                 .padding(.top, 10)
             }
         }

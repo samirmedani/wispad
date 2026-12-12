@@ -14,7 +14,9 @@ Raccourci par défaut : fn seule. Wispad intercepte la touche fn pour que macOS 
 - **Maj pour envoyer** (Réglages › Général, actif par défaut) : Maj enfoncée pendant un maintien arrête la dictée,
   comme relâcher le raccourci ; en mains libres, Maj + raccourci l'arrête. Le texte se colle une fois Maj relâchée,
   puis Entrée part seule (sans Maj), dans la même app toujours au premier plan, seulement si le texte est arrivé dans
-  le champ et que rien n'a été tapé ni cliqué depuis l'arrêt. Jamais après une sélection réécrite sur consigne. ■ de la
+  le champ et que rien n'a été tapé ni cliqué depuis l'arrêt. Un simple envoi de ⌘V sans confirmation,
+  un autre champ actif ou une frappe pendant l’attente de Maj retient Entrée. Le collage lui-même n’est jamais
+  rejoué automatiquement. Jamais après une sélection réécrite sur consigne. ■ de la
   bulle ou « Terminer la dictée » du menu avec Maj tenue font de même. Au repos, Maj + fn ne démarre rien (sélection ⇧ fn ←).
 - Échap pendant l'écoute, ✕ ou Annuler : abandon sans rien insérer. Échap est alors avalé et n'atteint pas l'app.
   Pendant la transcription ou un message d'erreur, Échap annule aussi (rien n'est collé) mais reste à l'app ;
@@ -132,20 +134,16 @@ dans le Finder). Sur un clavier AZERTY ou QWERTZ, c'est la même touche V.
 ## Historique
 
 - Une dictée par ligne, groupées par jour (Aujourd'hui, Hier, puis la date), de la plus récente à la plus ancienne.
-- Un texte coupé à quatre lignes montre « Afficher tout » ; le bouton n'apparaît que si la coupure est réelle à la
-  largeur de la fenêtre.
-- Survol d'un texte coupé : la ligne s'ouvre en entier si la souris s'y arrête 0,5 s ; un passage rapide n'ouvre
-  rien. Elle se referme quand la souris s'en va, sauf si elle a été ouverte par « Afficher tout » (« Réduire » la
-  referme). À l'ouverture, le texte complet est mis en page une fois et seule sa hauteur visible s'agrandit (fondu en
-  bas tant qu'il est coupé). Le texte se sélectionne une fois ouvert. Sans animation avec « Réduire les animations ».
-  Sur macOS 15 et plus, aucun agrandissement automatique pendant le défilement : le délai repart à l'arrêt.
-- Au survol : copier, retranscrire et écouter (si l'audio est gardé), supprimer. Les actions se superposent à leur
-  colonne réservée, sans changer la largeur ou la hauteur du texte. Le bouton Détails reste visible.
-- La recherche filtre dès que l'on cesse de taper (150 ms) ; l'effacer réaffiche tout aussitôt. Elle porte sur le
-  texte collé et sur ce qui a été entendu : une dictée dont la correction est partie à côté se retrouve par ses mots.
-- L'historique construit les lignes à la demande, y compris pour une journée très chargée. Une mesure commune donne
-  la largeur des lignes ; le test de troncature s'arrête à la cinquième ligne et son résultat est réutilisé tant que
-  la largeur ne change pas.
+- Le fil limite les textes repliés à trois lignes. « Afficher tout » déplie une dictée et « Réduire » la replie.
+- Chaque ligne propose un menu « Actions de la dictée » accessible au clavier. Il permet de copier le texte,
+  d’écouter ou de retranscrire un audio local, de consulter les détails ou de confirmer une suppression.
+  Les raccourcis au survol occupent un espace réservé sans déplacer le texte.
+- « À reprendre » regroupe les échecs de transcription ou d’insertion, les champs refusés ou introuvables,
+  les textes en attente et les collages non confirmés. Il se combine avec le filtre du Profil et la recherche.
+- Après 150 ms sans frappe, la recherche s’exécute hors du fil principal et garde les fragments de mots
+  dans le texte final et les deux transcriptions. Changer la requête, le filtre ou l’historique annule la
+  recherche précédente. Effacer la recherche sans autre filtre réaffiche tout immédiatement.
+- Le fil construit ses lignes à la demande, y compris pour une journée très chargée.
 - Supprimer une dictée, ou tout l'historique, l'efface aussi de la mémoire de Wispad, même ouvert depuis des jours ;
   l'historique relu après chaque dictée n'y est jamais gardé en double.
 - Un texte enregistré (dictée, transcription, autre écoute, app, mot du dictionnaire, refus) se relit en entier, même
@@ -412,6 +410,8 @@ barre de progression : Bienvenue, Autorisations, Micro, Fournisseur, Touche, Ess
 en cours, réussie (✓) ou en problème (✗, avec la marche à suivre) ; « Continuer » n'est actif qu'une fois l'étape
 réussie. « Plus tard » est proposé seulement pour le micro, la touche et l'essai.
 
+- Dès l’accueil, le guide explique qu’une clé API xAI ou OpenAI est nécessaire et que les appels sont facturés
+  par le fournisseur selon l’offre. Si une étape a été reportée, la fin indique « Configuration à compléter ».
 - **Bienvenue** : la bulle d'écoute telle qu'elle apparaît pendant une dictée (pilule de verre noir, 11 barres
   rouges, graves au centre), agrandie, animée à la cadence de l'écran par une voix simulée en boucle : syllabes
   avec attaque et retombée, courtes pauses entre les mots, respiration en fin de phrase. Aucun micro ni réseau.
@@ -1336,9 +1336,11 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
 - Durée ou nombre de mots abîmés dans la base locale : affichés bornés ; une durée illisible compte pour 0.
 - Base locale tenue en écriture par un autre programme (autre Wispad ouvert, outil qui l'inspecte) : Wispad démarre
   quand même et affiche l'historique ; une base à jour s'ouvre sans rien y écrire (seul le premier lancement d'une
-  version qui la fait évoluer doit y écrire). Une écriture (dictée, mot, appel, ménage des audios expirés, fait d'un
-  seul bloc) attend jusqu'à 2 s que la base se libère ; deux Wispad ouverts écrivent ainsi chacun leur tour, sans
-  rien perdre.
+  version qui la fait évoluer doit y écrire). Une nouvelle dictée ou un appel attend jusqu’à 2 s. Les suppressions,
+  le ménage groupé et les modifications de réunion attendent au plus 75 ms le verrou SQLite. En cas d’échec,
+  la liste, la lecture et les audios restent intacts. Un message invite à réessayer. Même après un collage réussi,
+  l’audio ne disparaît qu’après confirmation de l’écriture de l’état et du retrait de son lien dans la base.
+- La durée de conservation des audios est réglable seulement en mode temporaire.
 - Sélection annoncée par l'app où l'on dicte : illisible, l'extrait autour du curseur part du début du champ, comme
   sans sélection ; démesurée, il s'arrête à la fin du champ.
 - Commande du coffre de secrets qui se termine sans lire la clé : « Impossible d'enregistrer la clé dans ton coffre
@@ -1356,6 +1358,14 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
   les mots qui diffèrent de ce qui a été dit : avant, à l'écoute, maintenant.
 
 ## Consommation
+
+- Un coût incomplet sans montant connu affiche « Coût inconnu ». Un montant partiel positif affiche « ≥ ».
+  Un coût nul confirmé reste affiché à zéro. Le montant des Statistiques en barre latérale précise « 30 jours ».
+- La comparaison mensuelle, les ratios et les projections d’économies sont suspendus si un coût manque ou si
+  le stockage est incomplet. Dans Fournisseurs, la ligne Voix précise le supplément horaire de la vérification
+  sur fichier lorsqu’elle est active.
+- Réglages › Confidentialité détaille ce qui part vers la voix et la correction, les options de contexte et de
+  synchronisation, ainsi que le relais de mise à jour et son comptage.
 
 - Chaque appel facturable est compté quand il a lieu : flux (durée d'audio), fichier, correction (jetons
   d'entrée, de cache et de sortie lus dans la réponse). Une dictée annulée compte l'audio déjà envoyé.
@@ -1407,14 +1417,14 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
   en années (« 1 an, 2 mois et 3 jours »). Premier jour : la plus ancienne dictée (Accueil), le plus ancien appel
   enregistré (Consommation).
 - Carte « Coût par mois, face aux abonnements », sur chaque période : la dépense de la période ramenée à un mois
-  moyen (total ÷ jours × 30,44), taxe comprise, en dollars ; « ≥ » si des coûts sont inconnus. Jours comptés : un
+  moyen (total ÷ jours × 30,44), taxe comprise, en dollars, si tous les coûts sont connus. Jours comptés : un
   pour « Aujourd'hui » (« Au rythme d'aujourd'hui »), 7 ou 30 pour les derniers jours (« Au rythme des 7 derniers
   jours »), sans dépasser les jours d'utilisation (« Moyenne sur 12 jours d'utilisation » pour 30 jours après
   12 jours d'usage), tous les jours d'utilisation pour « Tout ». Sans appel sur la période, pas de carte. Barres
   comparées aux abonnements de dictée publics, au mois et hors taxes, relevés le 16 octobre 2026 :
   Wispr Flow Pro (15 $), Willow Voice Pro (15 $), Superwhisper Pro (8,49 $), chacun lié à sa page de tarifs, avec
   l'écart (« 7,8 fois plus cher ») quand il dépasse 10 %. Une phrase chiffre l'économie face à Wispr Flow Pro, par
-  mois et par an (« jusqu'à » si des coûts sont inconnus), ou dit que Wispad revient plus cher à ce rythme. Moins de
+  mois et par an, ou dit que Wispad revient plus cher à ce rythme. Moins de
   7 jours comptés : l'estimation est dite provisoire. Les prix à l'année sont rappelés en note.
 - Curseur « Taxes » de 0 à 27 % (20 % par défaut, la TVA française) : les prix publiés étant hors taxes, le taux
   s'ajoute aux abonnements comme aux appels d'API. Sous le curseur, le pays de repère au taux le plus proche, avec
@@ -1777,7 +1787,12 @@ résultat n'étant pas encore satisfaisant).
   les siens ; il n'impose jamais ses réglages par défaut aux autres. Coffre sans réglages : les siens deviennent la
   référence et partent aussitôt.
 - **Consommation de tous les appareils** : chaque appel d'API compté (sans texte) part aux autres appareils, une seule
-  fois ; Consommation et les dépenses affichées comptent ainsi les appels de tous les appareils du coffre.
+  fois. Les dépenses se mettent à jour dès la réception, même si aucune dictée ne change.
+- **Réception incomplète** — si un fichier manque ou reste illisible, la synchro signale l’attente et reprend au
+  premier numéro manquant au prochain passage. Les autres appareils et les envois locaux continuent. Une ancienne
+  base revérifie une fois les fichiers reçus pour retrouver des numéros sautés.
+- **Modification pendant un envoi** — seule la révision effectivement envoyée est acquittée. Toute modification
+  ou suppression survenue entre-temps reste à envoyer.
 - **Dossier jamais recréé** : la synchro n'écrit que dans un dossier existant. Disque retiré ou partage démonté, elle
   s'arrête avec « Dossier de synchronisation introuvable : disque ou partage déconnecté ? » au lieu de créer un coffre
   vide à sa place. Le dossier se crée seulement au choix d'un dossier détecté ou au test de la connexion, si son
@@ -1803,8 +1818,17 @@ Sous-onglet « Réunions » dans l'écran Dictées (barre de sous-onglets fixe e
 - Capture la voix du microphone et, sur macOS 14.2+ si autorisé, l'audio système via CoreAudio Process Tap avec
   rééchantillonnage fractionnaire 16 kHz (et repli automatique sur le micro seul), sans jamais inviter de bot dans les
   appels. L'enregistrement est porté par `AppModel` et continue même si l'on quitte l'onglet.
-- L'audio temporaire est découpé automatiquement par morceaux de 16 Mo pour les réunions longues, transcrit via la clé
-  de voix configurée (comptabilisé dans Consommation), puis supprimé en cas de succès. En cas d'échec, l'audio est
-  conservé avec un bouton « Réessayer la transcription ».
+- La barre des menus indique l’enregistrement et permet de l’arrêter depuis un autre onglet. La dictée
+  n’ouvre pas un deuxième micro. Une mise à jour attend la fin de la capture, de la transcription, de
+  la synthèse et de l’écriture des brouillons. La disponibilité est revérifiée juste avant de remplacer
+  l’application. Aucun enregistrement ne démarre pendant la relance.
+- Chaque prise est liée localement à sa réunion dès le départ. Wispad découpe les longs WAV par morceaux
+  de 16 Mo et utilise la clé de voix configurée. Une erreur, une réponse vide ou un arrêt de l’app laisse
+  la prise disponible. « Réessayer » reprend la plus ancienne prise de la réunion. Rien ne repart au lancement.
+  « Récupérer une prise » rattache un ancien WAV isolé à une nouvelle réunion sans lancer de transcription.
+- Le texte, sa durée et la fin de la prise sont validés ensemble avant l’effacement du WAV. Si l’app s’arrête
+  entre ces opérations, elle termine seulement le ménage. La suppression d’une réunion demande confirmation
+  et reste indisponible pendant sa capture, sa transcription ou sa synthèse. Un échec de sauvegarde laisse
+  le brouillon en mémoire et permet de réessayer.
 - Les réunions (titre, notes rapides enregistrées avec regroupement de frappe, transcription et synthèse IA) sont
   stockées dans `HistoryStore` et synchronisées en texte seul par WispadSync.

@@ -90,6 +90,44 @@ private final class HistoryAudioIntegrationFixture {
 
 @MainActor
 struct HistoryAudioIntegrationTests {
+    @Test func lockedDatabaseKeepsSelectionFileAndHistoryUntilDeletionCommits() throws {
+        let fixture = try HistoryAudioIntegrationFixture()
+        defer { fixture.dispose() }
+        let record = try fixture.record(id: "locked", expiresAt: .distantPast)
+        let model = fixture.model
+        model.play(record)
+        let path = try #require(record.audioPath)
+        let database = fixture.directory.appendingPathComponent(AppIdentity.databaseName)
+        var connection: OpaquePointer?
+        try #require(sqlite3_open(database.path, &connection) == SQLITE_OK)
+        defer { sqlite3_close(connection) }
+        try #require(sqlite3_exec(connection, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK)
+
+        // Chaque geste doit rendre la main avant le délai SQLite habituel de 2 s.
+        // Cumuler trois attentes rendait la mesure sensible à la charge de la machine.
+        func checkRefusal(_ action: () -> Void, sourceLocation: SourceLocation = #_sourceLocation) throws {
+            model.statusBanner = nil
+            let elapsed = ContinuousClock().measure { action() }
+            #expect(elapsed < .seconds(1), sourceLocation: sourceLocation)
+            #expect(model.statusBanner != nil, sourceLocation: sourceLocation)
+            #expect(model.history.map(\.id) == [record.id], sourceLocation: sourceLocation)
+            #expect(model.historyPlayer.recordID == record.id, sourceLocation: sourceLocation)
+            #expect(model.historyPlayer.isPlaying, sourceLocation: sourceLocation)
+            #expect(try model.store.dictations().first?.audioPath == path, sourceLocation: sourceLocation)
+            #expect(FileManager.default.fileExists(atPath: path), sourceLocation: sourceLocation)
+        }
+
+        try checkRefusal { model.deleteHistory(record) }
+        try checkRefusal { model.deleteAllHistory() }
+        try checkRefusal { model.purgeAudio() }
+
+        try #require(sqlite3_exec(connection, "ROLLBACK", nil, nil, nil) == SQLITE_OK)
+        model.deleteHistory(record)
+        #expect(model.history.isEmpty)
+        #expect(try model.store.dictations().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
     @Test func leavingHistoryStopsAndReleasesPlaybackButKeepsTheRecording() throws {
         let fixture = try HistoryAudioIntegrationFixture()
         defer { fixture.dispose() }

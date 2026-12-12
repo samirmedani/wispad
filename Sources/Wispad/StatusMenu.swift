@@ -34,6 +34,8 @@ enum StatusMenu {
         case .finishing:
             _ = add(String(localized: "Dicter (mains libres)"), "toggleDictation")
             _ = add(String(localized: "Annuler la transcription en cours (Échap)"), "cancelDictation")
+        case .idle where model.isRecordingMeeting, .failure where model.isRecordingMeeting:
+            _ = add(String(localized: "Arrêter la réunion"), "stopMeeting")
         case .idle, .failure:
             _ = add(String(localized: "Dicter (mains libres)"), "toggleDictation")
         }
@@ -47,7 +49,12 @@ enum StatusMenu {
         let dictations = model.history.filter { Calendar.current.isDateInToday($0.createdAt) && !$0.finalText.isEmpty }.count
         let incomplete = today.hasUnpricedCalls || model.usageLoadFailed
         let amount = UsagePresentation.amount(today.totalUSD, incomplete: incomplete)
-        let spent = incomplete ? String(localized: "Aujourd'hui : \(amount) (minimum)") : String(localized: "Aujourd'hui : \(amount) estimés")
+        let spent: String
+        if incomplete && today.totalUSD == 0 {
+            spent = String(localized: "Aujourd’hui · coût inconnu")
+        } else {
+            spent = incomplete ? String(localized: "Aujourd'hui : \(amount) (minimum)") : String(localized: "Aujourd'hui : \(amount) estimés")
+        }
         let count = dictations == 1 ? String(localized: "1 dictée") : String(localized: "\(dictations) dictées")
         _ = add("\(spent) · \(count)", "openUsage")
         items.append(.separator())
@@ -64,6 +71,8 @@ enum StatusMenu {
     }
 
     private static func state(_ model: AppModel) -> String {
+        if model.isRecordingMeeting { return String(localized: "Enregistrement de réunion en cours") }
+        if model.transcribingMeetingID != nil { return String(localized: "Transcription en cours…") }
         let shortcut = KeyLabels.describe(keyCode: model.settings.keyCode, modifiers: model.settings.modifierFlags)
         switch model.coordinator.phase {
         case .idle:

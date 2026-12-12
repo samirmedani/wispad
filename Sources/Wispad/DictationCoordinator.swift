@@ -186,7 +186,7 @@ final class DictationCoordinator {
         }
         guard keyboardLosses == losses else { return }
         guard capture == nil, let model else { return }
-        guard !retrying else {
+        guard !retrying, !model.isRecordingMeeting, model.updater.phase != .relaunching else {
             endGesture()
             return
         }
@@ -198,6 +198,7 @@ final class DictationCoordinator {
         let problem = keysArriving ? nil : await model.voiceProblem()
         // Écoute du clavier retirée pendant la lecture de la clé : elle a oublié ce geste (`keyboardLost`).
         guard capture == nil, !retrying, keyboardLosses == losses else { return }
+        guard !model.isRecordingMeeting, model.updater.phase != .relaunching else { endGesture(); return }
         if let problem {
             run.complete(problem.outcome, model: model)
             model.statusBanner = problem.message
@@ -1043,7 +1044,7 @@ final class DictationCoordinator {
             model.reloadHistory()
             return
         }
-        model.persist("statut d'une dictée") {
+        let deliverySaved = model.persist("statut d'une dictée") {
             try model.store.updateDelivery(
                 id: record.id, status: status.rawValue,
                 targetApp: context.appName, targetBundle: context.bundleID,
@@ -1052,7 +1053,11 @@ final class DictationCoordinator {
                 preserveUnknownTarget: false
             )
         }
-        applyRetention(recordID: record.id, url: url, status: status, model: model)
+        if deliverySaved {
+            applyRetention(recordID: record.id, url: url, status: status, model: model)
+        } else {
+            model.statusBanner = String(localized: "L'enregistrement local a échoué.")
+        }
         model.reloadHistory()
         model.sync.scheduleSyncIfEnabled(model: model)
         LatencyLog.append(
@@ -1077,7 +1082,7 @@ final class DictationCoordinator {
             // Collage normal : rien à signaler, la dictée reste de toute façon dans l'historique.
             // Collage envoyé dans un champ illisible (Codex, apps Electron) : pas de message à chaque dictée ;
             // « Coller la dernière dictée » et l'historique restent là si le texte manque.
-            model.statusBanner = nil
+            if deliverySaved { model.statusBanner = nil }
             job.delivered = true
             deliveredAt = Date()
             if let pid = context.pid, !job.cancelled, !context.usedProbableInput, Self.sendsAfterPaste(
@@ -1085,7 +1090,11 @@ final class DictationCoordinator {
                 keystrokesAtEnd: current.keystrokesAtEnd, keystrokesNow: KeyboardTap.keystrokes,
                 selectionCommand: commandSelection != nil, trial: trial != nil
             ) {
-                _ = await model.dependencies.pressReturn(pid)
+                if !(await model.dependencies.pressReturn(pid)) {
+                    model.statusBanner = String(localized: "Entrée retenue. Vérifie le champ avant d’envoyer.")
+                }
+            } else if status == .pasteSent, current.sendAfterPaste, model.settings.sendWithShift {
+                model.statusBanner = String(localized: "Collage non confirmé. Vérifie le texte et envoie-le toi-même.")
             }
             if let note = job.announcement { pendingAnnouncement = note.message }
         } else {
@@ -1105,7 +1114,7 @@ final class DictationCoordinator {
     /// ni cliqué depuis l'arrêt. Jamais pour une sélection réécrite sur consigne ni pour l'essai du premier lancement.
     static func sendsAfterPaste(requested: Bool, enabled: Bool, status: InsertionStatus, keystrokesAtEnd: Int,
                                 keystrokesNow: Int, selectionCommand: Bool, trial: Bool) -> Bool {
-        requested && enabled && status.delivered && keystrokesNow == keystrokesAtEnd && !selectionCommand && !trial
+        requested && enabled && status == .inserted && keystrokesNow == keystrokesAtEnd && !selectionCommand && !trial
     }
 
     /// Texte livré : le champ est surveillé pour apprendre les mots corrigés à la main (`CorrectionWatch.shouldStart`).
@@ -1503,8 +1512,11 @@ final class DictationCoordinator {
     private func applyRetention(recordID: String, url: URL?, status: InsertionStatus, model: AppModel) {
         let succeeded = status == .inserted
         if RetentionPolicy.shouldDeleteImmediately(mode: model.settings.retention, insertionSucceeded: succeeded) {
-            delete(url)
-            model.persist("conservation de l'audio") { try model.store.updateAudio(id: recordID, path: nil, expiresAt: nil) }
+            if model.persist("conservation de l'audio", { try model.store.clearAudio(ids: [recordID]) }) {
+                if let url { model.removeLocalAudio(at: url.path) }
+            } else {
+                model.statusBanner = String(localized: "L'enregistrement local a échoué.")
+            }
             return
         }
         let expiry = RetentionPolicy.expiry(

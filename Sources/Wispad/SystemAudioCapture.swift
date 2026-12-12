@@ -36,13 +36,11 @@ final class MeetingAudioRecorder: @unchecked Sendable {
         _ = stop()
     }
 
-    func start(directory: URL, includeSystemAudio: Bool) throws -> (url: URL, mode: SourceMode) {
+    func start(url: URL, includeSystemAudio: Bool) throws -> SourceMode {
         try controlQueue.sync {
             guard !isRunning else {
                 throw AudioCaptureError.engine(String(localized: "Un enregistrement de réunion est déjà en cours."))
             }
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let url = directory.appendingPathComponent("meeting-\(UUID().uuidString).wav")
             let stream = try WAVStream(url: url, sampleRate: Self.sampleRate)
             self.outputURL = url
             self.startedAt = Date()
@@ -97,7 +95,7 @@ final class MeetingAudioRecorder: @unchecked Sendable {
                 throw error
             }
             self.isRunning = true
-            return (url, activeMode)
+            return activeMode
         }
     }
 
