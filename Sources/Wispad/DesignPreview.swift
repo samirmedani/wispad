@@ -105,6 +105,15 @@ enum DesignPreview {
                     try model.store.insertUsage(UsageEvent(api: api, model: "fixture", costUSD: nil, succeeded: false))
                 }
             }
+            if arguments.contains("--meetings-preview") {
+                let meeting = MeetingRecord(title: "Atelier de jardinage", userNotes: "Choisir les semis pour le printemps.")
+                try model.store.upsertMeeting(meeting)
+                let take = MeetingTake(directory: model.meetingDirectory)
+                try model.store.registerMeetingAudio(take.id, meetingID: meeting.id)
+                let stream = try WAVStream(url: take.url, sampleRate: 16_000)
+                stream.append(Data(repeating: 0, count: 32_000))
+                stream.close()
+            }
             model.reload()
         } catch {
             print("Aperçu impossible : \(error.localizedDescription)")

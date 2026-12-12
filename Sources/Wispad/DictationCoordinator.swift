@@ -186,7 +186,7 @@ final class DictationCoordinator {
         }
         guard keyboardLosses == losses else { return }
         guard capture == nil, let model else { return }
-        guard !retrying else {
+        guard !retrying, !model.isRecordingMeeting else {
             endGesture()
             return
         }
@@ -198,6 +198,7 @@ final class DictationCoordinator {
         let problem = keysArriving ? nil : await model.voiceProblem()
         // Écoute du clavier retirée pendant la lecture de la clé : elle a oublié ce geste (`keyboardLost`).
         guard capture == nil, !retrying, keyboardLosses == losses else { return }
+        guard !model.isRecordingMeeting else { endGesture(); return }
         if let problem {
             run.complete(problem.outcome, model: model)
             model.statusBanner = problem.message

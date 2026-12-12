@@ -1065,6 +1065,16 @@
         }
       }
     },
+    "%lld prises en attente": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld recordings pending"
+          }
+        }
+      }
+    },
     "%lld réglages attendent une clé": {
       "localizations": {
         "en": {
@@ -2818,6 +2828,16 @@
         }
       }
     },
+    "Arrêter la réunion": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop recording meeting"
+          }
+        }
+      }
+    },
     "Au féminin": {
       "localizations": {
         "en": {
@@ -2927,6 +2947,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No calls recorded for this period."
+          }
+        }
+      }
+    },
+    "Aucun audio exploitable pour cette prise.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No usable audio in this recording."
           }
         }
       }
@@ -3545,6 +3575,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dictation audio"
+          }
+        }
+      }
+    },
+    "Audio en attente": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio pending"
           }
         }
       }
@@ -5821,6 +5861,16 @@
         }
       }
     },
+    "Créer une réunion avec cet audio local, sans l’envoyer.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a meeting from this local recording without uploading it."
+          }
+        }
+      }
+    },
     "D'après tes dictées": {
       "localizations": {
         "en": {
@@ -7058,6 +7108,16 @@
         }
       }
     },
+    "Enregistrement de réunion en cours": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording meeting"
+          }
+        }
+      }
+    },
     "Enregistrement local impossible": {
       "localizations": {
         "en": {
@@ -7988,6 +8048,16 @@
         }
       }
     },
+    "Impossible de vérifier les enregistrements locaux. Réessaie dans un instant.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t check local recordings. Try again in a moment."
+          }
+        }
+      }
+    },
     "Incertain": {
       "localizations": {
         "en": {
@@ -8064,6 +8134,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Installation"
+          }
+        }
+      }
+    },
+    "Installation après la dictée, la réunion et la sauvegarde des notes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation will wait for dictation, meeting activity and unsaved notes."
           }
         }
       }
@@ -8384,6 +8464,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saving locally failed."
+          }
+        }
+      }
+    },
+    "L'enregistrement local a échoué. L'audio est conservé.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local save failed. Your recording has been kept."
           }
         }
       }
@@ -12813,6 +12903,16 @@
         }
       }
     },
+    "Récupérer une prise": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recover a recording"
+          }
+        }
+      }
+    },
     "Réduire": {
       "localizations": {
         "en": {
@@ -13718,6 +13818,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete this meeting"
+          }
+        }
+      }
+    },
+    "Supprimer cette réunion et ses audios en attente ?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this meeting and its pending recordings?"
           }
         }
       }
@@ -15025,6 +15135,16 @@
         }
       }
     },
+    "Transcription terminée.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcription complete."
+          }
+        }
+      }
+    },
     "Transcription échouée": {
       "localizations": {
         "en": {
@@ -15041,6 +15161,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Transcribing…"
+          }
+        }
+      }
+    },
+    "Transcrire la plus ancienne prise en attente.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribe the oldest pending recording."
           }
         }
       }

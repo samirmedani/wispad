@@ -236,6 +236,17 @@ public final class HistoryStore: @unchecked Sendable {
             );
             """
         )
+        // Exclusivement local. L'identifiant de prise permet de retrouver son WAV sans stocker
+        // de chemin. Une prise terminée attend seulement la suppression physique du fichier.
+        try execute(
+            """
+            CREATE TABLE IF NOT EXISTS meeting_audio (
+                take_id TEXT PRIMARY KEY,
+                meeting_id TEXT NOT NULL,
+                finished INTEGER NOT NULL DEFAULT 0
+            );
+            """
+        )
         try execute("CREATE INDEX IF NOT EXISTS meetings_created ON meetings(created_at DESC);")
         try execute(
             """
@@ -1011,7 +1022,64 @@ public final class HistoryStore: @unchecked Sendable {
         }
     }
 
-    public func upsertMeeting(_ meeting: MeetingRecord) throws {
+    public func meetingAudio() throws -> [(id: UUID, meetingID: String, finished: Bool)] {
+        try query("SELECT take_id, meeting_id, finished FROM meeting_audio ORDER BY rowid;") { statement in
+            guard let id = UUID(uuidString: column(0, statement)) else { throw StoreError.message("meeting_audio") }
+            return (id, column(1, statement), sqlite3_column_int(statement, 2) != 0)
+        }
+    }
+
+    private func registerTakeOnQueue(_ id: UUID, meetingID: String) throws {
+        try runOnQueue(
+            """
+            INSERT INTO meeting_audio (take_id, meeting_id) VALUES (?, ?)
+            ON CONFLICT(take_id) DO UPDATE SET meeting_id = excluded.meeting_id
+            WHERE finished = 0 AND NOT EXISTS (SELECT 1 FROM meetings WHERE id = meeting_audio.meeting_id);
+            """
+        ) {
+            bind(id.uuidString, at: 1, $0)
+            bind(meetingID, at: 2, $0)
+        }
+        guard sqlite3_changes(db) == 1 else { throw StoreError.message("meeting_audio") }
+    }
+
+    public func registerMeetingAudio(_ id: UUID, meetingID: String) throws {
+        try transaction(interactive: true) { try registerTakeOnQueue(id, meetingID: meetingID) }
+    }
+
+    public func forgetMeetingAudio(_ id: UUID) throws {
+        try transaction(interactive: true) {
+            try runOnQueue("DELETE FROM meeting_audio WHERE take_id = ?;") { bind(id.uuidString, at: 1, $0) }
+        }
+    }
+
+    /// Une confirmation reçue deux fois ne doit pas ajouter deux fois le texte ni la durée.
+    /// Écrire uniquement la transcription pour garder les notes modifiées pendant l'appel.
+    public func finishMeetingAudio(_ id: UUID, meetingID: String, text: String, duration: TimeInterval) throws {
+        try transaction(interactive: true) {
+            try runOnQueue("UPDATE meeting_audio SET finished = 1 WHERE take_id = ? AND meeting_id = ? AND finished = 0;") {
+                bind(id.uuidString, at: 1, $0)
+                bind(meetingID, at: 2, $0)
+            }
+            guard sqlite3_changes(db) == 1 else { throw StoreError.message("meeting_audio") }
+            try runOnQueue(
+                """
+                UPDATE meetings SET raw_transcript = CASE WHEN raw_transcript = '' THEN ?1
+                    ELSE raw_transcript || char(10, 10) || ?1 END,
+                    duration_seconds = duration_seconds + ?2, updated_at = ?3 WHERE id = ?4;
+                """
+            ) {
+                bind(text, at: 1, $0)
+                sqlite3_bind_double($0, 2, duration)
+                sqlite3_bind_double($0, 3, Date().timeIntervalSince1970)
+                bind(meetingID, at: 4, $0)
+            }
+            guard sqlite3_changes(db) == 1 else { throw StoreError.message("meeting_audio") }
+            try markOutboxOnQueue(entityType: "meeting", entityID: meetingID)
+        }
+    }
+
+    public func upsertMeeting(_ meeting: MeetingRecord, attaching takeID: UUID? = nil) throws {
         try transaction(interactive: true) {
             try runOnQueue(
                 """
@@ -1043,6 +1111,7 @@ public final class HistoryStore: @unchecked Sendable {
                 bindOptional(meeting.sourceDeviceName, at: 10, statement)
                 bindOptional(meeting.sourceDevicePlatform, at: 11, statement)
             }
+            if let takeID { try registerTakeOnQueue(takeID, meetingID: meeting.id) }
             try markOutboxOnQueue(entityType: "meeting", entityID: meeting.id)
         }
     }
@@ -1051,6 +1120,7 @@ public final class HistoryStore: @unchecked Sendable {
         let now = Date().timeIntervalSince1970
         try transaction(interactive: true) {
             try runOnQueue("DELETE FROM meetings WHERE id = ?;") { bind(id, at: 1, $0) }
+            try runOnQueue("UPDATE meeting_audio SET finished = 1 WHERE meeting_id = ?;") { bind(id, at: 1, $0) }
             try recordTombstoneOnQueue(entityType: "meeting", entityID: id, at: now)
             try markOutboxOnQueue(entityType: "meeting", entityID: id)
         }

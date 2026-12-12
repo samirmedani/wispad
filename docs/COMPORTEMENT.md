@@ -1810,8 +1810,16 @@ Sous-onglet « Réunions » dans l'écran Dictées (barre de sous-onglets fixe e
 - Capture la voix du microphone et, sur macOS 14.2+ si autorisé, l'audio système via CoreAudio Process Tap avec
   rééchantillonnage fractionnaire 16 kHz (et repli automatique sur le micro seul), sans jamais inviter de bot dans les
   appels. L'enregistrement est porté par `AppModel` et continue même si l'on quitte l'onglet.
-- L'audio temporaire est découpé automatiquement par morceaux de 16 Mo pour les réunions longues, transcrit via la clé
-  de voix configurée (comptabilisé dans Consommation), puis supprimé en cas de succès. En cas d'échec, l'audio est
-  conservé avec un bouton « Réessayer la transcription ».
+- La barre des menus indique l’enregistrement et permet de l’arrêter depuis un autre onglet. La dictée
+  n’ouvre pas un deuxième micro. Une mise à jour attend la fin de la capture, de la transcription, de
+  la synthèse et de l’écriture des brouillons.
+- Chaque prise est liée localement à sa réunion dès le départ. Wispad découpe les longs WAV par morceaux
+  de 16 Mo et utilise la clé de voix configurée. Une erreur, une réponse vide ou un arrêt de l’app laisse
+  la prise disponible. « Réessayer » reprend la plus ancienne prise de la réunion. Rien ne repart au lancement.
+  « Récupérer une prise » rattache un ancien WAV isolé à une nouvelle réunion sans lancer de transcription.
+- Le texte, sa durée et la fin de la prise sont validés ensemble avant l’effacement du WAV. Si l’app s’arrête
+  entre ces opérations, elle termine seulement le ménage. La suppression d’une réunion demande confirmation
+  et reste indisponible pendant sa capture, sa transcription ou sa synthèse. Un échec de sauvegarde laisse
+  le brouillon en mémoire et permet de réessayer.
 - Les réunions (titre, notes rapides enregistrées avec regroupement de frappe, transcription et synthèse IA) sont
   stockées dans `HistoryStore` et synchronisées en texte seul par WispadSync.

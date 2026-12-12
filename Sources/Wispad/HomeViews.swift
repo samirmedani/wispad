@@ -30,7 +30,11 @@ struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.historyRowDidRender) private var didRender
     @Environment(\.interactionReduceMotion) private var reduceMotion
+    #if DEBUG
+    @State private var subTab: HomeSubTab = CommandLine.arguments.contains("--meetings-preview") ? .meetings : .dictations
+    #else
     @State private var subTab: HomeSubTab = .dictations
+    #endif
     @State private var query = ""
     @State private var appliedQuery = ""
     @State private var detailRecord: DictationRecord?

@@ -139,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationWillTerminate(_ notification: Notification) {
         retentionTimer?.invalidate()
         model?.stopActiveMeetingRecordingForTermination()
+        model?.saveMeetingDraftsForTermination()
         model?.historyPlayer.close()
         model?.coordinator.cancel()
         OutputMuter.restore()
@@ -250,13 +251,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func updateIcon() {
-        let listening = model?.coordinator.isListening == true
+        let listening = model?.coordinator.isListening == true || model?.isRecordingMeeting == true
         // Image modèle dans les deux états : la teinte rouge s'applique en écoute.
         statusItem?.button?.image = BrandIcon.menuBarImage(listening: listening)
         statusItem?.button?.contentTintColor = listening ? .systemRed : nil
         guard let model, let button = statusItem?.button else { return }
         let now = Date()
-        let indicator = MenuBarIndicator.state(phase: model.coordinator.phase, deliveredAt: model.coordinator.deliveredAt, now: now)
+        let indicator: MenuBarIndicator = model.isRecordingMeeting ? .none : MenuBarIndicator.state(phase: model.coordinator.phase, deliveredAt: model.coordinator.deliveredAt, now: now)
         statusDot.attach(to: button)
         statusDot.indicator = indicator
         // Point vert : effacé seul, sans attendre un autre changement de la dictée.
@@ -276,6 +277,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func menuWillOpen(_ menu: NSMenu) {
         rebuildMenu()
+    }
+
+    @objc private func stopMeeting() {
+        Task { await model?.stopMeetingRecording() }
     }
 
     @objc private func toggleDictation() {

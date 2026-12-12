@@ -34,6 +34,8 @@ enum StatusMenu {
         case .finishing:
             _ = add(String(localized: "Dicter (mains libres)"), "toggleDictation")
             _ = add(String(localized: "Annuler la transcription en cours (Échap)"), "cancelDictation")
+        case .idle where model.isRecordingMeeting, .failure where model.isRecordingMeeting:
+            _ = add(String(localized: "Arrêter la réunion"), "stopMeeting")
         case .idle, .failure:
             _ = add(String(localized: "Dicter (mains libres)"), "toggleDictation")
         }
@@ -64,6 +66,8 @@ enum StatusMenu {
     }
 
     private static func state(_ model: AppModel) -> String {
+        if model.isRecordingMeeting { return String(localized: "Enregistrement de réunion en cours") }
+        if model.transcribingMeetingID != nil { return String(localized: "Transcription en cours…") }
         let shortcut = KeyLabels.describe(keyCode: model.settings.keyCode, modifiers: model.settings.modifierFlags)
         switch model.coordinator.phase {
         case .idle:
