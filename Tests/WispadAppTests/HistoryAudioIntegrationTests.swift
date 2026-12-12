@@ -102,16 +102,25 @@ struct HistoryAudioIntegrationTests {
         try #require(sqlite3_open(database.path, &connection) == SQLITE_OK)
         defer { sqlite3_close(connection) }
         try #require(sqlite3_exec(connection, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK)
-        let start = ContinuousClock.now
-        model.deleteHistory(record)
-        model.deleteAllHistory()
-        model.purgeAudio()
-        #expect(start.duration(to: .now) < .seconds(1))
-        #expect(model.statusBanner != nil)
-        #expect(model.history.map(\.id) == [record.id])
-        #expect(model.historyPlayer.isPlaying)
-        #expect(try model.store.dictations().first?.audioPath == path)
-        #expect(FileManager.default.fileExists(atPath: path))
+
+        // Chaque geste doit rendre la main avant le délai SQLite habituel de 2 s.
+        // Cumuler trois attentes rendait la mesure sensible à la charge de la machine.
+        func checkRefusal(_ action: () -> Void, sourceLocation: SourceLocation = #_sourceLocation) throws {
+            model.statusBanner = nil
+            let elapsed = ContinuousClock().measure { action() }
+            #expect(elapsed < .seconds(1), sourceLocation: sourceLocation)
+            #expect(model.statusBanner != nil, sourceLocation: sourceLocation)
+            #expect(model.history.map(\.id) == [record.id], sourceLocation: sourceLocation)
+            #expect(model.historyPlayer.recordID == record.id, sourceLocation: sourceLocation)
+            #expect(model.historyPlayer.isPlaying, sourceLocation: sourceLocation)
+            #expect(try model.store.dictations().first?.audioPath == path, sourceLocation: sourceLocation)
+            #expect(FileManager.default.fileExists(atPath: path), sourceLocation: sourceLocation)
+        }
+
+        try checkRefusal { model.deleteHistory(record) }
+        try checkRefusal { model.deleteAllHistory() }
+        try checkRefusal { model.purgeAudio() }
+
         try #require(sqlite3_exec(connection, "ROLLBACK", nil, nil, nil) == SQLITE_OK)
         model.deleteHistory(record)
         #expect(model.history.isEmpty)
