@@ -298,7 +298,7 @@ final class AppModel {
         reloadUsage()
     }
 
-    private func reloadUsage() {
+    func reloadUsage() {
         do {
             let stored = try store.usageEvents()
             let storedIDs = Set(stored.map(\.id))

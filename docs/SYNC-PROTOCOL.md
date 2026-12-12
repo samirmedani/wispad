@@ -42,6 +42,15 @@ devices/
 - `manifest.json` (en clair, sans aucune donnée personnelle) : `{"format":"wispad-sync","version":1,"vaultId":"<16hex>","createdAt":<timestamp>}`.
 - Chaque fichier `.wsp.enc` déchiffré est un JSON `SyncDelta` contenant `version`, `deviceId`, `deviceName`, `devicePlatform`, `sequence`, `createdAt`, `dictations`, `meetings`, `dictionary`, `refusals` et optionnellement `sharedSettings` (`{ "updatedAt": <Double>, "fieldsJSON": "<JSON>" }`).
 
+## Reprise des transferts
+
+La numérotation commence à 1. Chaque récepteur mémorise par appareil la dernière séquence contiguë
+appliquée, dans la transaction qui intègre son contenu. Un trou dans la liste ou une lecture incomplète
+suspend uniquement cet appareil jusqu’au prochain passage. Le maximum connu reste distinct pour
+numéroter les envois après réinstallation. Chaque écriture locale renouvelle la révision de son entrée
+dans la boîte d’envoi. La confirmation d’envoi ne retire que cette révision. Ces informations restent
+locales et ne modifient pas le format des fichiers.
+
 ## Réglages partagés (`sharedSettings`)
 
 - `fieldsJSON` est un objet JSON plat `{ "cle": valeur }` aux clés triées : les réglages macOS portables, avec les noms et formats du bloc `wispad.settings.v1` (ceux d'un export de configuration, sans `AppSettings.deviceOnlyKeys` ni la navigation : `statsTab`, `homePeriod`, `usagePeriod`, `profilePeriod`, `dictionaryPeriod`, `dictionarySort`, `dictionaryKind`, `dictionaryOriginFilter`).

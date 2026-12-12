@@ -1777,7 +1777,12 @@ résultat n'étant pas encore satisfaisant).
   les siens ; il n'impose jamais ses réglages par défaut aux autres. Coffre sans réglages : les siens deviennent la
   référence et partent aussitôt.
 - **Consommation de tous les appareils** : chaque appel d'API compté (sans texte) part aux autres appareils, une seule
-  fois ; Consommation et les dépenses affichées comptent ainsi les appels de tous les appareils du coffre.
+  fois. Les dépenses se mettent à jour dès la réception, même si aucune dictée ne change.
+- **Réception incomplète** — si un fichier manque ou reste illisible, la synchro signale l’attente et reprend au
+  premier numéro manquant au prochain passage. Les autres appareils et les envois locaux continuent. Une ancienne
+  base revérifie une fois les fichiers reçus pour retrouver des numéros sautés.
+- **Modification pendant un envoi** — seule la révision effectivement envoyée est acquittée. Toute modification
+  ou suppression survenue entre-temps reste à envoyer.
 - **Dossier jamais recréé** : la synchro n'écrit que dans un dossier existant. Disque retiré ou partage démonté, elle
   s'arrête avec « Dossier de synchronisation introuvable : disque ou partage déconnecté ? » au lieu de créer un coffre
   vide à sa place. Le dossier se crée seulement au choix d'un dossier détecté ou au test de la connexion, si son

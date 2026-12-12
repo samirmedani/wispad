@@ -12,6 +12,31 @@ struct SyncAndMeetingAppTests {
         return url
     }
 
+    @Test func usageOnlySyncRefreshesOpenAppOnce() async throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["left", "right"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        let left = try AppModel(supportDirectory: root.appendingPathComponent("left"), settings: AppSettings())
+        let right = try AppModel(supportDirectory: root.appendingPathComponent("right"), settings: AppSettings())
+        left.sync.config.backend = .folder
+        left.sync.config.folderPath = root.path
+        _ = left.sync.ensureSyncKey()
+        left.sync.config.enabled = true
+        let uri = try #require(left.sync.pairingURI())
+        #expect(right.sync.applyPairingURI(uri))
+        right.sync.config.folderPath = root.path
+        right.sync.config.enabled = true
+        left.recordUsage(UsageEvent(api: .xaiStreaming, model: "fixture", audioSeconds: 30, costUSD: 0.02))
+        await left.sync.syncNow(model: left)
+        await right.sync.syncNow(model: right)
+        #expect(try right.store.usageEvents().count == 1)
+        #expect(right.usageEvents(for: .all).count == 1)
+        await right.sync.syncNow(model: right)
+        #expect(right.usageEvents(for: .all).count == 1)
+    }
+
     @Test func historyRowItemDisplaysRemoteDeviceProvenanceAndLocalAudioNotice() {
         let localID = "mac-local-1"
         let remoteRecord = DictationRecord(

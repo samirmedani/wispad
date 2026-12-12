@@ -129,6 +129,7 @@ final class SyncController {
     enum ConnectionStatus: Equatable {
         case idle
         case testing
+        case pending
         case ok
         case failed(String)
     }
@@ -463,6 +464,7 @@ final class SyncController {
             }
             return SyncSharedSettings(updatedAt: config.sharedSettingsUpdatedAt, fieldsJSON: json)
         }()
+        let settingsStamp = config.sharedSettingsUpdatedAt
         let dirtySettings = shouldSyncSettings && config.sharedSettingsAdopted && config.sharedSettingsDirty
 
         isSyncing = true
@@ -482,26 +484,29 @@ final class SyncController {
                     localSharedSettingsDirty: dirtySettings
                 )
                 guard let self, let model else { return }
-                if shouldSyncSettings, let remote = report.remoteSharedSettings {
+                if shouldSyncSettings, let remote = report.remoteSharedSettings, remote.updatedAt > self.config.sharedSettingsUpdatedAt || !self.config.sharedSettingsAdopted {
                     self.applySharedSettings(remote, to: model)
-                } else if shouldSyncSettings && !self.config.sharedSettingsAdopted {
+                } else if shouldSyncSettings && !self.config.sharedSettingsAdopted && report.skippedPeerBlobs == 0 {
                     // Aucun réglage dans le coffre : ceux de cet appareil deviennent la référence, envoyés aussitôt.
                     self.adoptLocalSharedSettings(model.settings)
                     self.scheduleSyncIfEnabled(model: model)
-                } else if dirtySettings && report.pushedSequence != nil {
+                } else if dirtySettings && report.pushedSequence != nil && self.config.sharedSettingsUpdatedAt == settingsStamp {
                     self.config.sharedSettingsDirty = false
                     self.saveConfig()
                 }
-                if report.totalPulled > 0 {
-                    model.reloadHistory()
-                    model.reloadDictionary()
-                    model.reloadMeetings()
-                }
+                if report.pulledDictations > 0 { model.reloadHistory() }
+                if report.pulledTerms > 0 { model.reloadDictionary() }
+                if report.pulledMeetings > 0 { model.reloadMeetings() }
+                if report.pulledAPICalls > 0 { model.reloadUsage() }
                 self.lastSyncedAt = report.syncedAt
                 self.lastError = nil
                 self.lastSummary = Self.formatReport(report)
-                self.connectionStatus = .ok
+                self.connectionStatus = report.skippedPeerBlobs > 0 ? .pending : .ok
             } catch {
+                // Des transactions reçues ont pu être validées avant l'échec de l'envoi.
+                model?.reload()
+                self?.lastSummary = nil
+                self?.connectionStatus = .failed(Self.describe(error))
                 self?.lastError = Self.describe(error)
                 Self.log.error("échec de synchronisation")
             }
@@ -646,10 +651,11 @@ final class SyncController {
     }
 
     private static func formatReport(_ report: SyncReport) -> String {
+        if report.skippedPeerBlobs > 0 {
+            return String(localized: "Synchronisation incomplète. Les fichiers manquants seront réessayés.")
+        }
         if report.totalPulled == 0 && report.totalPushed == 0 {
-            return report.skippedPeerBlobs > 0
-                ? String(localized: "À jour (\(report.skippedPeerBlobs) fichier(s) en attente).")
-                : String(localized: "Tout est déjà à jour.")
+            return String(localized: "Tout est déjà à jour.")
         }
         return String(localized: "Reçu : \(report.totalPulled) · Envoyé : \(report.totalPushed)")
     }

@@ -266,6 +266,16 @@ public final class HistoryStore: @unchecked Sendable {
             );
             """
         )
+        // Les anciens curseurs indiquent le maximum observé, sans garantir que les fichiers
+        // précédents soient tous arrivés. Revalider une fois la suite reçue, jamais le numéro d'envoi.
+        let peerColumns = try query("PRAGMA table_info(sync_peers);") { column(1, $0) }
+        if !peerColumns.contains("received_through") {
+            try execute("ALTER TABLE sync_peers ADD COLUMN received_through INTEGER NOT NULL DEFAULT 0;")
+        }
+        let outboxColumns = try query("PRAGMA table_info(sync_outbox);") { column(1, $0) }
+        if !outboxColumns.contains("revision") {
+            try execute("ALTER TABLE sync_outbox ADD COLUMN revision TEXT NOT NULL DEFAULT '';")
+        }
         // Index plein texte FTS5 pour des recherches instantanées même sur des milliers de dictées.
         try? execute(
             """
@@ -1053,6 +1063,12 @@ public final class HistoryStore: @unchecked Sendable {
         }.first ?? 0
     }
 
+    func receivedThrough(deviceID: String) throws -> Int {
+        try query("SELECT received_through FROM sync_peers WHERE device_id = ?;", bind: { bind(deviceID, at: 1, $0) }) {
+            Int(sqlite3_column_int64($0, 0))
+        }.first ?? 0
+    }
+
     public func setSyncCursor(deviceID: String, sequence: Int) throws {
         try run(
             """
@@ -1222,6 +1238,8 @@ public final class HistoryStore: @unchecked Sendable {
         public var refusals: [SyncRefusal]
         public var apiCalls: [SyncApiCall] = []
 
+        fileprivate var revisions: [(type: String, id: String, revision: String)] = []
+
         public var isEmpty: Bool {
             dictations.isEmpty && meetings.isEmpty && dictionary.isEmpty && refusals.isEmpty && apiCalls.isEmpty
         }
@@ -1236,10 +1254,22 @@ public final class HistoryStore: @unchecked Sendable {
             var terms: [SyncDictionaryTerm] = []
             var refusals: [SyncRefusal] = []
 
-            let dictIDs = try queryOnQueue(
-                "SELECT entity_id FROM sync_outbox WHERE entity_type = 'dictation' LIMIT ?;",
-                bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-            ) { column(0, $0) }
+            var revisions: [(type: String, id: String, revision: String)] = []
+            func pendingIDs(_ type: String) throws -> [String] {
+                try queryOnQueue(
+                    "SELECT entity_id, revision FROM sync_outbox WHERE entity_type = ? LIMIT ?;",
+                    bind: {
+                        bind(type, at: 1, $0)
+                        sqlite3_bind_int64($0, 2, Int64(remaining))
+                    }
+                ) { statement in
+                    let id = column(0, statement)
+                    revisions.append((type, id, column(1, statement)))
+                    return id
+                }
+            }
+
+            let dictIDs = try pendingIDs("dictation")
             for id in dictIDs {
                 let rows: [SyncDictation] = try queryOnQueue(
                     """
@@ -1294,10 +1324,7 @@ public final class HistoryStore: @unchecked Sendable {
             remaining = max(0, remaining - dictations.count)
 
             if remaining > 0 {
-                let meetIDs = try queryOnQueue(
-                    "SELECT entity_id FROM sync_outbox WHERE entity_type = 'meeting' LIMIT ?;",
-                    bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-                ) { column(0, $0) }
+                let meetIDs = try pendingIDs("meeting")
                 for id in meetIDs {
                     let rows: [SyncMeeting] = try queryOnQueue(
                         """
@@ -1346,10 +1373,7 @@ public final class HistoryStore: @unchecked Sendable {
             }
 
             if remaining > 0 {
-                let termIDs = try queryOnQueue(
-                    "SELECT entity_id FROM sync_outbox WHERE entity_type = 'dictionary' LIMIT ?;",
-                    bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-                ) { column(0, $0) }
+                let termIDs = try pendingIDs("dictionary")
                 for id in termIDs {
                     let rows: [SyncDictionaryTerm] = try queryOnQueue(
                         """
@@ -1389,10 +1413,7 @@ public final class HistoryStore: @unchecked Sendable {
             }
 
             if remaining > 0 {
-                let refTerms = try queryOnQueue(
-                    "SELECT entity_id FROM sync_outbox WHERE entity_type = 'refusal' LIMIT ?;",
-                    bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-                ) { column(0, $0) }
+                let refTerms = try pendingIDs("refusal")
                 for term in refTerms {
                     let rows: [SyncRefusal] = try queryOnQueue(
                         "SELECT term, created_at FROM learning_refusals WHERE term = ? COLLATE NOCASE LIMIT 1;",
@@ -1411,10 +1432,7 @@ public final class HistoryStore: @unchecked Sendable {
 
             var apiCalls: [SyncApiCall] = []
             if remaining > 0 {
-                let callIDs = try queryOnQueue(
-                    "SELECT entity_id FROM sync_outbox WHERE entity_type = 'api_call' LIMIT ?;",
-                    bind: { sqlite3_bind_int64($0, 1, Int64(remaining)) }
-                ) { column(0, $0) }
+                let callIDs = try pendingIDs("api_call")
                 for id in callIDs {
                     let rows: [SyncApiCall] = try queryOnQueue(
                         """
@@ -1454,18 +1472,21 @@ public final class HistoryStore: @unchecked Sendable {
             }
 
             return SyncOutboxBatch(
-                dictations: dictations, meetings: meetings, dictionary: terms, refusals: refusals, apiCalls: apiCalls
+                dictations: dictations, meetings: meetings, dictionary: terms, refusals: refusals, apiCalls: apiCalls, revisions: revisions
             )
         }
     }
 
     public func clearSyncOutbox(_ batch: SyncOutboxBatch) throws {
         try transaction {
-            for item in batch.dictations { try clearOutboxOnQueue(entityType: "dictation", entityID: item.id) }
-            for item in batch.meetings { try clearOutboxOnQueue(entityType: "meeting", entityID: item.id) }
-            for item in batch.dictionary { try clearOutboxOnQueue(entityType: "dictionary", entityID: item.id) }
-            for item in batch.refusals { try clearOutboxOnQueue(entityType: "refusal", entityID: item.term) }
-            for item in batch.apiCalls { try clearOutboxOnQueue(entityType: "api_call", entityID: item.id) }
+            // Une deuxième modification du même objet pendant le PUT reste à envoyer.
+            for item in batch.revisions {
+                try runOnQueue("DELETE FROM sync_outbox WHERE entity_type = ? AND entity_id = ? AND revision = ?;") {
+                    bind(item.type, at: 1, $0)
+                    bind(item.id, at: 2, $0)
+                    bind(item.revision, at: 3, $0)
+                }
+            }
         }
     }
 
@@ -1475,11 +1496,12 @@ public final class HistoryStore: @unchecked Sendable {
         _ delta: SyncDelta,
         peerDeviceID: String,
         sequence: Int
-    ) throws -> (dictations: Int, meetings: Int, terms: Int) {
+    ) throws -> (dictations: Int, meetings: Int, terms: Int, apiCalls: Int) {
         try transaction {
             var pulledDictations = 0
             var pulledMeetings = 0
             var pulledTerms = 0
+            var pulledCalls = 0
             for item in delta.dictations {
                 if try applySyncedDictationOnQueue(item) { pulledDictations += 1 }
             }
@@ -1524,18 +1546,20 @@ public final class HistoryStore: @unchecked Sendable {
                     bindOptional(call.failureCause, at: 15, statement)
                     bindOptional(call.retryOf, at: 16, statement)
                 }
+                pulledCalls += Int(sqlite3_changes(db))
             }
             try runOnQueue(
                 """
-                INSERT INTO sync_peers (device_id, last_sequence, updated_at) VALUES (?, ?, ?)
-                ON CONFLICT(device_id) DO UPDATE SET last_sequence = excluded.last_sequence, updated_at = excluded.updated_at;
+                INSERT INTO sync_peers (device_id, last_sequence, updated_at, received_through) VALUES (?, ?2, ?3, ?2)
+                ON CONFLICT(device_id) DO UPDATE SET last_sequence = MAX(last_sequence, excluded.last_sequence),
+                    received_through = excluded.received_through, updated_at = excluded.updated_at;
                 """
             ) { statement in
                 bind(peerDeviceID, at: 1, statement)
                 sqlite3_bind_int64(statement, 2, Int64(sequence))
                 sqlite3_bind_double(statement, 3, Date().timeIntervalSince1970)
             }
-            return (pulledDictations, pulledMeetings, pulledTerms)
+            return (pulledDictations, pulledMeetings, pulledTerms, pulledCalls)
         }
     }
 
@@ -1748,7 +1772,12 @@ public final class HistoryStore: @unchecked Sendable {
     }
 
     private func markOutboxOnQueue(entityType: String, entityID: String) throws {
-        try runOnQueue("INSERT OR IGNORE INTO sync_outbox (entity_type, entity_id) VALUES (?, ?);") { statement in
+        try runOnQueue(
+            """
+            INSERT INTO sync_outbox (entity_type, entity_id, revision) VALUES (?, ?, hex(randomblob(16)))
+            ON CONFLICT(entity_type, entity_id) DO UPDATE SET revision = excluded.revision;
+            """
+        ) { statement in
             bind(entityType, at: 1, statement)
             bind(entityID, at: 2, statement)
         }

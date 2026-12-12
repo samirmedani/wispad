@@ -8780,6 +8780,16 @@
         }
       }
     },
+    "Le coffre contient tes dictées, réunions, mots du dictionnaire, refus d'apprentissage et données de consommation. Le partage des réglages et du profil est facultatif. Les audios et clés API restent sur leur appareil.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The vault contains your dictations, meetings, dictionary entries, rejected suggestions and usage data. Sharing settings and your profile is optional. Audio and API keys stay on their original device."
+          }
+        }
+      }
+    },
     "Le coût de tes dictées, service par service.": {
       "localizations": {
         "en": {
@@ -13862,6 +13872,16 @@
         }
       }
     },
+    "Synchronisation incomplète. Les fichiers manquants seront réessayés.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync incomplete. Missing files will be retried."
+          }
+        }
+      }
+    },
     "Synchronisation…": {
       "localizations": {
         "en": {
@@ -13872,12 +13892,12 @@
         }
       }
     },
-    "Synchroniser les réglages d'écriture (langue, correction, tons)": {
+    "Synchroniser les réglages et le profil": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync writing settings (language, cleanup, tones)"
+            "value": "Sync settings and profile"
           }
         }
       }
@@ -14445,16 +14465,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Text kept: %1$@ (%2$@)%3$@%4$@"
-          }
-        }
-      }
-    },
-    "Texte seul (quelques kilo-octets) : tes dictées, notes de réunion, dictionnaire et réglages d'écriture suivent tous tes appareils. L'audio reste sur l'appareil qui l'a enregistré pour éviter de saturer ton stockage et ton débit. Tes clés API ne sont jamais synchronisées.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Text only (a few kilobytes): your dictations, meeting notes, dictionary, and writing settings follow all your devices. Audio stays on the device that recorded it to save storage and bandwidth. Your API keys are never synced."
           }
         }
       }
@@ -17536,16 +17546,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Up to date"
-          }
-        }
-      }
-    },
-    "À jour (%lld fichier(s) en attente).": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Up to date (%lld pending file(s))."
           }
         }
       }
