@@ -5,6 +5,12 @@ import Foundation
 import WispadCore
 import os
 
+enum InsertionConfirmationProbe: Equatable, Sendable {
+    case unchanged
+    case changed
+    case secure
+}
+
 /// État éphémère du champ. Son contenu ne quitte jamais la mémoire de l'insertion.
 struct InsertionField: @unchecked Sendable {
     var element: AXUIElement?
@@ -19,12 +25,15 @@ struct InsertionField: @unchecked Sendable {
     /// Page web (ou lien, bouton, liste avec un curseur) qui se déclare modifiable : son curseur est celui d'un champ.
     var editable = false
     var selection: NSRange?
+    var characterCount: Int?
 
     static func read(pid: pid_t) -> InsertionField {
         guard let element = ContextProbe.focusedElement(pid: pid) else { return InsertionField() }
         guard !ContextProbe.isSecure(element) else { return InsertionField(element: element, isSecure: true) }
         let selection = ContextProbe.selectedRange(element)
         let value = ContextProbe.valueForCheck(element)
+        let charCount = ContextProbe.number(kAXNumberOfCharactersAttribute, element)
+            ?? value.map { ($0 as NSString).length }
         let before: String?
         var after: String?
         if let value, let selection, selection.location <= (value as NSString).length {
@@ -44,8 +53,45 @@ struct InsertionField: @unchecked Sendable {
             hasTextCursor: selection != nil,
             editable: FocusedField.needsEditableCheck(role: role, hasTextCursor: selection != nil)
                 && ContextProbe.isEditable(element),
-            selection: selection
+            selection: selection,
+            characterCount: charCount
         )
+    }
+
+    static func probeConfirmation(
+        pid: pid_t,
+        previousElement: AXUIElement,
+        previousCharacterCount: Int,
+        previousSelection: NSRange?
+    ) -> InsertionConfirmationProbe {
+        guard let element = ContextProbe.focusedElement(pid: pid) else { return .changed }
+        guard !ContextProbe.isSecure(element) else { return .secure }
+        guard CFEqual(element, previousElement) else { return .changed }
+        guard ContextProbe.selectedRange(element) == previousSelection,
+              let count = ContextProbe.number(kAXNumberOfCharactersAttribute, element),
+              count == previousCharacterCount else {
+            return .changed
+        }
+        return .unchanged
+    }
+
+    @MainActor static func probeConfirmation(
+        pid: pid_t,
+        previousElement: AXUIElement,
+        previousCharacterCount: Int,
+        previousSelection: NSRange?,
+        within seconds: Double,
+        prober: @escaping @Sendable (pid_t, AXUIElement, Int, NSRange?) -> InsertionConfirmationProbe = {
+            InsertionField.probeConfirmation(pid: $0, previousElement: $1, previousCharacterCount: $2, previousSelection: $3)
+        }
+    ) async -> InsertionConfirmationProbe {
+        let box = UncheckedSendable(previousElement)
+        let task = Task.detached(priority: .userInitiated) {
+            await BlockingQueue.run(label: "wispad.insertion") {
+                prober(pid, box.value, previousCharacterCount, previousSelection)
+            }
+        }
+        return await DictationCoordinator.value(of: task, within: seconds) ?? .changed
     }
 
     func kind(bundleID: String?) -> FocusedFieldKind {
@@ -97,9 +143,14 @@ struct InsertionSystem {
     /// Attend que les touches modificatrices soient relâchées ; rend celles encore tenues au bout de l'attente
     /// (masques `ModifierMask`), 0 si toutes le sont.
     var modifiersStillHeld: () async -> UInt64 = { await TextInserter.waitForModifierRelease() }
+    private(set) var hasCustomRead = false
     var read: (pid_t) async -> InsertionField = { pid in
         await InsertionField.read(pid: pid, within: TextInserter.fieldReadLimit)
+    } {
+        didSet { hasCustomRead = true }
     }
+    /// Sonde légère (nombre de caractères + sélection) utilisée pendant l'attente de confirmation avant de relire `kAXValueAttribute`.
+    var probeConfirmation: ((pid_t, InsertionField) async -> InsertionConfirmationProbe)?
     /// Champ le plus probable de la fenêtre active, lu en lecture seule (`ProbableInput`).
     var findProbableInput: (ProbableInput.Request) async -> ProbableInput.Target? = { await ProbableInput.find($0) }
     /// Place le focus dans le champ choisi, comme un clic ; faux si rien n'a pu être vérifié.
@@ -347,42 +398,78 @@ enum TextInserter {
         var unchangedTarget = false
         var confirmed = false
         var confirmedElement = field.element
-        repeat {
+        var skippedFullRead = false
+        var pollIndex = 0
+        var shouldContinue = true
+        while shouldContinue {
             // Relire immédiatement : une insertion déjà visible n'attend aucun minuteur.
             // Chaque lecture système est elle-même bornée à fieldReadLimit.
             guard system.frontmostPID() == pid else {
                 // App quittée avant la fin de la relecture : un instantané antérieur ne prouve pas un échec.
                 unchangedTarget = false
+                skippedFullRead = false
                 break
             }
             if transaction.wasRead, system.keystrokes() != keystrokes {
                 // L'app a lu le presse-papiers et l'utilisateur a déjà agi (ex. Entrée pour envoyer, ce qui vide le champ).
                 unchangedTarget = false
+                skippedFullRead = false
                 break
             }
-            let after = await system.read(pid)
-            guard !after.isSecure else {
+            let probe = await confirmationProbeResult(field: field, pid: pid, system: system)
+            if probe == .secure {
                 unchangedTarget = false
+                skippedFullRead = false
                 break
             }
-            // Un composant web peut recréer son nœud après input : le focus est relu à chaque fois.
-            let sameTarget = field.sameElement(as: after)
-            let selectionMoved = sameTarget && transaction.wasRead
-                && field.selection != nil && after.selection != nil && after.selection != field.selection
-            unchangedTarget = sameTarget && field.value != nil && after.value == field.value && !selectionMoved
-            if field.confirmsReplacement(in: after, inserted: joined) ||
-                ((sameTarget || field.element == nil) && InsertionCheck.confirms(before: field.value, after: after.value, inserted: joined)) ||
-                (sameTarget && InsertionCheck.confirmsBeforeCursor(before: field.before, after: after.before, inserted: joined)) {
-                confirmed = true
-                confirmedElement = after.element
-                break
+            if probe == .unchanged {
+                unchangedTarget = true
+                skippedFullRead = true
+            } else {
+                skippedFullRead = false
+                let after = await system.read(pid)
+                let outcome = evaluatePasteConfirmation(field: field, after: after, inserted: joined, pasteWasRead: transaction.wasRead)
+                if outcome.isSecure {
+                    unchangedTarget = false
+                    break
+                }
+                unchangedTarget = outcome.unchangedTarget
+                if outcome.confirmed {
+                    confirmed = true
+                    confirmedElement = outcome.confirmedElement
+                    break
+                }
             }
             if transaction.wasRead, system.keystrokes() != keystrokes {
                 unchangedTarget = false
+                skippedFullRead = false
                 break
             }
-            try? await Task.sleep(nanoseconds: 40_000_000)
-        } while Date() < deadline || (unchangedTarget && transaction.wasRead && Date() < lateDeadline)
+            let currentDeadline = (unchangedTarget && transaction.wasRead) ? lateDeadline : deadline
+            guard let (sleepNs, hitDeadline) = confirmationSleepNanoseconds(pollIndex: pollIndex, until: currentDeadline) else {
+                break
+            }
+            pollIndex += 1
+            try? await Task.sleep(nanoseconds: sleepNs)
+            let updatedDeadline = (unchangedTarget && transaction.wasRead) ? lateDeadline : deadline
+            shouldContinue = hitDeadline || Date() < updatedDeadline
+        }
+        // Si toutes les vérifications rapides ont conclu à l'absence de changement, lire le texte une dernière fois
+        // avant d'échouer (couvre une modification de même longueur avec curseur revenu au même point).
+        if !confirmed, skippedFullRead, system.frontmostPID() == pid,
+           !(transaction.wasRead && system.keystrokes() != keystrokes) {
+            let after = await system.read(pid)
+            let outcome = evaluatePasteConfirmation(field: field, after: after, inserted: joined, pasteWasRead: transaction.wasRead)
+            if outcome.isSecure {
+                unchangedTarget = false
+            } else {
+                unchangedTarget = outcome.unchangedTarget
+                if outcome.confirmed {
+                    confirmed = true
+                    confirmedElement = outcome.confirmedElement
+                }
+            }
+        }
         if !confirmed, unchangedTarget, transaction.wasRead, system.keystrokes() != keystrokes {
             unchangedTarget = false
         }
@@ -493,19 +580,102 @@ enum TextInserter {
         return .written
     }
 
+    private struct PasteConfirmationOutcome {
+        var isSecure = false
+        var unchangedTarget = false
+        var confirmed = false
+        var confirmedElement: AXUIElement?
+    }
+
+    private static let confirmationPollIntervalsNs: [UInt64] = [
+        20_000_000, 40_000_000, 80_000_000, 150_000_000
+    ]
+
+    private static func confirmationSleepNanoseconds(pollIndex: Int, until deadline: Date) -> (ns: UInt64, hitDeadline: Bool)? {
+        let remaining = deadline.timeIntervalSinceNow
+        guard remaining > 0 else { return nil }
+        let target = confirmationPollIntervalsNs[min(pollIndex, confirmationPollIntervalsNs.count - 1)]
+        let remainingNs = UInt64(max(1, (remaining * 1_000_000_000).rounded(.down)))
+        if remainingNs <= target {
+            return (remainingNs, true)
+        }
+        return (target, false)
+    }
+
+    private static func confirmationProbeResult(
+        field: InsertionField,
+        pid: pid_t,
+        system: InsertionSystem
+    ) async -> InsertionConfirmationProbe? {
+        if let customProbe = system.probeConfirmation {
+            return await customProbe(pid, field)
+        }
+        guard !system.hasCustomRead, let element = field.element, field.value != nil,
+              let charCount = field.characterCount else {
+            return nil
+        }
+        return await InsertionField.probeConfirmation(
+            pid: pid, previousElement: element, previousCharacterCount: charCount,
+            previousSelection: field.selection, within: fieldReadLimit
+        )
+    }
+
+    private static func evaluatePasteConfirmation(
+        field: InsertionField,
+        after: InsertionField,
+        inserted: String,
+        pasteWasRead: Bool
+    ) -> PasteConfirmationOutcome {
+        guard !after.isSecure else { return PasteConfirmationOutcome(isSecure: true) }
+        // Un composant web peut recréer son nœud après input : le focus est relu à chaque fois.
+        let sameTarget = field.sameElement(as: after)
+        let selectionMoved = sameTarget && pasteWasRead
+            && field.selection != nil && after.selection != nil && after.selection != field.selection
+        let unchanged = sameTarget && field.value != nil && after.value == field.value && !selectionMoved
+        if field.confirmsReplacement(in: after, inserted: inserted) ||
+            ((sameTarget || field.element == nil) && InsertionCheck.confirms(before: field.value, after: after.value, inserted: inserted)) ||
+            (sameTarget && InsertionCheck.confirmsBeforeCursor(before: field.before, after: after.before, inserted: inserted)) {
+            return PasteConfirmationOutcome(unchangedTarget: unchanged, confirmed: true, confirmedElement: after.element)
+        }
+        return PasteConfirmationOutcome(unchangedTarget: unchanged)
+    }
+
     private static func confirmsWrite(_ text: String, in field: InsertionField, pid: pid_t, within seconds: Double,
                                       system: InsertionSystem) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
-        repeat {
+        var skippedFullRead = false
+        var pollIndex = 0
+        var shouldContinue = true
+        while shouldContinue {
             guard system.frontmostPID() == pid else { return false }
+            let probe = await confirmationProbeResult(field: field, pid: pid, system: system)
+            if probe == .secure { return false }
+            if probe == .unchanged {
+                skippedFullRead = true
+            } else {
+                skippedFullRead = false
+                let after = await system.read(pid)
+                guard !after.isSecure else { return false }
+                if field.confirmsReplacement(in: after, inserted: text) ||
+                    (field.sameElement(as: after) && InsertionCheck.confirms(before: field.value, after: after.value, inserted: text)) {
+                    return true
+                }
+            }
+            guard let (sleepNs, hitDeadline) = confirmationSleepNanoseconds(pollIndex: pollIndex, until: deadline) else {
+                break
+            }
+            pollIndex += 1
+            try? await Task.sleep(nanoseconds: sleepNs)
+            shouldContinue = hitDeadline || Date() < deadline
+        }
+        if skippedFullRead, system.frontmostPID() == pid {
             let after = await system.read(pid)
             guard !after.isSecure else { return false }
             if field.confirmsReplacement(in: after, inserted: text) ||
                 (field.sameElement(as: after) && InsertionCheck.confirms(before: field.value, after: after.value, inserted: text)) {
                 return true
             }
-            try? await Task.sleep(nanoseconds: 40_000_000)
-        } while Date() < deadline
+        }
         return false
     }
 
@@ -627,11 +797,66 @@ enum TextInserter {
         let watched: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .maskCommand, .maskSecondaryFn]
         let deadline = Date().addingTimeInterval(limit)
         var held = CGEventSource.flagsState(.hidSystemState).intersection(watched)
+        guard !held.isEmpty, limit > 0, !Task.isCancelled else {
+            return held.rawValue & ModifierMask.relevant
+        }
         while !held.isEmpty, Date() < deadline, !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 20_000_000)
+            let remaining = max(0.001, deadline.timeIntervalSinceNow)
+            await waitForFlagsChangedOrTimeout(seconds: min(remaining, 0.15))
             held = CGEventSource.flagsState(.hidSystemState).intersection(watched)
         }
         return held.rawValue & ModifierMask.relevant
+    }
+
+    @MainActor
+    private final class ModifierReleaseWaiter: Sendable {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var globalMonitor: Any?
+        private var localMonitor: Any?
+        private var timeoutWork: DispatchWorkItem?
+
+        func start(_ continuation: CheckedContinuation<Void, Never>, timeout: Double) {
+            self.continuation = continuation
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] _ in
+                Task { @MainActor in self?.finish() }
+            }
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                self?.finish()
+                return event
+            }
+            let work = DispatchWorkItem { [weak self] in
+                self?.finish()
+            }
+            timeoutWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: work)
+        }
+
+        func finish() {
+            guard let continuation else { return }
+            self.continuation = nil
+            if let globalMonitor {
+                NSEvent.removeMonitor(globalMonitor)
+                self.globalMonitor = nil
+            }
+            if let localMonitor {
+                NSEvent.removeMonitor(localMonitor)
+                self.localMonitor = nil
+            }
+            timeoutWork?.cancel()
+            timeoutWork = nil
+            continuation.resume()
+        }
+    }
+
+    private static func waitForFlagsChangedOrTimeout(seconds: Double) async {
+        let waiter = ModifierReleaseWaiter()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiter.start(continuation, timeout: seconds)
+            }
+        } onCancel: {
+            Task { @MainActor in waiter.finish() }
+        }
     }
 
     /// « ⇧ », « ⇧⌘ », « ⌥ fn » : les touches modificatrices dans l'ordre des menus de macOS.

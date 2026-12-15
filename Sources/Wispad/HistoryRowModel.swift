@@ -1,5 +1,136 @@
+import Foundation
+import os
 import SwiftUI
 import WispadCore
+
+private final class HistoryFormatCache: @unchecked Sendable {
+    static let shared = HistoryFormatCache()
+
+    private struct TimeState {
+        var key = ""
+        var entries = [String?](repeating: nil, count: 1_440)
+        var segmentLocale = ""
+        var metaSegments: (String, String, String, String)?
+        var helpSegments: (String, String, String)?
+        var unknownApp = ""
+        var remoteOrigin = ""
+        var wordsLabel = ""
+    }
+
+    private let lock = OSAllocatedUnfairLock(initialState: TimeState())
+
+    func time(_ date: Date, locale: Locale) -> String {
+        let timeZone = TimeZone.current
+        let calendar = Calendar.current
+        let key = "\(locale.identifier)|\(calendar.identifier)|\(timeZone.identifier)"
+        let minute = minuteOfDay(for: date, timeZone: timeZone, calendar: calendar)
+        if let hit = lock.withLock({ state -> String? in
+            if state.key != key {
+                state.key = key
+                state.entries = [String?](repeating: nil, count: 1_440)
+            }
+            return state.entries[minute]
+        }) {
+            return hit
+        }
+        let formatted = date.formatted(.dateTime.hour().minute().locale(locale))
+        lock.withLock { state in
+            if state.key != key {
+                state.key = key
+                state.entries = [String?](repeating: nil, count: 1_440)
+            }
+            state.entries[minute] = formatted
+        }
+        return formatted
+    }
+
+    func meta(targetApp: String?, wordCount: Int, providerLabel: String, locale: Locale) -> String {
+        let app = targetApp ?? "—"
+        let segs: (String, String, String, String)? = lock.withLock { state in
+            ensureLocaleStrings(&state, locale: locale)
+            return state.metaSegments
+        }
+        if let segs {
+            return "\(segs.0)\(app)\(segs.1)\(wordCount)\(segs.2)\(providerLabel)\(segs.3)"
+        }
+        return String(localized: "\(app) · \(wordCount) mots · \(providerLabel)")
+    }
+
+    func metaHelp(providerLabel: String, model: String, locale: Locale) -> String {
+        let segs: (String, String, String)? = lock.withLock { state in
+            ensureLocaleStrings(&state, locale: locale)
+            return state.helpSegments
+        }
+        if let segs {
+            return "\(segs.0)\(providerLabel)\(segs.1)\(model)\(segs.2)"
+        }
+        return String(localized: "\(providerLabel) · \(model)")
+    }
+
+    func remoteDeviceFallback(locale: Locale) -> String {
+        lock.withLock { state in
+            ensureLocaleStrings(&state, locale: locale)
+            return state.unknownApp
+        }
+    }
+
+    func remoteOriginFallback(locale: Locale) -> String {
+        lock.withLock { state in
+            ensureLocaleStrings(&state, locale: locale)
+            return state.remoteOrigin
+        }
+    }
+
+    private func minuteOfDay(for date: Date, timeZone: TimeZone, calendar: Calendar) -> Int {
+        if calendar.identifier == .gregorian {
+            let localSeconds = Int64(floor(date.timeIntervalSinceReferenceDate)) + Int64(timeZone.secondsFromGMT(for: date))
+            let daySecond = ((localSeconds % 86_400) + 86_400) % 86_400
+            return Int(daySecond / 60)
+        }
+        let components = calendar.dateComponents([.hour, .minute], from: date)
+        let hour = max(0, min(23, components.hour ?? 0))
+        let minute = max(0, min(59, components.minute ?? 0))
+        return hour * 60 + minute
+    }
+
+    private func ensureLocaleStrings(_ state: inout TimeState, locale: Locale) {
+        let localeID = locale.identifier
+        guard state.segmentLocale != localeID else { return }
+        state.segmentLocale = localeID
+        state.unknownApp = String(localized: "Autre appareil")
+        state.remoteOrigin = String(localized: "un autre appareil")
+        state.wordsLabel = String(localized: "mots")
+
+        let a = "\u{FFF9}_A_\u{FFFA}"
+        let b = Int(987_654_321)
+        let c = "\u{FFF9}_C_\u{FFFA}"
+        let probeMeta = String(localized: "\(a) · \(b) mots · \(c)")
+        if let ra = probeMeta.range(of: a),
+           let rb = probeMeta.range(of: "987654321", range: ra.upperBound..<probeMeta.endIndex),
+           let rc = probeMeta.range(of: c, range: rb.upperBound..<probeMeta.endIndex) {
+            state.metaSegments = (
+                String(probeMeta[..<ra.lowerBound]),
+                String(probeMeta[ra.upperBound..<rb.lowerBound]),
+                String(probeMeta[rb.upperBound..<rc.lowerBound]),
+                String(probeMeta[rc.upperBound...])
+            )
+        } else {
+            state.metaSegments = nil
+        }
+
+        let probeHelp = String(localized: "\(a) · \(c)")
+        if let ra = probeHelp.range(of: a),
+           let rc = probeHelp.range(of: c, range: ra.upperBound..<probeHelp.endIndex) {
+            state.helpSegments = (
+                String(probeHelp[..<ra.lowerBound]),
+                String(probeHelp[ra.upperBound..<rc.lowerBound]),
+                String(probeHelp[rc.upperBound...])
+            )
+        } else {
+            state.helpSegments = nil
+        }
+    }
+}
 
 /// Ce qu'une ligne de l'historique affiche, calculé une fois par version d'une dictée :
 /// le corps de la vue ne formate plus ni date, ni nombre, ni libellé pendant le défilement.
@@ -22,30 +153,39 @@ struct HistoryRowItem: Equatable {
     var remoteAudioHelp: String?
 
     init(_ record: DictationRecord, localDeviceID: String? = nil, locale: Locale = appLocale) {
+        let formatter = HistoryFormatCache.shared
         id = record.id
-        time = record.createdAt.formatted(.dateTime.hour().minute().locale(locale))
+        time = formatter.time(record.createdAt, locale: locale)
         text = record.finalText
-        mayOverflow = record.finalText.count > Self.overflowCharacterThreshold || record.finalText.contains("\n")
-        meta = String(localized: "\(record.targetApp ?? "—") · \(record.wordCount) mots · \(record.providerLabel)")
-        metaHelp = String(localized: "\(record.providerLabel) · \(record.model)")
+        mayOverflow = Self.textMayOverflow(record.finalText)
+        meta = formatter.meta(targetApp: record.targetApp, wordCount: record.wordCount,
+                              providerLabel: record.providerLabel, locale: locale)
+        metaHelp = formatter.metaHelp(providerLabel: record.providerLabel, model: record.model, locale: locale)
         status = HistoryStatus(record.insertionStatus)
         targetBundle = record.targetBundle
         hasAudio = record.audioPath != nil
         let remote = localDeviceID.map { record.isFromRemoteDevice(localDeviceID: $0) } ?? false
         isRemoteDevice = remote
-        sourceDeviceName = remote ? (record.sourceDeviceName ?? String(localized: "Autre appareil")) : nil
+        sourceDeviceName = remote ? (record.sourceDeviceName ?? formatter.remoteDeviceFallback(locale: locale)) : nil
         if remote {
             switch record.sourceDevicePlatform {
             case DevicePlatform.ios.rawValue: sourceDeviceSymbol = "iphone"
             case DevicePlatform.windows.rawValue: sourceDeviceSymbol = "desktopcomputer"
             default: sourceDeviceSymbol = "laptopcomputer"
             }
-            let origin = record.sourceDeviceName ?? String(localized: "un autre appareil")
+            let origin = record.sourceDeviceName ?? formatter.remoteOriginFallback(locale: locale)
             remoteAudioHelp = String(localized: "Enregistré sur \(origin) : l'audio reste sur cet appareil.")
         } else {
             sourceDeviceSymbol = nil
             remoteAudioHelp = nil
         }
+    }
+
+    private static func textMayOverflow(_ text: String) -> Bool {
+        let utf8 = text.utf8
+        if utf8.contains(0x0A), text.contains("\n") { return true }
+        guard utf8.count > overflowCharacterThreshold else { return false }
+        return text.index(text.startIndex, offsetBy: overflowCharacterThreshold + 1, limitedBy: text.endIndex) != nil
     }
 }
 

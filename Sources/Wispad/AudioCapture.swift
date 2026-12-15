@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import AudioToolbox
 import QuartzCore
@@ -27,16 +28,21 @@ final class AudioCapture: @unchecked Sendable {
     private let state = OSAllocatedUnfairLock(initialState: CaptureState())
     private let processingLock = NSLock()
     private var converter: AVAudioConverter?
+    /// Tampons réutilisés d'un paquet à l'autre (sous `processingLock`) : zéro allocation par paquet micro.
+    private var scratchPCMBuffer: AVAudioPCMBuffer?
+    private var scratchInt16: [Int16] = []
+    private var scratchFloat: [Float] = []
     /// Plus aucune voie à choisir pour ce convertisseur (sous `processingLock`) : une seule voie, voie déjà retenue,
     /// ou mélange en mono vérifié non muet.
     private var channelSettled = true
-    private var wav: WAVStream?
+    private var wav: AsyncWAVWriter?
     private var analyzer = SpectrumAnalyzer()
     private let inputChoice = OSAllocatedUnfairLock<String?>(initialState: nil)
     private let isolationChoice = OSAllocatedUnfairLock(initialState: false)
     /// Le traitement de la voix a refusé de démarrer : micro standard jusqu'à ce que le réglage change.
     private let isolationRefusal = OSAllocatedUnfairLock(initialState: false)
     private let pcmSink = OSAllocatedUnfairLock<(@Sendable (Data) -> Void)?>(initialState: nil)
+    private let pcmRMSSink = OSAllocatedUnfairLock<(@Sendable (Data, Double) -> Void)?>(initialState: nil)
     private let interruptionSink = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
     /// Micro réellement réglé sur le moteur (file `control` seulement) ; nil : celui du système.
     private var appliedInput: String?
@@ -80,6 +86,11 @@ final class AudioCapture: @unchecked Sendable {
     var onPCM: (@Sendable (Data) -> Void)? {
         get { pcmSink.withLock { $0 } }
         set { pcmSink.withLock { $0 = newValue } }
+    }
+    /// Variante avec le niveau RMS déjà calculé sur le paquet micro, pour éviter un second calcul en aval.
+    var onPCMWithRMS: (@Sendable (Data, Double) -> Void)? {
+        get { pcmRMSSink.withLock { $0 } }
+        set { pcmRMSSink.withLock { $0 = newValue } }
     }
     /// Posé sur le fil principal, appelé sur la file `control` : sous verrou, comme `onPCM`. Ne doit rien y attendre
     /// (jamais `stop()`), seulement prévenir la dictée.
@@ -191,14 +202,19 @@ final class AudioCapture: @unchecked Sendable {
 
     private func startAudio(directory: URL) throws -> URL {
         let url = directory.appendingPathComponent("\(UUID().uuidString).wav")
-        let writer = try WAVStream(url: url, sampleRate: 16_000)
+        let writer = try AsyncWAVWriter(url: url, sampleRate: 16_000)
         processingLock.lock()
         wav = writer
         processingLock.unlock()
         reconfigurations = 0
         interruptionSignaled = false
         analyzer = SpectrumAnalyzer()
-        state.withLock { $0 = CaptureState() }
+        let oldWaiters = state.withLock { current -> [CheckedContinuation<Void, Never>] in
+            let pending = Array(current.tailWaiters.values)
+            current = CaptureState()
+            return pending
+        }
+        for waiter in oldWaiters { waiter.resume() }
         do {
             try runEngine(fresh: false)
         } catch {
@@ -420,10 +436,44 @@ final class AudioCapture: @unchecked Sendable {
 
     /// Ne ferme rien : l'appelant garde l'écoute exclusive puis appelle `stop()`, ou l'annule immédiatement.
     func finishVoiceTail() async {
-        guard needsVoiceTail else { return }
         let deadline = CACurrentMediaTime() + VoiceTail.maximumWait
-        while !Task.isCancelled, CACurrentMediaTime() < deadline, needsVoiceTail {
-            do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
+        while !Task.isCancelled {
+            let now = CACurrentMediaTime()
+            guard now < deadline else { return }
+            let wakeAt: TimeInterval? = state.withLock { current in
+                guard current.voiceTail.needsMoreAudio(at: now) else { return nil }
+                // Sans nouveau paquet au-delà de `freshSeconds` (0,10 s), `needsMoreAudio` retombe à faux.
+                let staleAt = (current.lastArrival ?? now) + 0.105
+                return min(deadline, staleAt)
+            }
+            guard let wakeAt else { return }
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    let registered = state.withLock { current -> Bool in
+                        let checkNow = CACurrentMediaTime()
+                        guard !Task.isCancelled, checkNow < deadline, current.voiceTail.needsMoreAudio(at: checkNow) else {
+                            return false
+                        }
+                        current.tailWaiters[id] = continuation
+                        return true
+                    }
+                    guard registered else {
+                        continuation.resume()
+                        return
+                    }
+                    let delayNs = UInt64(max(1, (wakeAt - CACurrentMediaTime()) * 1_000_000_000))
+                    Task { [weak self] in
+                        try? await Task.sleep(nanoseconds: delayNs)
+                        guard let self else { return }
+                        let waiter = self.state.withLock { $0.tailWaiters.removeValue(forKey: id) }
+                        waiter?.resume()
+                    }
+                }
+            } onCancel: {
+                let waiter = state.withLock { $0.tailWaiters.removeValue(forKey: id) }
+                waiter?.resume()
+            }
         }
     }
 
@@ -453,13 +503,17 @@ final class AudioCapture: @unchecked Sendable {
     /// Ferme le fichier de l'écoute : plus aucun paquet n'y est écrit ni converti. Sans attendre le moteur.
     private func closeRecording() -> (url: URL?, duration: Double) {
         processingLock.lock()
-        defer { processingLock.unlock() }
-        let duration = wav?.durationSeconds ?? 0
-        let url = wav?.url
-        wav?.close()
+        let writer = wav
         wav = nil
         converter = nil
-        return (url, duration)
+        processingLock.unlock()
+        let waiters = state.withLock { current -> [CheckedContinuation<Void, Never>] in
+            let pending = Array(current.tailWaiters.values)
+            current.tailWaiters.removeAll()
+            return pending
+        }
+        for waiter in waiters { waiter.resume() }
+        return writer?.close() ?? (nil, 0)
     }
 
     /// File `control` : arrête le moteur, sauf si une nouvelle écoute l'a déjà repris. Un arrêt lent est noté.
@@ -478,13 +532,18 @@ final class AudioCapture: @unchecked Sendable {
 
     private func consume(_ buffer: AVAudioPCMBuffer) {
         processingLock.lock()
-        defer { processingLock.unlock() }
-        guard let converter, var output = Self.convert(buffer, with: converter) else { return }
+        guard let converter, var sampleCount = convertIntoScratch(buffer, with: converter) else {
+            processingLock.unlock()
+            return
+        }
         if !channelSettled {
             // Une autre app active le traitement de la voix sur le micro intégré : macOS reconfigure l'entrée et livre
             // ses capsules en voies discrètes, que le mélange en mono rend en zéros parfaits (spectre figé, voix perdue
             // jusqu'à la fin de l'écoute ; reproduit le 30 octobre 2026). La voie qui capte le plus est alors gardée.
-            if output.contains(where: { $0 != 0 }) {
+            let hasSignal = scratchInt16.withUnsafeBufferPointer { ptr in
+                ptr.prefix(sampleCount).contains(where: { $0 != 0 })
+            }
+            if hasSignal {
                 channelSettled = true
             } else if let loudest = Self.loudestChannel(of: buffer),
                       let remapped = AVAudioConverter(from: buffer.format, to: converter.outputFormat) {
@@ -492,29 +551,59 @@ final class AudioCapture: @unchecked Sendable {
                 self.converter = remapped
                 channelSettled = true
                 Self.log.notice("mélange des voies muet : voie \(loudest, privacy: .public) sur \(buffer.format.channelCount, privacy: .public) retenue")
-                guard let rescued = Self.convert(buffer, with: remapped) else { return }
-                output = rescued
+                guard let rescued = convertIntoScratch(buffer, with: remapped) else {
+                    processingLock.unlock()
+                    return
+                }
+                sampleCount = rescued
             }
         }
-        guard !output.isEmpty else { return }
-        let data = output.withUnsafeBufferPointer { Data(buffer: $0) }
-        wav?.append(data)
-        let frames = analyzer.frames(pcm16: data, hop: 256)
-        let arrival = CACurrentMediaTime()
-        let rms = VoiceTail.rms(pcm16: data)
-        state.withLock {
-            $0.timeline.push(frames, arrival: arrival, hopSeconds: 256.0 / 16_000)
-            $0.voiceTail.note(rms: rms, at: arrival)
+        guard sampleCount > 0 else {
+            processingLock.unlock()
+            return
         }
+        let writer = wav
+        let data = scratchInt16.withUnsafeBufferPointer { ptr in
+            Data(bytes: ptr.baseAddress!, count: sampleCount * MemoryLayout<Int16>.size)
+        }
+        writer?.append(data)
+        let frames = analyzer.frames(pcm16: data, hop: 256)
+        let rms = computeRMS(sampleCount: sampleCount)
+        processingLock.unlock()
+
+        let arrival = CACurrentMediaTime()
+        let waiters = state.withLock { current -> [CheckedContinuation<Void, Never>] in
+            current.timeline.push(frames, arrival: arrival, hopSeconds: 256.0 / 16_000)
+            current.voiceTail.note(rms: rms, at: arrival)
+            current.lastArrival = arrival
+            guard !current.tailWaiters.isEmpty, !current.voiceTail.needsMoreAudio(at: arrival) else { return [] }
+            let pending = Array(current.tailWaiters.values)
+            current.tailWaiters.removeAll(keepingCapacity: true)
+            return pending
+        }
+        for waiter in waiters { waiter.resume() }
         onPCM?(data)
+        onPCMWithRMS?(data, rms)
     }
 
-    /// Un paquet du micro, en mono 16 kHz.
-    private static func convert(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter) -> [Int16]? {
+    /// Un paquet du micro, converti en mono 16 kHz dans `scratchInt16` (tampons préalloués).
+    private func convertIntoScratch(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter) -> Int? {
         let ratio = 16_000 / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 64)
-        guard capacity > 0,
-              let output = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: capacity) else { return nil }
+        guard capacity > 0 else { return nil }
+        let output: AVAudioPCMBuffer
+        if let existing = scratchPCMBuffer,
+           existing.format == converter.outputFormat,
+           existing.frameCapacity >= capacity {
+            output = existing
+        } else {
+            guard let allocated = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: max(capacity, 2_048)) else {
+                return nil
+            }
+            scratchPCMBuffer = allocated
+            output = allocated
+        }
+        output.frameLength = 0
         var consumed = false
         var error: NSError?
         converter.convert(to: output, error: &error) { _, status in
@@ -527,24 +616,121 @@ final class AudioCapture: @unchecked Sendable {
             return buffer
         }
         guard error == nil, let channel = output.int16ChannelData else { return nil }
-        return Array(UnsafeBufferPointer(start: channel[0], count: Int(output.frameLength)))
+        let count = Int(output.frameLength)
+        guard count > 0 else { return 0 }
+        if scratchInt16.count < count {
+            scratchInt16 = [Int16](repeating: 0, count: max(count, 2_048))
+        }
+        scratchInt16.withUnsafeMutableBufferPointer { dest in
+            dest.baseAddress?.update(from: channel[0], count: count)
+        }
+        return count
+    }
+
+    /// RMS calculé une seule fois par paquet via `vDSP`, sans allocation.
+    private func computeRMS(sampleCount: Int) -> Double {
+        guard sampleCount > 0 else { return 0 }
+        if scratchFloat.count < sampleCount {
+            scratchFloat = [Float](repeating: 0, count: max(sampleCount, 2_048))
+        }
+        var rms: Float = 0
+        scratchInt16.withUnsafeBufferPointer { source in
+            guard let src = source.baseAddress else { return }
+            scratchFloat.withUnsafeMutableBufferPointer { floats in
+                guard let dst = floats.baseAddress else { return }
+                vDSP_vflt16(src, 1, dst, 1, vDSP_Length(sampleCount))
+                vDSP_rmsqv(dst, 1, &rms, vDSP_Length(sampleCount))
+            }
+        }
+        return Double(rms) / 32_768.0
     }
 
     /// Voie la plus forte d'un paquet à plusieurs voies ; nil si aucune ne capte (silence réel) ou format non lu.
-    private static func loudestChannel(of buffer: AVAudioPCMBuffer) -> Int? {
+    static func loudestChannel(of buffer: AVAudioPCMBuffer) -> Int? {
         guard let samples = buffer.floatChannelData else { return nil }
         let channels = Int(buffer.format.channelCount)
         let frames = Int(buffer.frameLength)
+        guard channels > 0, frames > 0 else { return nil }
         let interleaved = buffer.format.isInterleaved
         var best: (index: Int, peak: Float)?
         for index in 0..<channels {
             var peak: Float = 0
-            for frame in 0..<frames {
-                peak = max(peak, abs(interleaved ? samples[0][frame * channels + index] : samples[index][frame]))
+            if interleaved {
+                vDSP_maxmgv(samples[0].advanced(by: index), vDSP_Stride(channels), &peak, vDSP_Length(frames))
+            } else {
+                vDSP_maxmgv(samples[index], 1, &peak, vDSP_Length(frames))
             }
             if peak > (best?.peak ?? 0) { best = (index, peak) }
         }
         return best?.index
+    }
+}
+
+final class AsyncWAVWriter: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.yatofix.wispad.wav-writer", qos: .utility)
+    private let lock = OSAllocatedUnfairLock(initialState: State())
+    private let wav: WAVStream
+    let url: URL
+
+    private struct State {
+        var pending: [Data] = []
+        var scheduled = false
+        var closed = false
+    }
+
+    init(url: URL, sampleRate: Int) throws {
+        self.url = url
+        self.wav = try WAVStream(url: url, sampleRate: sampleRate)
+    }
+
+    func append(_ data: Data) {
+        guard !data.isEmpty else { return }
+        let shouldSchedule = lock.withLock { state -> Bool in
+            guard !state.closed else { return false }
+            state.pending.append(data)
+            guard !state.scheduled else { return false }
+            state.scheduled = true
+            return true
+        }
+        if shouldSchedule {
+            queue.async { [self] in drain() }
+        }
+    }
+
+    private func drain() {
+        while true {
+            let batch: [Data] = lock.withLock { state in
+                guard !state.pending.isEmpty else {
+                    state.scheduled = false
+                    return []
+                }
+                let items = state.pending
+                state.pending.removeAll(keepingCapacity: true)
+                return items
+            }
+            if batch.isEmpty { return }
+            for chunk in batch {
+                wav.append(chunk)
+            }
+        }
+    }
+
+    func close() -> (url: URL, duration: Double) {
+        lock.withLock { $0.closed = true }
+        return queue.sync {
+            let remaining: [Data] = lock.withLock { state in
+                let items = state.pending
+                state.pending.removeAll(keepingCapacity: false)
+                state.scheduled = false
+                return items
+            }
+            for chunk in remaining {
+                wav.append(chunk)
+            }
+            let duration = wav.durationSeconds
+            wav.close()
+            return (url, duration)
+        }
     }
 }
 
@@ -556,4 +742,6 @@ private struct StartTickets {
 private struct CaptureState {
     var timeline = BandTimeline()
     var voiceTail = VoiceTail()
+    var lastArrival: TimeInterval?
+    var tailWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 }

@@ -44,6 +44,7 @@ struct HomeView: View {
                              filter: model.historyFilter, needsAttention: needsAttention)
     }
     @State private var detailRecord: DictationRecord?
+    @State private var pendingDeleteRecord: DictationRecord?
     @State private var pendingDeleteAll = false
     @State private var scrollActivity = HistoryScrollActivity()
     @FocusState private var searchFocused: Bool
@@ -87,6 +88,18 @@ struct HomeView: View {
         .confirmationDialog("Supprimer tout l'historique ?", isPresented: $pendingDeleteAll) {
             Button("Supprimer", role: .destructive) {
                 withAnimation(reduceMotion ? nil : Theme.spring) { model.deleteAllHistory() }
+            }
+        }
+        .confirmationDialog("Supprimer cette dictée ?", isPresented: Binding(
+            get: { pendingDeleteRecord != nil },
+            set: { if !$0 { pendingDeleteRecord = nil } }
+        ), presenting: pendingDeleteRecord) { record in
+            Button("Supprimer", role: .destructive) {
+                pendingDeleteRecord = nil
+                model.deleteHistory(record)
+            }
+            Button("Annuler", role: .cancel) {
+                pendingDeleteRecord = nil
             }
         }
     }
@@ -156,7 +169,7 @@ struct HomeView: View {
                                 onPlay: item.hasAudio ? { model.play(record) } : nil,
                                 onRetranscribe: item.hasAudio ? { Task { await model.coordinator.retranscribe(record) } } : nil,
                                 onDetails: { detailRecord = record },
-                                onDelete: { model.deleteHistory(record) }
+                                onRequestDelete: { pendingDeleteRecord = record }
                             )
                             .equatable()
                             .onAppear {
@@ -387,12 +400,11 @@ private struct StreamDictationRow: View, Equatable {
     let onPlay: (() -> Void)?
     let onRetranscribe: (() -> Void)?
     let onDetails: () -> Void
-    let onDelete: () -> Void
+    let onRequestDelete: () -> Void
 
     @State private var hovering = false
     @State private var expanded = false
     @State private var copied = false
-    @State private var confirmDeletion = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item
@@ -403,122 +415,116 @@ private struct StreamDictationRow: View, Equatable {
 
     var body: some View {
         let showActions = hovering || copied || playingThis
-        HStack(alignment: .top, spacing: 14) {
-            Text(item.time)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.tertiary)
-                .frame(width: 42, alignment: .leading)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 5) {
-                StreamText(text: item.text, blurred: blurred, expanded: expanded)
-                HStack(spacing: 6) {
-                    Text(item.meta)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                    Text("·")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.quaternary)
-                    Text(item.status.text)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(item.status.tint)
-                    if item.isRemoteDevice, let deviceName = item.sourceDeviceName {
-                        HStack(spacing: 3) {
-                            Image(systemName: item.sourceDeviceSymbol ?? "laptopcomputer")
-                                .font(.system(size: 9.5))
-                            Text(deviceName)
-                                .font(.system(size: 10, weight: .medium))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(Theme.subtleFill))
-                        .help(item.remoteAudioHelp ?? "")
-                    }
-                    if item.mayOverflow {
-                        Button(expanded ? String(localized: "Réduire") : String(localized: "Afficher tout")) {
-                            expanded.toggle()
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Colonne réservée fixe : les actions posées en surimpression ne font jamais bouger la hauteur de la ligne.
-            Menu {
-                if !item.text.isEmpty { Button("Copier", action: onCopy) }
-                if let onPlay { Button("Écouter l'audio", action: onPlay) }
-                if let onRetranscribe { Button("Retranscrire", action: onRetranscribe) }
-                Button("Détails de la dictée", action: onDetails)
-                Divider()
-                Button("Supprimer", role: .destructive) { confirmDeletion = true }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Actions de la dictée")
-            .help("Actions de la dictée")
-            .frame(width: 128, height: 24, alignment: .trailing)
-            .confirmationDialog("Supprimer cette dictée ?", isPresented: $confirmDeletion) {
-                Button("Supprimer", role: .destructive, action: onDelete)
-                Button("Annuler", role: .cancel) {}
-            }
-        }
-        .padding(.vertical, 12)
-        .overlay(alignment: .topTrailing) {
-            if showActions {
-                HStack(spacing: 2) {
-                    if !item.text.isEmpty {
-                        rowAction(symbol: copied ? "checkmark" : "doc.on.doc",
-                                  help: copied ? String(localized: "Copié") : String(localized: "Copier"),
-                                  tint: copied ? .green : .secondary) {
-                            onCopy()
-                            copied = true
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(1_200))
-                                copied = false
-                            }
-                        }
-                    }
-                    if let onPlay {
-                        rowAction(symbol: playingThis ? "speaker.wave.2.fill" : "play.fill",
-                                  help: String(localized: "Écouter l'audio"),
-                                  tint: playingThis ? .primary : .secondary,
-                                  action: onPlay)
-                    } else if let remoteHelp = item.remoteAudioHelp {
-                        Image(systemName: "speaker.slash")
-                            .font(.system(size: 11, weight: .medium))
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                Text(item.time)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 42, alignment: .leading)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 5) {
+                    StreamText(text: item.text, blurred: blurred, expanded: expanded)
+                    HStack(spacing: 6) {
+                        (Text(item.meta)
+                            .font(.system(size: 10.5, design: .monospaced))
                             .foregroundStyle(.tertiary)
-                            .frame(width: 24, height: 24)
-                            .help(remoteHelp)
+                            + Text(" · ")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.quaternary)
+                            + Text(item.status.text)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(item.status.tint))
+                        .lineLimit(1)
+                        if item.isRemoteDevice, let deviceName = item.sourceDeviceName {
+                            HStack(spacing: 3) {
+                                Image(systemName: item.sourceDeviceSymbol ?? "laptopcomputer")
+                                    .font(.system(size: 9.5))
+                                Text(deviceName)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(Theme.subtleFill))
+                            .help(item.remoteAudioHelp ?? "")
+                        }
+                        if item.mayOverflow {
+                            Button(expanded ? String(localized: "Réduire") : String(localized: "Afficher tout")) {
+                                expanded.toggle()
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        }
                     }
-                    if let onRetranscribe {
-                        rowAction(symbol: "arrow.clockwise",
-                                  help: String(localized: "Retranscrire"),
-                                  tint: .secondary,
-                                  action: onRetranscribe)
-                    }
-                    rowAction(symbol: "info.circle",
-                              help: String(localized: "Détails de la dictée"),
-                              tint: .secondary,
-                              action: onDetails)
                 }
-                .padding(.trailing, 28)
-                .padding(.top, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Colonne réservée fixe : un bouton SwiftUI pur ouvre le menu à la demande (zéro NSPopUpButton en défilement).
+                Button {
+                    StreamRowActionMenu.show(
+                        canCopy: !item.text.isEmpty,
+                        onCopy: onCopy,
+                        onPlay: onPlay,
+                        onRetranscribe: onRetranscribe,
+                        onDetails: onDetails,
+                        onRequestDelete: onRequestDelete
+                    )
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Actions de la dictée")
+                .frame(width: 128, height: 24, alignment: .trailing)
+                .overlay(alignment: .trailing) {
+                    if showActions {
+                        HStack(spacing: 2) {
+                            if !item.text.isEmpty {
+                                rowAction(symbol: copied ? "checkmark" : "doc.on.doc",
+                                          help: copied ? String(localized: "Copié") : String(localized: "Copier"),
+                                          tint: copied ? .green : .secondary) {
+                                    onCopy()
+                                    copied = true
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .milliseconds(1_200))
+                                        copied = false
+                                    }
+                                }
+                            }
+                            if let onPlay {
+                                rowAction(symbol: playingThis ? "speaker.wave.2.fill" : "play.fill",
+                                          help: String(localized: "Écouter l'audio"),
+                                          tint: playingThis ? .primary : .secondary,
+                                          action: onPlay)
+                            } else if let remoteHelp = item.remoteAudioHelp {
+                                Image(systemName: "speaker.slash")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.tertiary)
+                                    .frame(width: 24, height: 24)
+                                    .help(remoteHelp)
+                            }
+                            if let onRetranscribe {
+                                rowAction(symbol: "arrow.clockwise",
+                                          help: String(localized: "Retranscrire"),
+                                          tint: .secondary,
+                                          action: onRetranscribe)
+                            }
+                            rowAction(symbol: "info.circle",
+                                      help: String(localized: "Détails de la dictée"),
+                                      tint: .secondary,
+                                      action: onDetails)
+                        }
+                        .padding(.trailing, 28)
+                    }
+                }
             }
-        }
-        .overlay(alignment: .bottom) {
+            .padding(.vertical, 12)
             if !isLastInDay {
-                Rectangle()
-                    .fill(Theme.cardBorder)
+                Theme.cardBorder
                     .frame(height: 1)
                     .padding(.leading, 56)
             }
@@ -547,6 +553,54 @@ private struct StreamDictationRow: View, Equatable {
     }
 }
 
+@MainActor
+private enum StreamRowActionMenu {
+    private final class CallbackBox: NSObject {
+        let action: () -> Void
+        init(_ action: @escaping () -> Void) { self.action = action }
+        @objc func invoke(_ sender: Any?) { action() }
+    }
+
+    static func show(
+        canCopy: Bool,
+        onCopy: @escaping () -> Void,
+        onPlay: (() -> Void)?,
+        onRetranscribe: (() -> Void)?,
+        onDetails: @escaping () -> Void,
+        onRequestDelete: @escaping () -> Void
+    ) {
+        let menu = NSMenu()
+        var boxes: [CallbackBox] = []
+        func appendItem(_ title: String, action: @escaping () -> Void) {
+            let box = CallbackBox(action)
+            boxes.append(box)
+            let item = NSMenuItem(title: title, action: #selector(CallbackBox.invoke(_:)), keyEquivalent: "")
+            item.target = box
+            menu.addItem(item)
+        }
+        if canCopy { appendItem(String(localized: "Copier"), action: onCopy) }
+        if let onPlay { appendItem(String(localized: "Écouter l'audio"), action: onPlay) }
+        if let onRetranscribe { appendItem(String(localized: "Retranscrire"), action: onRetranscribe) }
+        appendItem(String(localized: "Détails de la dictée"), action: onDetails)
+        menu.addItem(.separator())
+        appendItem(String(localized: "Supprimer"), action: onRequestDelete)
+
+        let point: NSPoint
+        if let event = NSApp.currentEvent,
+           event.type == .leftMouseDown || event.type == .leftMouseUp
+           || event.type == .rightMouseDown || event.type == .rightMouseUp {
+            point = NSEvent.mouseLocation
+        } else if let frame = NSApp.keyWindow?.frame {
+            point = NSPoint(x: frame.midX, y: frame.midY)
+        } else {
+            point = NSEvent.mouseLocation
+        }
+        _ = withExtendedLifetime(boxes) {
+            menu.popUp(positioning: nil, at: point, in: nil)
+        }
+    }
+}
+
 /// Texte d'une dictée dans le fil : n'ajoute la passe GPU `.blur` QUE si le floutage est actif.
 /// Flou calibré sur les glyphes (sans pavé opaque) pour garder la silhouette naturelle des mots.
 private struct StreamText: View {
@@ -556,15 +610,15 @@ private struct StreamText: View {
 
     var body: some View {
         let hidden = blurred && !text.isEmpty
-        let label = Text(text.isEmpty ? String(localized: "Audio à retranscrire") : text)
+        let label = Text(text.isEmpty ? Self.emptyAudioLabel : text)
             .font(.system(size: 13))
-            .tracking(hidden ? 0.35 : 0)
             .lineSpacing(2)
             .foregroundStyle(text.isEmpty ? .secondary : .primary)
             .lineLimit(expanded ? nil : 3)
             .fixedSize(horizontal: false, vertical: true)
         if hidden {
             label
+                .tracking(0.35)
                 .blur(radius: 3.6, opaque: false)
                 .opacity(0.72)
                 .accessibilityHidden(true)
@@ -572,6 +626,8 @@ private struct StreamText: View {
             label
         }
     }
+
+    private static let emptyAudioLabel = String(localized: "Audio à retranscrire")
 }
 
 /// Découpage temporel commun aux graphiques : heures, jours, semaines ou mois selon la période.

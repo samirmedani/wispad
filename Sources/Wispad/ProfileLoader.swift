@@ -14,6 +14,24 @@ struct ProfileRequest: Equatable, Sendable {
     var brain: Bool
     var typingWPM: Double
 
+    init(
+        period: StatsPeriod,
+        day: Date,
+        history: Int,
+        hidden: [String],
+        parts: ProfileBuilder.Parts,
+        brain: Bool,
+        typingWPM: Double
+    ) {
+        self.period = period
+        self.day = day
+        self.history = history
+        self.hidden = hidden
+        self.parts = parts
+        self.brain = brain
+        self.typingWPM = typingWPM
+    }
+
     @MainActor
     init(model: AppModel, now: Date = Date()) {
         let settings = model.settings
@@ -42,14 +60,328 @@ struct ProfileSnapshot: Sendable {
 
     /// Calcul complet, hors du fil principal : seulement les cartes demandées, chaque dictée découpée une fois.
     static func compute(_ request: ProfileRequest, records: [DictationRecord], now: Date = Date()) -> ProfileSnapshot {
-        let result = ProfileBuilder.analyze(records: records, hidden: Set(request.hidden), parts: request.parts,
-                                            graph: request.brain, now: now)
-        let samples = records.map {
-            DictationSample(createdAt: $0.createdAt, wordCount: $0.wordCount, durationSeconds: $0.durationSeconds,
-                            usageCategory: $0.usageCategory)
+        let (profile, graph) = analyze(records: records, request: request, now: now)
+        var clampedWords = 0
+        for record in records {
+            clampedWords += max(0, record.wordCount)
         }
-        let summary = StatsCalculator.summary(samples: samples, typingWordsPerMinute: request.typingWPM)
-        return ProfileSnapshot(request: request, profile: result.profile, savedSeconds: summary.savedSeconds, graph: result.graph)
+        let typingSeconds = request.typingWPM > 0 ? Double(clampedWords) / request.typingWPM * 60 : 0
+        let savedSeconds = max(0, typingSeconds - profile.audioSeconds)
+        return ProfileSnapshot(request: request, profile: profile, savedSeconds: savedSeconds, graph: graph)
+    }
+
+    private static let ticWords: [[String]] = ProfileBuilder.ticPhrases.map { $0.split(separator: " ").map(String.init) }
+    private static let ticStarts: [String: [Int]] = Dictionary(grouping: ticWords.indices, by: { ticWords[$0][0] })
+
+    private static func analyze(
+        records: [DictationRecord],
+        request: ProfileRequest,
+        now: Date
+    ) -> (profile: DictationProfile, graph: WordGraph?) {
+        let hidden = Set(request.hidden)
+        let processors = ProcessInfo.processInfo.activeProcessorCount
+        guard records.count >= 64, processors > 1 else {
+            return ProfileBuilder.analyze(records: records, hidden: hidden, parts: request.parts,
+                                          graph: request.brain, now: now)
+        }
+
+        let needsRhythm = request.parts.contains(.rhythm)
+        let needsDays = request.parts.contains(.days)
+        let needsWords = request.parts.contains(.words)
+        let needsTics = request.parts.contains(.tics)
+        let needsFixes = request.parts.contains(.fixes)
+        let needsLanguages = request.parts.contains(.languages)
+        let needsApps = request.parts.contains(.apps)
+        let fixRecords = needsFixes ? records.prefix(1_500).filter { $0.rawText != $0.finalText } : []
+        let hasFixesJob = !fixRecords.isEmpty
+
+        let total = records.count
+        let shardCount = min(processors, max(1, total / 128))
+
+        enum Job {
+            case fixes
+            case graph
+            case shard(Range<Int>)
+        }
+        var jobs: [Job] = []
+        if hasFixesJob { jobs.append(.fixes) }
+        if request.brain { jobs.append(.graph) }
+        let chunk = (total + shardCount - 1) / shardCount
+        for shardIndex in 0..<shardCount {
+            let start = shardIndex * chunk
+            if start < total {
+                jobs.append(.shard(start..<min(total, start + chunk)))
+            }
+        }
+
+        struct BestRecord {
+            var words: Int
+            var position: Int
+        }
+        struct JobOutput {
+            var fixes: [DictationProfile.Fix]?
+            var graph: WordGraph?
+            var words = 0
+            var audioSeconds = 0.0
+            var best: BestRecord?
+            var byHour: [Int]?
+            var byWeekday: [Int]?
+            var days: [Date: Int] = [:]
+            var wordCounts: [String: Int]?
+            var ticCounts: [String: Int]?
+            var appCounts: [String: Int]?
+            var english = 0
+            var french = 0
+        }
+        final class OutputBuffer: @unchecked Sendable {
+            var items: [JobOutput]
+            init(count: Int) { items = Array(repeating: JobOutput(), count: count) }
+        }
+
+        let plannedJobs = jobs
+        let outputs = OutputBuffer(count: plannedJobs.count)
+        let graphLimit = 3_000
+        let graphRecords = request.brain
+            ? (records.count > graphLimit ? Array(records.prefix(graphLimit)) : records)
+            : []
+
+        DispatchQueue.concurrentPerform(iterations: plannedJobs.count) { index in
+            switch plannedJobs[index] {
+            case .fixes:
+                let calendar = Calendar.current
+                outputs.items[index].fixes = ProfileBuilder.analyze(
+                    records: fixRecords, hidden: hidden, parts: [.fixes], graph: false, now: now, calendar: calendar
+                ).profile.fixes
+            case .graph:
+                outputs.items[index].graph = WordGraph.build(records: graphRecords, hidden: hidden)
+            case .shard(let range):
+                let calendar = Calendar.current
+                let timeZone = calendar.timeZone
+                var dayCache = ShardDayCache()
+                var totalWords = 0
+                var totalAudio = 0.0
+                var best: BestRecord?
+                var byHour = needsRhythm ? Array(repeating: 0, count: 24) : []
+                var byWeekday = needsRhythm ? Array(repeating: 0, count: 7) : []
+                var localDays: [Date: Int] = [:]
+                var localWords: [String: Int] = [:]
+                var localTics: [String: Int] = [:]
+                var localApps: [String: Int] = [:]
+                var eng = 0
+                var fr = 0
+
+                for position in range {
+                    let record = records[position]
+                    totalWords += record.wordCount
+                    totalAudio += max(0, record.durationSeconds)
+                    if let currentBest = best {
+                        if currentBest.words < record.wordCount {
+                            best = BestRecord(words: record.wordCount, position: position)
+                        }
+                    } else {
+                        best = BestRecord(words: record.wordCount, position: position)
+                    }
+
+                    let dayInfo = dayCache.resolve(record.createdAt, calendar: calendar, timeZone: timeZone)
+                    localDays[dayInfo.dayStart, default: 0] += record.wordCount
+                    if needsRhythm {
+                        byHour[dayInfo.hour] += 1
+                        byWeekday[dayInfo.weekday] += 1
+                    }
+                    if needsApps, let app = record.targetApp, !app.isEmpty {
+                        localApps[app, default: 0] += 1
+                    }
+                    if needsLanguages {
+                        if TranscriptLanguage.guess(record.finalText) == .english { eng += 1 } else { fr += 1 }
+                    }
+                    if needsWords, needsTics, record.rawText == record.finalText {
+                        let words = ProfileBuilder.tokens(record.finalText)
+                        for word in words where !ProfileBuilder.stopWords.contains(word)
+                            && ProfileBuilder.isShowable(word) && !hidden.contains(word) {
+                            localWords[word, default: 0] += 1
+                        }
+                        accumulateTics(in: words, into: &localTics)
+                    } else {
+                        if needsWords {
+                            for word in ProfileBuilder.meaningful(record.finalText, hidden: hidden) {
+                                localWords[word, default: 0] += 1
+                            }
+                        }
+                        if needsTics {
+                            accumulateTics(in: ProfileBuilder.tokens(record.rawText), into: &localTics)
+                        }
+                    }
+                }
+
+                outputs.items[index].words = totalWords
+                outputs.items[index].audioSeconds = totalAudio
+                outputs.items[index].best = best
+                outputs.items[index].days = localDays
+                if needsRhythm {
+                    outputs.items[index].byHour = byHour
+                    outputs.items[index].byWeekday = byWeekday
+                }
+                if needsApps { outputs.items[index].appCounts = localApps }
+                if needsLanguages {
+                    outputs.items[index].english = eng
+                    outputs.items[index].french = fr
+                }
+                if needsWords { outputs.items[index].wordCounts = localWords }
+                if needsTics { outputs.items[index].ticCounts = localTics }
+            }
+        }
+
+        var totalWords = 0
+        var totalAudio = 0.0
+        var best: BestRecord?
+        var byHour = Array(repeating: 0, count: 24)
+        var byWeekday = Array(repeating: 0, count: 7)
+        var mergedDays: [Date: Int] = [:]
+        var mergedWords: [String: Int] = [:]
+        var mergedTics: [String: Int] = [:]
+        var mergedApps: [String: Int] = [:]
+        var fixes: [DictationProfile.Fix] = []
+        var graph: WordGraph?
+        var english = 0
+        var french = 0
+
+        for output in outputs.items {
+            if let f = output.fixes { fixes = f }
+            if let g = output.graph { graph = g }
+            totalWords += output.words
+            totalAudio += output.audioSeconds
+            if let b = output.best {
+                if let currentBest = best {
+                    if currentBest.words < b.words || (currentBest.words == b.words && b.position < currentBest.position) {
+                        best = b
+                    }
+                } else {
+                    best = b
+                }
+            }
+            for (day, count) in output.days { mergedDays[day, default: 0] += count }
+            if let hours = output.byHour {
+                for h in 0..<24 { byHour[h] += hours[h] }
+            }
+            if let weekdays = output.byWeekday {
+                for w in 0..<7 { byWeekday[w] += weekdays[w] }
+            }
+            if let apps = output.appCounts {
+                for (k, v) in apps { mergedApps[k, default: 0] += v }
+            }
+            english += output.english
+            french += output.french
+            if let words = output.wordCounts {
+                for (k, v) in words { mergedWords[k, default: 0] += v }
+            }
+            if let tics = output.ticCounts {
+                for (k, v) in tics { mergedTics[k, default: 0] += v }
+            }
+        }
+
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        let daily: [Int] = !needsDays ? [] : (0..<DictationProfile.heatmapDays).reversed().map { offset in
+            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return 0 }
+            return mergedDays[day] ?? 0
+        }
+        let streak = computeStreaks(Set(mergedDays.keys), today: today, calendar: calendar)
+        let seedRecords = best.map { [records[$0.position]] } ?? []
+        var profile = ProfileBuilder.build(records: seedRecords, hidden: [], parts: [], now: now, calendar: calendar)
+        profile.words = totalWords
+        profile.dictations = total
+        profile.audioSeconds = totalAudio
+        profile.wordsPerMinute = totalAudio >= 10 ? Double(totalWords) / (totalAudio / 60) : nil
+        profile.currentStreak = streak.current
+        profile.bestStreak = streak.best
+        profile.activeDays = mergedDays.count
+        profile.byHour = byHour
+        profile.byWeekday = byWeekday
+        profile.daily = daily
+        profile.topWords = needsWords ? topCounts(mergedWords, limit: 40) : []
+        profile.tics = needsTics ? topCounts(mergedTics, limit: 8) : []
+        profile.fixes = fixes
+        profile.apps = needsApps ? topCounts(mergedApps, limit: 6) : []
+        profile.englishDictations = needsLanguages ? english : 0
+        profile.frenchDictations = needsLanguages ? french : 0
+        return (profile, graph)
+    }
+
+    private struct ShardDayCache {
+        private var cachedStart: Date = .distantPast
+        private var cachedEnd: Date = .distantPast
+        private var weekday = 0
+        private var hasNoDSTInsideDay = false
+
+        mutating func resolve(_ date: Date, calendar: Calendar, timeZone: TimeZone) -> (dayStart: Date, hour: Int, weekday: Int) {
+            if date >= cachedStart, date < cachedEnd {
+                let hour: Int
+                if hasNoDSTInsideDay {
+                    hour = min(23, max(0, Int(date.timeIntervalSince(cachedStart) / 3_600)))
+                } else {
+                    hour = calendar.component(.hour, from: date)
+                }
+                return (cachedStart, hour, weekday)
+            }
+            let dayStart = calendar.startOfDay(for: date)
+            if let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) {
+                cachedStart = dayStart
+                cachedEnd = nextDay
+                weekday = (calendar.component(.weekday, from: date) + 5) % 7
+                let nextDST = timeZone.nextDaylightSavingTimeTransition(after: dayStart)
+                hasNoDSTInsideDay = (nextDST == nil || nextDST! >= nextDay)
+                && abs(nextDay.timeIntervalSince(dayStart) - 86_400) < 1
+                let hour = hasNoDSTInsideDay
+                    ? min(23, max(0, Int(date.timeIntervalSince(dayStart) / 3_600)))
+                    : calendar.component(.hour, from: date)
+                return (dayStart, hour, weekday)
+            }
+            return (
+                dayStart,
+                calendar.component(.hour, from: date),
+                (calendar.component(.weekday, from: date) + 5) % 7
+            )
+        }
+    }
+
+    private static func computeStreaks(_ days: Set<Date>, today: Date, calendar: Calendar) -> (current: Int, best: Int) {
+        var best = 0
+        var run = 0
+        var previous: Date?
+        for day in days.sorted() {
+            if let previous, calendar.date(byAdding: .day, value: 1, to: previous) == day { run += 1 } else { run = 1 }
+            best = max(best, run)
+            previous = day
+        }
+        guard let yesterday = calendar.date(byAdding: .day, value: -1, to: today) else { return (0, best) }
+        var current = 0
+        var cursor: Date? = days.contains(today) ? today : days.contains(yesterday) ? yesterday : nil
+        while let day = cursor, days.contains(day) {
+            current += 1
+            cursor = calendar.date(byAdding: .day, value: -1, to: day)
+        }
+        return (current, best)
+    }
+
+    private static func accumulateTics(in words: [String], into counts: inout [String: Int]) {
+        guard !words.isEmpty else { return }
+        var next = Array(repeating: 0, count: ticWords.count)
+        for index in words.indices {
+            guard let candidates = ticStarts[words[index]] else { continue }
+            for tic in candidates where index >= next[tic] {
+                let phrase = ticWords[tic]
+                guard index + phrase.count <= words.count,
+                      phrase.indices.allSatisfy({ words[index + $0] == phrase[$0] }) else { continue }
+                counts[ProfileBuilder.ticPhrases[tic], default: 0] += 1
+                next[tic] = index + phrase.count + 1
+            }
+        }
+    }
+
+    private static func topCounts(_ counts: [String: Int], limit: Int) -> [DictationProfile.Count] {
+        counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .prefix(limit)
+            .map { DictationProfile.Count(label: $0.key, count: $0.value) }
     }
 
     /// La carte a été calculée : la montrer ne ferait pas voir un chiffre vide.
@@ -152,10 +484,11 @@ final class ProfileLoader {
         guard pendingTopics != request else { return }
         topicsTask?.cancel()
         pendingTopics = request
-        let sources = model.history.map(TopicSource.init)
+        let records = model.history
         topicsTask = Task { [weak self] in
             let computed = await Task.detached(priority: .userInitiated) {
-                TopicsSnapshot.compute(request, sources: sources)
+                let sources = records.map(TopicSource.init)
+                return TopicsSnapshot.compute(request, sources: sources)
             }.value
             guard let self, !Task.isCancelled, self.pendingTopics == request else { return }
             self.topics = computed
