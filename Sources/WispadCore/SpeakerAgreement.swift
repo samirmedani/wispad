@@ -24,6 +24,19 @@ public enum SpeakerAgreement: String, Codable, CaseIterable, Sendable {
             """
         }
     }
+
+    /// Version compacte pour la consigne de correction (Opt V3.1, préfixe invariant).
+    func compactInstructions(english: Bool) -> String {
+        guard !english else { return "" }
+        switch self {
+        case .asHeard:
+            return ""
+        case .feminine:
+            return "- Accord locutrice (féminin) : parle d'elle au féminin ; accorde au féminin les participes/adjectifs homophones liés à « je/me/moi » (« je suis allée », « je me suis trompée ») ; jamais sur autre sujet ou devant COD."
+        case .masculine:
+            return "- Accord locuteur (masculin) : parle d'elle au masculin ; accorde au masculin les participes/adjectifs homophones liés à « je/me/moi » (« je suis allé », « je me suis trompé ») ; jamais sur autre sujet."
+        }
+    }
 }
 
 /// Filet local, après la correction (ou sans elle) : accorde le mot qui suit « je suis », « je me suis », « j'étais »,

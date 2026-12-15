@@ -202,6 +202,12 @@ public enum Pricing {
             guard let peak = deepSeekPeakStatus(date) else { return nil }
             let factor = peak ? 1.0 : 0.5
             return TokenRate(input: 0.30 * factor, cachedInput: 0.006 * factor, output: 1.20 * factor)
+        case "deepseek-v4-pro":
+            guard let peak = deepSeekPeakStatus(date) else { return nil }
+            let factor = peak ? 1.0 : 0.5
+            return TokenRate(input: 1.32 * factor, cachedInput: 0.044 * factor, output: 3.96 * factor)
+        case "grok-4.20-0309-non-reasoning":
+            return TokenRate(input: 1.25, cachedInput: 0.20, output: 2.50)
         case "grok-4.7", "grok-4.6":
             return TokenRate(input: 2.00, cachedInput: 0.50, output: 6.00)
         case CleanupModel.openAIFallback, "gpt-5.4-mini-2026-03-17":
@@ -237,6 +243,9 @@ public enum Pricing {
     public static func rateDescription(model: String, at date: Date = Date()) -> String? {
         if model == CleanupModel.deepSeek {
             return "\(model) : \(MoneyFormat.price(0.30, locale: MoneyFormat.french)) / \(MoneyFormat.price(1.20, locale: MoneyFormat.french)) par million de jetons, moitié prix hors heures pleines"
+        }
+        if model == "deepseek-v4-pro" {
+            return "\(model) : \(MoneyFormat.price(1.32, locale: MoneyFormat.french)) / \(MoneyFormat.price(3.96, locale: MoneyFormat.french)) par million de jetons, moitié prix hors heures pleines"
         }
         if let rate = tokenRate(model: model, at: date) {
             let output = rate.output > 0 ? " / \(MoneyFormat.price(rate.output, locale: MoneyFormat.french))" : " (sortie gratuite)"

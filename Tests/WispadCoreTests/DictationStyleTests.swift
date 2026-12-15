@@ -31,21 +31,24 @@ struct SelectionCommandTests {
 
 struct DictationToneTests {
     @Test func naturalAndCasualHaveDistinctWrittenContracts() {
+        #expect(DictationTone.natural.instructions(english: false).contains("négation certaine"))
+        #expect(!DictationTone.casual.instructions(english: false).contains("Français écrit naturel"))
+
         var request = CorrectionRequest(transcript: "la porte ferme pas")
-        let natural = CorrectionPrompt.system(for: request)
-        #expect(natural.hasSuffix(DictationTone.natural.instructions(english: false)))
-        #expect(natural.contains("négation certaine"))
+        let naturalSystem = CorrectionPrompt.system(for: request)
+        #expect(CorrectionPrompt.userText(request).contains("Mode: ton=naturel"))
         request.tone = .casual
-        #expect(!CorrectionPrompt.system(for: request).contains("Français écrit naturel"))
-        #expect(CorrectionPrompt.system(for: request).hasSuffix(DictationTone.casual.instructions(english: false)))
+        // Le préfixe système reste invariant pour le cache ; seul Mode change dans userText.
+        #expect(CorrectionPrompt.system(for: request) == naturalSystem)
+        #expect(CorrectionPrompt.userText(request).contains("Mode: ton=détendu"))
     }
 
     @Test func toneIsAddedInTheDictationLanguage() {
         var request = CorrectionRequest(transcript: "t'as vu ?")
         request.tone = .polished
-        #expect(CorrectionPrompt.system(for: request).hasSuffix(DictationTone.polished.instructions(english: false)))
+        #expect(CorrectionPrompt.userText(request).contains("Mode: ton=soigné"))
         request.language = .english
         request.tone = .casual
-        #expect(CorrectionPrompt.system(for: request).hasSuffix(DictationTone.casual.instructions(english: true)))
+        #expect(CorrectionPrompt.userText(request).contains("Mode: tone=casual"))
     }
 }

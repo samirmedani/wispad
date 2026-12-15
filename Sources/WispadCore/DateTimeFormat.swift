@@ -148,6 +148,18 @@ public struct DictationDateFormat: Codable, Equatable, Sendable {
         """
     }
 
+    /// Version compacte pour la consigne de correction (Opt V3.1, préfixe invariant).
+    func compactInstructions(english: Bool) -> String {
+        let full = date(day: 24, month: 10, year: 2026, english: english)
+        let partial = date(day: 3, month: 11, year: nil, english: english)
+        let halfPast = time(hour: 14, minute: 30, english: english)
+        let afternoon = time(hour: 14, minute: 0, english: english)
+        if english {
+            return "- Dates & times (clear date/time, spoken numbers only; NEVER invent year; lone weekday/month/year stay words; durations keep unit in words e.g. \"two hours of driving\" → \"2 hours of driving\"): \"October twenty-fourth twenty twenty-six\" → \"\(full)\", \"November third\" → \"\(partial)\", \"at two thirty in the afternoon\" → \"at \(halfPast)\", \"at fourteen hundred\" → \"at \(afternoon)\"."
+        }
+        return "- Dates & heures (date/horaire certain, seuls chiffres dits ; N'INVENTE JAMAIS une année ; jour/mois/année seuls en lettres ; une durée garde l'unité en lettres, jamais « h » : « deux heures de route » → « 2 heures de route ») : « le vingt-quatre octobre deux mille vingt-six » → « le \(full) », « le trois novembre » / « le 3 du 11 » → « le \(partial) », « à quatorze heures trente » → « à \(halfPast) », « à deux heures de l'après-midi » → « à \(afternoon) »."
+    }
+
     private func wordDate(day: Int, month: Int, year: Int?, english: Bool) -> String {
         if english {
             let name = Self.englishMonths[month - 1]

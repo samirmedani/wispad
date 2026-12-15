@@ -38,8 +38,8 @@ struct PauseFragmentTests {
     }
 
     @Test func thePromptPunctuatesByMeaningRatherThanByPause() {
-        #expect(CorrectionPrompt.system.contains("La ponctuation de la transcription suit les pauses de la voix"))
-        #expect(CorrectionPrompt.system.contains("« Un écran ou on choisit la langue » → « Un écran où on choisit la langue. »"))
-        #expect(CorrectionPrompt.englishSystem.contains("The transcription's punctuation follows the pauses of the voice"))
+        #expect(CorrectionPrompt.system.contains("Ponctue selon le sens sans changer les mots (rattache « ou non », « ou pas », subordonnées « quand/où… », compléments coupés par pause)"))
+        #expect(CorrectionPrompt.system.contains("Corrige grammaire muette (`é/er/ez`, `a/à`, `ou/où`"))
+        #expect(CorrectionPrompt.englishSystem.contains("Punctuate by meaning (join pause-split clauses `or not`, `when…`, `where…`)"))
     }
 }

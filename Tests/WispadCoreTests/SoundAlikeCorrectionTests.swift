@@ -8,17 +8,13 @@ struct SoundAlikeCorrectionTests {
 
     @Test func misheardEverydayWordsAreFixedOnlyWhenTheSentenceIsIllogical() {
         let french = CorrectionPrompt.system
-        #expect(french.contains("Un mot courant mal entendu se corrige aussi"))
-        #expect(french.contains("rend la phrase illogique"))
-        #expect(french.contains("(« j'écris » / « j'ai pris », « c'est » / « s'est », « vers » / « verre »)"))
-        #expect(french.contains("vu la phrase, le contexte et les dictées précédentes"))
-        #expect(french.contains("Ne réécris pas une phrase qui a déjà un sens, n'ajoute aucune idée et ne change pas un mot qui a un sens plausible"))
-        #expect(french.contains("Un nombre devant une unité suit la règle des nombres ci-dessus. Dans le doute, garde le mot transcrit."))
+        #expect(french.contains("Si un mot courant rend la phrase illogique et un quasi-homophone donne un sens évident"))
+        #expect(french.contains("(« j'écris froid » → « j'ai pris froid », « c'est levée » → « s'est levée », « vers à pied » → « verre à pied »"))
+        #expect(french.contains("Ne réécris jamais une phrase plausible (« J'écris un mail », « ver de terre », « en disant déséquilibre »), même si un mot proche à l'oreille en aurait un aussi."))
+        #expect(french.contains("Dans le doute, garde le mot transcrit."))
         let english = CorrectionPrompt.englishSystem
-        #expect(english.contains("A misheard everyday word is fixed too"))
-        #expect(english.contains("makes the sentence illogical"))
-        #expect(english.contains("Do not rewrite a sentence that already makes sense, add no idea and do not change a word that has a plausible meaning"))
-        #expect(english.contains("When in doubt, keep the transcribed word."))
+        #expect(english.contains("Fix illogical misheard words via sound + context"))
+        #expect(english.contains("Never rewrite plausible sentences (\"I ate a pear\"), even when a word that sounds close would make sense too. In doubt, keep words."))
         // L'autre écoute du même audio peut donner le mot juste.
         let request = CorrectionRequest(transcript: "Hier j'écris le train.", alternativeTranscript: "Hier j'ai pris le train")
         #expect(CorrectionPrompt.userText(request).contains("un nombre ou un mot qui rend la phrase illogique"))
@@ -28,40 +24,37 @@ struct SoundAlikeCorrectionTests {
 
     @Test func repeatedTicsGoButAMeaningfulOccurrenceStays() {
         let french = CorrectionPrompt.system
-        #expect(french.contains("« par exemple, par exemple », « genre », « en fait » ou « tu vois » répétés, « nan nan nan », mot doublé"))
-        #expect(french.contains("gardes-en une occurrence : « par exemple » qui introduit un vrai exemple"))
-        #expect(french.contains("Cette règle ne retire rien d'autre."))
+        #expect(french.contains("« par exemple, par exemple », « genre », « en fait », « tu vois » répétés, « nan nan nan »"))
+        #expect(french.contains("garde une occurrence si elle porte le sens"))
         let english = CorrectionPrompt.englishSystem
-        #expect(english.contains("\"for example, for example\""))
-        #expect(english.contains("keep one occurrence: \"for example\" introducing a real example"))
-        #expect(english.contains("This rule removes nothing else."))
+        #expect(english.contains("`for example, for example`"))
+        #expect(english.contains("Keep one occurrence when meaningful."))
     }
 
     @Test func spokenQuotationsGetQuotesButAnUnclearWordDoesNot() {
         let french = CorrectionPrompt.system
-        #expect(french.contains("sans guillemets autour de ta réponse"))
+        #expect(french.contains("guillemets englobants"))
         #expect(!french.contains("sans guillemets et sans commentaire"))
-        #expect(french.contains("mets la citation entre guillemets français « » ; les mots qui l'introduisent restent hors des guillemets"))
+        #expect(french.contains("entre guillemets français `« … »`, intro dehors"))
         #expect(french.contains("« si tu dis… », « tu mets… », « genre… »"))
-        #expect(french.contains("si tu dis bonjour il répond → Si tu dis « bonjour », il répond."))
-        #expect(french.contains("Ne mets jamais entre guillemets un mot incompréhensible pour le garder tel quel"))
+        #expect(french.contains("« si tu dis bonjour il répond » → « Si tu dis « bonjour », il répond. »"))
+        #expect(french.contains("Jamais de guillemets sur un mot incompréhensible."))
         let english = CorrectionPrompt.englishSystem
-        #expect(english.contains("no quotes around your reply"))
-        #expect(english.contains("curly double quotes “ ”, with the words that introduce it outside the quotes"))
-        #expect(english.contains("Never put an incomprehensible word in quotes to keep it as is"))
+        #expect(english.contains("no preamble, outer quotes"))
+        #expect(english.contains("in `“ ”`, intro outside; never quote an incomprehensible word."))
     }
 
     @Test func spelledLettersAreGroupedAndLetterSoundsSeparated() {
         let french = CorrectionPrompt.system
-        #expect(french.contains("regroupe ses lettres en un seul mot épelé, en capitales séparées par des tirets"))
-        #expect(french.contains("le mot lui-même entre guillemets"))
-        #expect(french.contains("C et « c'est », T et « t'es »"))
-        #expect(french.contains("Une lettre isolée sans sens ne reste jamais dans le texte final"))
-        #expect(french.contains("ça s'écrit t'es E S T → Ça s'écrit T-E-S-T."))
+        #expect(french.contains("capitales avec tirets"))
+        #expect(french.contains("entre guillemets casse normale"))
+        #expect(french.contains("`c'est`→C, `t'es`→T"))
+        #expect(french.contains("Aucune lettre isolée sans sens ne reste ; garde lettres sensées"))
+        #expect(french.contains("`t'es O M E` → `T-O-M-E`"))
         let english = CorrectionPrompt.englishSystem
-        #expect(english.contains("group its letters into one spelled word, in capitals joined by hyphens"))
-        #expect(english.contains("An isolated letter without meaning never stays in the final text"))
-        #expect(english.contains("it's spelled see A T → It's spelled C-A-T."))
+        #expect(english.contains("hyphenated caps"))
+        #expect(english.contains("\"see A T\"→`C-A-T`"))
+        #expect(english.contains("`vitamin C`, `plan B`"))
     }
 
     // MARK: Garde-fou

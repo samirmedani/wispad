@@ -73,6 +73,31 @@ public struct DictationNumberFormat: Codable, Equatable, Sendable {
         style(english: english) + "\n" + amounts(english: english)
     }
 
+    /// Version compacte pour la consigne de correction (Opt V3.1, préfixe invariant + durée séparée de 0-10).
+    func compactInstructions(english: Bool) -> String {
+        func amount(_ integer: String, _ fraction: String? = nil, _ unit: MeasureUnit) -> String {
+            NumberWriter.render(integer: integer, fraction: fraction, unit: unit, format: self, english: english)
+        }
+        let people = grouped("12500", english: english)
+        if english {
+            let num = smallNumbersInWords
+                ? "Numbers: spell 0-9 in everyday sentences (\"two days ago\", \"three times\"), even if digits; digits for >9 (\"12 servers\"), durations (\"2 hours of driving\"), measures/tech/amounts (\"5 seconds of latency\", \"16 GB\", \"$3\"), decimals, dates, times, comparisons (\"between 8 and 12\"); keep \"one\" pronoun/idiom."
+                : "Numbers: write all counting/measuring numbers as digits (4 models, 5 seconds, 2 hours of driving, 3 times, 64 GB); keep \"one\" pronoun/idiom."
+            return """
+            - \(num)
+            - Amounts/units: "twenty-five dollars" → "\(amount("25", nil, .dollar))", "three euros fifty" → "\(amount("3", "50", .euro))", "fifteen percent" → "\(amount("15", nil, .percent))", "five kilometers" → "\(amount("5", nil, .kilometer))", "\(people) people", "2 million". E-mail/URL lowercase single block; phone digits exact; never group year/zip/hardware/version.
+            """
+        }
+        let num = smallNumbersInWords
+            ? "Nombres : 0-10 en lettres dans phrases courantes (« trois fois », « il y a deux jours », « il faut quatre serveurs »), même si en chiffres (« les 2 dernières lignes » → « les deux dernières lignes ») ; chiffres pour >10 (« 12 serveurs »), durées en heures/minutes (« 2 heures de route »), mesures/données/montants (« 5 secondes de latence », « 16 Go », « 3 € »), décimales, dates, heures, versions, comparaisons (« entre 8 et 12 ») ; « un/une » articles/figés en lettres."
+            : "Nombres : tout nombre qui compte/mesure en chiffres (4 modèles, 5 secondes, 2 heures de route, 3 fois, 64 Go) ; « un/une » articles/figés en lettres."
+        let halves = smallNumbersInWords ? "« deux mois et demi », « une heure et demie »" : "« 2 mois et demi », « 1 heure et demie »"
+        return """
+        - \(num)
+        - Montants/unités : « vingt-cinq euros » → « \(amount("25", nil, .euro)) », « trois euros cinquante » → « \(amount("3", "50", .euro)) », « quinze pour cent » → « \(amount("15", nil, .percent)) », « cinq kilomètres » → « \(amount("5", nil, .kilometer)) », « \(people) habitants », « 2 millions », « 1,5 milliard » ; « et demi/demie » en lettres (\(halves)) ; virgule décimale ; tél par paires (« 06 12 34 56 78 », « +33 6 12 34 56 78 ») ; e-mail/URL minuscules collées ; ne regroupe pas année/code postal/matériel/version.
+        """
+    }
+
     /// Lettres ou chiffres : décidé par le contexte, comme le ferait un rédacteur, ou toujours en chiffres.
     func style(english: Bool) -> String {
         switch (english, smallNumbersInWords) {

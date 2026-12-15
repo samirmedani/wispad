@@ -8,25 +8,31 @@ struct ParagraphPolicyTests {
 
     @Test(arguments: [DictationLanguage.french, .english])
     func longDictationGetsTheParagraphRuleLast(language: DictationLanguage) {
-        let system = CorrectionPrompt.system(for: CorrectionRequest(transcript: Self.long, language: language))
-        let marker = language == .english ? "Paragraphs: this dictation is long." : "Paragraphes : cette dictée est longue."
+        let request = CorrectionRequest(transcript: Self.long, language: language)
+        let system = CorrectionPrompt.system(for: request)
+        let marker = language == .english ? "Paragraphs `on`:" : "Paragraphes `oui` :"
         #expect(system.contains(marker))
-        #expect(system.hasSuffix(language == .english ? "Have a good evening." : "Bonne soirée."))
+        let user = CorrectionPrompt.userText(request)
+        #expect(user.contains(language == .english ? "paragraphs=on" : "paragraphes=oui"))
     }
 
     @Test func shortDictationStaysInOneBlock() {
-        let system = CorrectionPrompt.system(for: CorrectionRequest(transcript: Self.short))
-        #expect(!system.contains("Paragraphes : cette dictée est longue."))
-        #expect(system.contains("N'ajoute pas de paragraphe de toi-même"))
+        let request = CorrectionRequest(transcript: Self.short)
+        let user = CorrectionPrompt.userText(request)
+        #expect(user.contains("paragraphes=non"))
+        #expect(!user.contains("paragraphes=oui"))
+        #expect(CorrectionPrompt.system(for: request).contains("`paragraphes=non` : pas de coupure ajoutée"))
     }
 
     @Test(arguments: [true, false])
     func settingOffNeverAsksForParagraphs(structure: Bool) {
         var request = CorrectionRequest(transcript: Self.long, structureDictation: structure)
         request.autoParagraphs = false
-        let system = CorrectionPrompt.system(for: request)
-        #expect(!system.contains("Paragraphes : cette dictée est longue."))
-        #expect(system.contains("N'ajoute pas de paragraphe de toi-même"))
+        let user = CorrectionPrompt.userText(request)
+        #expect(user.contains("paragraphes=non"))
+        #expect(!user.contains("paragraphes=oui"))
+        // Le préfixe système reste identique quelle que soit la longueur ou le réglage paragraphes.
+        #expect(CorrectionPrompt.system(for: request) == CorrectionPrompt.system(for: CorrectionRequest(transcript: Self.short)))
     }
 
     @Test func selectionCommandIgnoresParagraphs() {

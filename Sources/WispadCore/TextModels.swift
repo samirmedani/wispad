@@ -29,8 +29,8 @@ public struct TextModel: Hashable, Codable, Sendable, Identifiable {
 
 /// Modèles de texte des clés : ceux qui servent à corriger, leur rapidité et leur coût estimé.
 public enum TextModelCatalog {
-    /// Une correction typique : la consigne, la dictée et son contexte en entrée, la dictée corrigée en sortie.
-    public static let typicalTokens = TokenUsage(input: 1_800, cachedInput: 0, output: 150)
+    /// Une correction typique : la consigne en cache, la dictée et son contexte en entrée, la dictée corrigée en sortie.
+    public static let typicalTokens = TokenUsage(input: 400, cachedInput: 2_600, output: 150)
 
     /// Modèles proposés tant que la liste du fournisseur n'a pas été lue : les modèles d'origine.
     public static func defaults(account: String) -> [TextModel] {
@@ -155,7 +155,10 @@ public enum TextModelCatalog {
         case .deepSeekCleanup, .localCleanup:
             return nil
         case .xaiCleanup:
-            return lower.contains("non-reasoning") ? nil : "low"
+            if lower.contains("non-reasoning") { return nil }
+            if lower.hasPrefix("grok-4.3") { return "none" }
+            if lower.hasPrefix("grok-2") || (lower.hasPrefix("grok-3") && !lower.contains("mini")) { return nil }
+            return "low"
         default:
             if lower.range(of: #"^o\d"#, options: .regularExpression) != nil { return "low" }
             guard lower.hasPrefix("gpt-") else { return lower.hasPrefix("chatgpt") ? nil : "none" }

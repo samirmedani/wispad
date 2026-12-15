@@ -162,9 +162,10 @@ struct CorrectionPromptPropertyTests {
 
     // MARK: Consigne
 
-    /// Chaque réglage de Mise en forme et de ton donne une consigne qui porte ses exemples, dans sa langue.
+    /// Chaque réglage de Mise en forme reste dans le préfixe système invariant (cache de préfixe),
+    /// tandis que le ton, les listes et les paragraphes passent dans `userText`.
     @Test func everySettingShapesTheSystemPrompt() {
-        // Chaque format de date une fois, avec un format de nombres, un ton et une langue tirés au hasard.
+        // Chaque format de date une fois, avec un format de nombres, un accord, un ton et une langue tirés au hasard.
         var next = 0
         forAll(DateTimeWriterPropertyTests.formats.count, seed: 0x5359_5331, { g -> CorrectionRequest in
             var request = CorrectionRequest(transcript: g.pick(["on se voit demain", "see you tomorrow", "ok"]),
@@ -172,16 +173,35 @@ struct CorrectionPromptPropertyTests {
             request.dateFormat = DateTimeWriterPropertyTests.formats[next]
             next += 1
             request.numberFormat = g.pick(NumberWriterPropertyTests.formats)
+            request.speakerAgreement = g.pick(SpeakerAgreement.allCases)
             request.tone = g.pick(DictationTone.allCases)
+            request.autoParagraphs = g.chance(50)
             return request
         }) { request in
             let english = CorrectionPrompt.language(for: request) == .english
             let system = CorrectionPrompt.system(for: request)
             guard system.hasPrefix(english ? CorrectionPrompt.englishSystem : CorrectionPrompt.system) else { return "début de la consigne" }
-            guard system.contains(request.dateFormat.instructions(english: english)) else { return "dates absentes : \(request.dateFormat)" }
-            guard system.contains(request.numberFormat.instructions(english: english)) else { return "nombres absents : \(request.numberFormat)" }
-            guard system.hasSuffix(request.tone.instructions(english: english)) else { return "ton absent : \(request.tone)" }
-            return CorrectionPrompt.system(for: request) == system ? nil : "consigne instable"
+            guard system.contains(request.dateFormat.compactInstructions(english: english)) else { return "dates absentes : \(request.dateFormat)" }
+            guard system.contains(request.numberFormat.compactInstructions(english: english)) else { return "nombres absents : \(request.numberFormat)" }
+            let agreement = request.speakerAgreement.compactInstructions(english: english)
+            if !agreement.isEmpty, !system.contains(agreement) { return "accord absent : \(request.speakerAgreement)" }
+
+            var variant = request
+            variant.tone = .polished
+            variant.structureDictation = !request.structureDictation
+            variant.autoParagraphs = !request.autoParagraphs
+            guard CorrectionPrompt.system(for: variant) == system else { return "préfixe système instable selon Mode" }
+            variant.tone = .casual
+            guard CorrectionPrompt.system(for: variant) == system else { return "préfixe système instable selon ton" }
+
+            let expectedMode = CorrectionPrompt.modeLine(
+                tone: request.tone,
+                structure: request.structureDictation,
+                paragraphs: ParagraphPolicy.applies(to: request),
+                english: english
+            )
+            guard CorrectionPrompt.userText(request).contains(expectedMode) else { return "Mode absent : \(expectedMode)" }
+            return nil
         }
     }
 }

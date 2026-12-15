@@ -92,41 +92,42 @@ struct DateTimeFormatTests {
     // MARK: Consigne
 
     @Test func promptGivesExamplesInTheChosenFormat() {
+        let verboseFrench = DictationDateFormat().instructions(english: false)
+        #expect(verboseFrench.contains("Dates et heures : quand le contexte montre sans ambiguïté une date"))
+        #expect(verboseFrench.contains("Un jour de la semaine seul reste en lettres (« mardi », « mardi prochain »)"))
+
         let french = CorrectionPrompt.system(for: CorrectionRequest(transcript: "x"))
-        #expect(french.contains("Dates et heures : quand le contexte montre sans ambiguïté une date"))
+        #expect(french.contains("Dates & heures"))
         #expect(french.contains("« le vingt-quatre octobre deux mille vingt-six » → « le 24/10/2026 »"))
-        #expect(french.contains("« le trois novembre » ou « le 3 du 11 » → « le 03/11 »"))
-        #expect(french.contains("« du 3 au 5 novembre » → « du 03/11 au 05/11 »"))
-        #expect(french.contains("« rendez-vous à quatorze heures trente » → « rendez-vous à 14 h 30 »"))
+        #expect(french.contains("« le trois novembre » / « le 3 du 11 » → « le 03/11 »"))
+        #expect(french.contains("« à quatorze heures trente » → « à 14 h 30 »"))
         #expect(french.contains("« à deux heures de l'après-midi » → « à 14 h »"))
-        #expect(french.contains("N'invente jamais une année qui n'a pas été dite"))
-        #expect(french.contains("Un jour de la semaine seul reste en lettres (« mardi », « mardi prochain »)"))
+        #expect(french.contains("N'INVENTE JAMAIS une année"))
         #expect(french.contains("« deux heures de route » → « 2 heures de route »"))
-        #expect(french.contains("les dates et les heures suivent la règle « Dates et heures » plus bas"))
         #expect(!french.contains("Écris dates,"))
 
         var request = CorrectionRequest(transcript: "x")
         request.dateFormat = DictationDateFormat(order: .monthDayYear, clock: .twelveHour, timeStyle: .compact)
         let american = CorrectionPrompt.system(for: request)
         #expect(american.contains("→ « le 10/24/2026 »"))
-        #expect(american.contains("→ « rendez-vous à 2:30 PM »"))
+        #expect(american.contains("→ « à 2:30 PM »"))
         request.dateFormat = DictationDateFormat(monthInWords: true)
         let words = CorrectionPrompt.system(for: request)
         #expect(words.contains("→ « le 24 octobre 2026 »"))
-        #expect(words.contains("« le premier mai » → « le 1er mai »"))
-        #expect(!words.contains("« du 3 au 5 novembre »"))
+        #expect(!words.contains("→ « le 24/10/2026 »"))
 
         request.language = .english
         request.dateFormat = DictationDateFormat()
         let english = CorrectionPrompt.system(for: request)
-        #expect(english.contains("Dates and times: when the context clearly shows a date"))
-        #expect(english.contains("\"the meeting is at two thirty in the afternoon\" → \"the meeting is at 2:30 PM\""))
-        #expect(english.contains("Never invent a year that was not spoken"))
+        #expect(english.contains("Dates & times"))
+        #expect(english.contains("\"at two thirty in the afternoon\" → \"at 2:30 PM\""))
+        #expect(english.contains("NEVER invent year"))
         #expect(english.contains("\"two hours of driving\" → \"2 hours of driving\""))
-        #expect(!english.contains("Dates et heures"))
-        // Le ton reste la dernière consigne.
+        #expect(!english.contains("Dates & heures"))
+        // Le ton va dans userText sans casser le cache système.
         request.tone = .casual
-        #expect(CorrectionPrompt.system(for: request).hasSuffix(DictationTone.casual.instructions(english: true)))
+        #expect(CorrectionPrompt.system(for: request) == english)
+        #expect(CorrectionPrompt.userText(request).contains("Mode: tone=casual"))
     }
 
     // MARK: Post-traitement

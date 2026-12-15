@@ -86,8 +86,9 @@ struct DictationStructurePipelineTests {
         let result = await Self.clean(stub, transcript: transcript)
         #expect(result.text == "OK, ajoute à la liste 18 modules de 16 gigas.")
         let system = await stub.calls.first?.system ?? ""
-        #expect(system.contains("« OK, ajoute à la liste »"))
-        #expect(system.contains("« rajoute »"))
+        let user = await stub.calls.first?.user ?? ""
+        #expect(system.contains("garde `OK, ajoute à la liste` en texte"))
+        #expect(user.contains("listes=oui"))
     }
 
     @Test func semanticBulletsAndParagraphsUseTheExistingSingleCorrectionCall() async throws {
@@ -231,8 +232,9 @@ struct DictationStructurePipelineTests {
         #expect(first.user.contains(Self.semanticTranscript))
         let enabled = CorrectionPrompt.system(for: CorrectionRequest(transcript: Self.semanticTranscript, structureDictation: true))
         let disabled = CorrectionPrompt.system(for: CorrectionRequest(transcript: Self.semanticTranscript, structureDictation: false))
-        #expect(enabled != disabled)
-        #expect(first.system == (structure ? enabled : disabled))
+        #expect(enabled == disabled)
+        #expect(first.system == enabled)
+        #expect(first.user.contains(structure ? "listes=oui" : "listes=non"))
         #expect(result.failedUsages.count == 1)
     }
 

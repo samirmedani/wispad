@@ -35,7 +35,7 @@ public enum TranscriptEquivalence {
     }
 
     /// Longueur de la plus longue sous-suite commune.
-    private static func commonWords(_ a: [Substring], _ b: [Substring]) -> Int {
+    fileprivate static func commonWords(_ a: [Substring], _ b: [Substring]) -> Int {
         var previous = Array(repeating: 0, count: b.count + 1)
         for word in a {
             var row = Array(repeating: 0, count: b.count + 1)
@@ -116,3 +116,64 @@ public enum TranscriptEquivalence {
         return result
     }
 }
+
+/// Consensus hybride pur entre la transcription flux temps réel et l'écoute locale Apple (`LocalHearing`).
+/// Permet de sauter la vérification batch lorsque les deux écoutes s'accordent (LCS-Jaccard normalisé >= 0,65).
+public enum TranscriptConsensus {
+    public static let defaultMinimumScore = 0.65
+
+    public struct Assessment: Equatable, Sendable {
+        public var agreed: Bool
+        /// Indice de Jaccard basé sur la plus longue sous-suite commune (`|LCS| / (|A| + |B| - |LCS|)`).
+        public var score: Double
+        public var tokenJaccard: Double
+
+        public init(agreed: Bool, score: Double, tokenJaccard: Double) {
+            self.agreed = agreed
+            self.score = score
+            self.tokenJaccard = tokenJaccard
+        }
+    }
+
+    public static func assess(
+        stream: String,
+        localHearing: String?,
+        minimumScore: Double = defaultMinimumScore
+    ) -> Assessment {
+        guard let localHearing else {
+            return Assessment(agreed: false, score: 0, tokenJaccard: 0)
+        }
+        let left = TranscriptEquivalence.normalize(stream).split(separator: " ")
+        let right = TranscriptEquivalence.normalize(localHearing).split(separator: " ")
+        guard !left.isEmpty, !right.isEmpty else {
+            return Assessment(agreed: false, score: 0, tokenJaccard: 0)
+        }
+        let leftSet = Set(left)
+        let rightSet = Set(right)
+        let unionSetCount = leftSet.union(rightSet).count
+        let tokenJaccard = unionSetCount > 0
+            ? Double(leftSet.intersection(rightSet).count) / Double(unionSetCount)
+            : 0
+        let score: Double
+        if left.count * right.count <= 250_000 {
+            let lcs = TranscriptEquivalence.commonWords(left, right)
+            let denom = left.count + right.count - lcs
+            score = denom > 0 ? Double(lcs) / Double(denom) : 0
+        } else {
+            score = tokenJaccard
+        }
+        return Assessment(agreed: score >= minimumScore, score: score, tokenJaccard: tokenJaccard)
+    }
+
+    public static func shouldSkipBatch(
+        stream: String,
+        localHearing: String?,
+        endingFinalized: Bool = true,
+        minimumScore: Double = defaultMinimumScore
+    ) -> Bool {
+        guard endingFinalized else { return false }
+        return assess(stream: stream, localHearing: localHearing, minimumScore: minimumScore).agreed
+    }
+}
+
+public typealias HybridConsensus = TranscriptConsensus

@@ -19,9 +19,10 @@ public enum FidelityGuard {
         let grammarReference = language == .english ? transcript : WrittenGrammar.reference(transcript)
         // Autre écoute du même audio : un mot repris de là a été entendu, ce n'est ni une invention ni une traduction.
         // L'écoute locale compte aussi comme entendue ; seule l'autre écoute du fournisseur départage un petit mot
-        // (\`CorrectionPatch\`), car elle suit le même découpage.
+        // (`CorrectionPatch`), car elle suit le même découpage.
         let alsoHeard = ((alternative.map { [$0] } ?? []) + otherHearings).flatMap { locatedWords(in: $0).map(\.text) }
-        let written = locatedWords(in: corrected).map(\.text)
+        let locatedCorrected = locatedWords(in: corrected)
+        let written = locatedCorrected.map(\.text)
         guard !heard.isEmpty, !written.isEmpty else { return written.isEmpty ? transcript : corrected }
         // Une correction enlève des hésitations et ajoute de la ponctuation : elle n'allonge pas le texte.
         // Seuls les mots comptent : les guillemets d'une citation ou un deux-points isolé n'en sont pas.
@@ -43,15 +44,24 @@ public enum FidelityGuard {
             dictionary: dictionary,
             context: context,
             previousDictations: previousDictations,
-            alsoHeard: alsoHeard
+            alsoHeard: alsoHeard,
+            prelocatedCorrected: locatedCorrected
         )
         // Le ton soigné peut rendre un mot familier plus soutenu ; les autres gardent les mots de la personne.
-        let register = keepRegister ? restoreRegisterWords(heard: heard, corrected: repaired) : repaired
-        let restored = restoreUnspokenReferences(heard: heard, corrected: register, alsoHeard: alsoHeard)
+        let register = keepRegister
+            ? restoreRegisterWords(heard: heard, corrected: repaired, prelocatedCorrected: repaired == corrected ? locatedCorrected : nil)
+            : repaired
+        let restored = restoreUnspokenReferences(
+            heard: heard,
+            corrected: register,
+            alsoHeard: alsoHeard,
+            prelocatedCorrected: register == corrected ? locatedCorrected : nil
+        )
         // Une année que personne n'a dite (« le trois novembre » → « 03/11/2026 ») est retirée de la date.
         let dated = DateTimeWriter.removingUnspokenYears(from: restored, heard: heard + alsoHeard)
+        let locatedDated = dated == corrected ? locatedCorrected : nil
         if spoken <= shortDictationWords,
-           changesShortDictation(heard: heard, corrected: dated, alsoHeard: alsoHeard),
+           changesShortDictation(heard: heard, corrected: dated, alsoHeard: alsoHeard, prelocatedCorrected: locatedDated),
            (grammarReference == transcript || !WrittenGrammar.matches(reference: grammarReference, corrected: dated)) {
             return transcript
         }
@@ -61,7 +71,11 @@ public enum FidelityGuard {
         // Un petit mot utile retiré (« pas », « vraiment », « si ») reprend sa place dans la correction. Jeter toute
         // la correction pour lui recollait la transcription brute, « euh » compris : 27 dictées réelles sur 31 du
         // 30 au 31 octobre 2026.
-        guard let kept = restoringShortInternalWords(heard: heard, corrected: percents) else { return transcript }
+        guard let kept = restoringShortInternalWords(
+            heard: heard,
+            corrected: percents,
+            prelocatedCorrected: percents == corrected ? locatedCorrected : nil
+        ) else { return transcript }
         guard let alternative, !alternative.isEmpty else { return kept }
         return CorrectionPatch.keepHeardWord(corrected: kept, transcript: transcript, alternative: alternative)
     }
@@ -176,7 +190,12 @@ public enum FidelityGuard {
     /// Remet les mots utiles retirés juste après le mot écrit qui les précédait, avant sa ponctuation : le reste de
     /// la correction (hésitations retirées, négation, ponctuation) est gardé. nil si un trou ne se situe pas.
     static func restoringShortInternalWords(heard: [String], corrected: String) -> String? {
-        let deletions = shortInternalDeletions(heard: heard, corrected: corrected)
+        restoringShortInternalWords(heard: heard, corrected: corrected, prelocatedCorrected: nil)
+    }
+
+    private static func restoringShortInternalWords(heard: [String], corrected: String, prelocatedCorrected: [LocatedWord]?) -> String? {
+        let located = (prelocatedCorrected ?? locatedWords(in: corrected)).filter { isWord($0.text) }
+        let deletions = shortInternalDeletions(heard: heard, corrected: corrected, locatedWordsOnly: located)
         guard !deletions.isEmpty else { return corrected }
         // Une rectification orale perdue (« quatre vis, non, six vis » → « 4 vis ») ou un nombre retiré ne se
         // recolle pas en morceaux : la transcription reste, comme avant.
@@ -188,7 +207,6 @@ public enum FidelityGuard {
                 return nil
             }
         }
-        let located = locatedWords(in: corrected).filter { isWord($0.text) }
         let text = corrected as NSString
         let result = NSMutableString(string: corrected)
         for deletion in deletions.sorted(by: { $0.gap > $1.gap }) {
@@ -211,9 +229,13 @@ public enum FidelityGuard {
     }
 
     static func shortInternalDeletions(heard: [String], corrected: String) -> [ShortDeletion] {
+        let located = locatedWords(in: corrected).filter { isWord($0.text) }
+        return shortInternalDeletions(heard: heard, corrected: corrected, locatedWordsOnly: located)
+    }
+
+    private static func shortInternalDeletions(heard: [String], corrected: String, locatedWordsOnly located: [LocatedWord]) -> [ShortDeletion] {
         let saidWords = spokenWords(heard)
         let said = saidWords.map(\.key)
-        let located = locatedWords(in: corrected).filter { isWord($0.text) }
         let written = spokenWords(located.map(\.text)).map(\.key)
         guard said != written else { return [] }
         let sentenceStarts = sentenceStartFlags(heard)
@@ -522,7 +544,11 @@ public enum FidelityGuard {
     /// « Claude ») ou prononcées pareil (« sot » → « seau », « aime E elle » → « M-E-L »).
     /// Un mot qui ne lui ressemble pas (« Était sérieux » → « Sois sérieux ») ou un mot ajouté fait garder la transcription.
     static func changesShortDictation(heard: [String], corrected: String, alsoHeard: [String] = []) -> Bool {
-        let written = spokenWords(locatedWords(in: corrected).map(\.text)), said = spokenWords(heard)
+        changesShortDictation(heard: heard, corrected: corrected, alsoHeard: alsoHeard, prelocatedCorrected: nil)
+    }
+
+    private static func changesShortDictation(heard: [String], corrected: String, alsoHeard: [String], prelocatedCorrected: [LocatedWord]?) -> Bool {
+        let written = spokenWords((prelocatedCorrected ?? locatedWords(in: corrected)).map(\.text)), said = spokenWords(heard)
         let otherKeys = Set(spokenWords(alsoHeard).map(\.key))
         for hunk in CorrectionLearner.replacements(written.map(\.key), said.map(\.key), oneSided: true) {
             // Mots retirés (hésitations) : rien d'inventé.
@@ -565,7 +591,12 @@ public enum FidelityGuard {
     /// doivent avoir été prononcés. Sinon le modèle l'a complétée ou ajoutée d'après ce qu'il a déjà vu
     /// (« il écrit DDR » → « DDR4 »), et l'on remet les mots entendus. Le contexte ne justifie jamais un chiffre.
     static func restoreUnspokenReferences(heard: [String], corrected: String, alsoHeard: [String] = []) -> String {
-        let words = locatedWords(in: corrected)
+        restoreUnspokenReferences(heard: heard, corrected: corrected, alsoHeard: alsoHeard, prelocatedCorrected: nil)
+    }
+
+    private static func restoreUnspokenReferences(heard: [String], corrected: String, alsoHeard: [String], prelocatedCorrected: [LocatedWord]?) -> String {
+        guard corrected.contains(where: \.isNumber) else { return corrected }
+        let words = prelocatedCorrected ?? locatedWords(in: corrected)
         let written = words.map(\.text)
         guard written.contains(where: isLetterLedReference) else { return corrected }
         let spoken = spokenReferenceKeys(heard).union(spokenReferenceKeys(alsoHeard))
@@ -693,7 +724,29 @@ public enum FidelityGuard {
         previousDictations: [String] = [],
         alsoHeard: [String] = []
     ) -> String {
-        let words = locatedWords(in: corrected)
+        restoreTranslatedWords(
+            heard: heard,
+            written: written,
+            corrected: corrected,
+            dictionary: dictionary,
+            context: context,
+            previousDictations: previousDictations,
+            alsoHeard: alsoHeard,
+            prelocatedCorrected: nil
+        )
+    }
+
+    private static func restoreTranslatedWords(
+        heard: [String],
+        written: [String],
+        corrected: String,
+        dictionary: [String] = [],
+        context: String? = nil,
+        previousDictations: [String] = [],
+        alsoHeard: [String] = [],
+        prelocatedCorrected: [LocatedWord]?
+    ) -> String {
+        let words = prelocatedCorrected ?? locatedWords(in: corrected)
         guard words.count == written.count else { return corrected }
         // La ponctuation ajoutée à un mot voisin ne doit pas le faire entrer dans le
         // bloc d'une traduction (« outil. Ensuite, » contre « tool. Ensuite »).
@@ -801,10 +854,14 @@ public enum FidelityGuard {
     /// Remet le mot familier dit à la place du mot soutenu que la correction a mis, un mot pour un mot, casse et
     /// ponctuation du mot écrit gardées : « Oui, mais » redevient « Ouais, mais ».
     static func restoreRegisterWords(heard: [String], corrected: String) -> String {
-        let words = locatedWords(in: corrected)
-        let kept = words.indices.filter { !strip(words[$0].text).isEmpty }
+        restoreRegisterWords(heard: heard, corrected: corrected, prelocatedCorrected: nil)
+    }
+
+    private static func restoreRegisterWords(heard: [String], corrected: String, prelocatedCorrected: [LocatedWord]?) -> String {
         let said = heard.map(strip).filter { !$0.isEmpty }
         guard said.contains(where: { registerWords[CorrectionLearner.key($0)] != nil }) else { return corrected }
+        let words = prelocatedCorrected ?? locatedWords(in: corrected)
+        let kept = words.indices.filter { !strip(words[$0].text).isEmpty }
         let hunks = CorrectionLearner.replacements(kept.map { strip(words[$0].text) }, said)
         let output = NSMutableString(string: corrected)
         for hunk in hunks.reversed() where hunk.oldWords.count == hunk.newWords.count {
@@ -832,20 +889,23 @@ public enum FidelityGuard {
     private static func locatedWords(in text: String) -> [LocatedWord] {
         let ns = text as NSString
         var markers: [NSRange] = []
-        var fence: Character?
-        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byLines) { line, range, _, _ in
-            guard let line else { return }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let currentFence: Character? = trimmed.hasPrefix("```") ? "`" : trimmed.hasPrefix("~~~") ? "~" : nil
-            if let currentFence {
-                if fence == nil { fence = currentFence }
-                else if fence == currentFence { fence = nil }
-                return
+        if text.contains("```") || text.contains("~~~") || text.contains("-") || text.contains("*")
+            || text.contains("•") || text.contains(".") || text.contains(")") {
+            var fence: Character?
+            text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byLines) { line, range, _, _ in
+                guard let line else { return }
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                let currentFence: Character? = trimmed.hasPrefix("```") ? "`" : trimmed.hasPrefix("~~~") ? "~" : nil
+                if let currentFence {
+                    if fence == nil { fence = currentFence }
+                    else if fence == currentFence { fence = nil }
+                    return
+                }
+                guard fence == nil,
+                      let match = listMarkerPattern.firstMatch(in: line, range: NSRange(line.startIndex..<line.endIndex, in: line)) else { return }
+                let lineRange = NSRange(range, in: text)
+                markers.append(NSRange(location: lineRange.location + match.range.location, length: match.range.length))
             }
-            guard fence == nil,
-                  let match = listMarkerPattern.firstMatch(in: line, range: NSRange(line.startIndex..<line.endIndex, in: line)) else { return }
-            let lineRange = NSRange(range, in: text)
-            markers.append(NSRange(location: lineRange.location + match.range.location, length: match.range.length))
         }
         var markerIndex = 0
         return wordPattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { match in
@@ -876,8 +936,19 @@ public enum FidelityGuard {
         return 1 - Double(CorrectionLearner.levenshtein(a, b)) / Double(max(a.count, b.count, 1))
     }
 
-    private static func groundingKeys(transcript: String, dictionary: [String], context: String?, previous: [String]) -> Set<String> {
+    private static let staticGroundingKeys: Set<String> = {
         var keys = Set<String>()
+        for term in TechVocabulary.correction {
+            for word in CorrectionLearner.words(in: term) {
+                let key = CorrectionLearner.key(strip(word))
+                if key.count >= 2 { keys.insert(key) }
+            }
+        }
+        return keys
+    }()
+
+    private static func groundingKeys(transcript: String, dictionary: [String], context: String?, previous: [String]) -> Set<String> {
+        var keys = staticGroundingKeys
         func absorb(_ text: String) {
             for word in CorrectionLearner.words(in: text) {
                 let key = CorrectionLearner.key(strip(word))
@@ -894,7 +965,6 @@ public enum FidelityGuard {
             if index + 2 < heard.count { keys.insert(heard[index] + heard[index + 1] + heard[index + 2]) }
         }
         for term in dictionary { absorb(term) }
-        for term in TechVocabulary.correction { absorb(term) }
         return keys
     }
 
@@ -998,11 +1068,32 @@ public enum FidelityGuard {
         return result
     }
 
-    private static let vocabulary: Set<String> = Set(TechVocabulary.correction.flatMap { CorrectionLearner.words(in: $0) }.map(CorrectionLearner.key))
-        .union(["outil", "outils", "parametres", "parametre", "reglages", "requete", "requetes", "latence", "debit", "deploiement", "erreurs"])
+    /// « To » (téraoctet) reste sensible à la casse (majuscule ou précédé d'un chiffre) pour ne jamais
+    /// confondre l'anglais courant « to » (« going to ») avec une unité traduite.
+    private static let caseSensitiveVocabulary: Set<String> = ["To"]
+
+    private static let vocabulary: Set<String> = Set(
+        TechVocabulary.correction
+            .filter { $0 != "To" }
+            .flatMap { CorrectionLearner.words(in: $0) }
+            .map(CorrectionLearner.key)
+    ).union(["outil", "outils", "parametres", "parametre", "reglages", "requete", "requetes", "latence", "debit", "deploiement", "erreurs"])
 
     private static func isVocabulary(_ text: String) -> Bool {
-        CorrectionLearner.words(in: text).contains { vocabulary.contains(CorrectionLearner.key($0)) }
+        let tokens = CorrectionLearner.words(in: text)
+        for (index, token) in tokens.enumerated() {
+            let trimmed = strip(token)
+            if caseSensitiveVocabulary.contains(trimmed) {
+                if index > 0, strip(tokens[index - 1]).last?.isNumber == true { return true }
+                // « To » isolé (sans mot anglais courant avant lui) reste reconnu comme unité (« en To »).
+                if index == 0 || !["going", "want", "have", "got", "used", "able", "need", "try", "trying"].contains(tokens[index - 1].lowercased()) {
+                    return true
+                }
+            }
+            if trimmed.hasSuffix("To"), let before = trimmed.dropLast(2).last, before.isNumber { return true }
+            if vocabulary.contains(CorrectionLearner.key(trimmed)) { return true }
+        }
+        return false
     }
 
     private static func strip(_ word: String) -> String {

@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 public enum PCM16Resampler {
@@ -218,5 +219,50 @@ private extension Data {
     mutating func appendLE<T: FixedWidthInteger>(_ value: T) {
         var little = value.littleEndian
         Swift.withUnsafeBytes(of: &little) { append(contentsOf: $0) }
+    }
+}
+
+public enum AudioCompressor {
+    /// Convertit un fichier WAV PCM en FLAC sans perte (16 kHz / 16 bits par défaut, selon la source).
+    /// Lance une erreur si le fichier source est absent, vide ou invalide pour permettre le repli WAV.
+    public static func encodeFLAC(fromWAV wavURL: URL, outputURL: URL? = nil) throws -> URL {
+        let inputFile = try AVAudioFile(forReading: wavURL)
+        guard inputFile.length > 0 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let sourceFormat = inputFile.fileFormat
+        let sampleRate = sourceFormat.sampleRate > 0 ? sourceFormat.sampleRate : 16_000
+        let channels = max(1, sourceFormat.channelCount)
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatFLAC,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: channels,
+            AVLinearPCMBitDepthKey: 16
+        ]
+        let targetURL = outputURL ?? FileManager.default.temporaryDirectory
+            .appendingPathComponent("wispad-\(UUID().uuidString).flac")
+        try? FileManager.default.removeItem(at: targetURL)
+        do {
+            // Portée locale pour que AVAudioFile finalise l'en-tête FLAC à sa désallocation avant retour.
+            try {
+                let outputFile = try AVAudioFile(forWriting: targetURL, settings: settings)
+                let processingFormat = inputFile.processingFormat
+                let capacity: AVAudioFrameCount = 65_536
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: processingFormat, frameCapacity: capacity) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                while inputFile.framePosition < inputFile.length {
+                    buffer.frameLength = 0
+                    try inputFile.read(into: buffer)
+                    guard buffer.frameLength > 0 else { break }
+                    try outputFile.write(from: buffer)
+                }
+            }()
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: targetURL.path)
+            return targetURL
+        } catch {
+            try? FileManager.default.removeItem(at: targetURL)
+            throw error
+        }
     }
 }
