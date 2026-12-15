@@ -217,6 +217,6 @@ struct ProvidersScreenTests {
         #expect(!f.model.hasKey(account: APIKeys.typesafe))
         f.model.chooseJudge(jev: true)
         #expect(f.model.hasKey(account: APIKeys.typesafe))
-        #expect(f.snapshot.learningSummary == "Jev note chaque mot ; en cas de doute, Grok 4.7 tranche.")
+        #expect(f.snapshot.learningSummary == "Jev note chaque mot ; en cas de doute, Grok 4.20 tranche.")
     }
 }

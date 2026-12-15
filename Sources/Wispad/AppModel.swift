@@ -325,6 +325,66 @@ final class AppModel {
         }
     }
 
+    /// Ajoute ou remplace une dictée en mémoire sans relire toute la table SQLite, en gardant l'ordre chronologique décroissant.
+    func upsertHistoryRecord(_ record: DictationRecord) {
+        var updated = history
+        if let existing = updated.firstIndex(where: { $0.id == record.id }) {
+            updated[existing] = record
+        } else {
+            let index = updated.firstIndex { $0.createdAt <= record.createdAt } ?? updated.endIndex
+            updated.insert(record, at: index)
+        }
+        history = updated
+        if let id = historyPlayer.recordID, id == record.id, record.audioPath == nil {
+            historyPlayer.close()
+        }
+    }
+
+    func updateHistoryDelivery(
+        id: String,
+        status: String,
+        targetApp: String?,
+        targetBundle: String?,
+        usageCategory: String?,
+        preserveUnknownTarget: Bool = true
+    ) {
+        guard let index = history.firstIndex(where: { $0.id == id }) else { return }
+        var updated = history[index]
+        updated.insertionStatus = status
+        if !preserveUnknownTarget || targetApp != nil { updated.targetApp = targetApp }
+        if !preserveUnknownTarget || targetBundle != nil { updated.targetBundle = targetBundle }
+        if !preserveUnknownTarget || usageCategory != nil { updated.usageCategory = usageCategory }
+        history[index] = updated
+    }
+
+    func updateHistoryTranscript(id: String, finalText: String, rawText: String, wordCount: Int, status: String) {
+        guard let index = history.firstIndex(where: { $0.id == id }) else { return }
+        var updated = history[index]
+        updated.finalText = finalText
+        updated.rawText = rawText
+        updated.wordCount = wordCount
+        updated.insertionStatus = status
+        history[index] = updated
+    }
+
+    private func clearAudioInHistory(ids: [String]) {
+        let victimSet = Set(ids)
+        guard !victimSet.isEmpty else { return }
+        var updated = history
+        var changed = false
+        for index in updated.indices where victimSet.contains(updated[index].id) {
+            if updated[index].audioPath != nil || updated[index].audioExpiresAt != nil {
+                updated[index].audioPath = nil
+                updated[index].audioExpiresAt = nil
+                changed = true
+            }
+        }
+        if changed { history = updated }
+        if let id = historyPlayer.recordID, victimSet.contains(id) {
+            historyPlayer.close()
+        }
+    }
+
     func reloadDictionary() {
         do { dictionary = try store.dictionary() } catch { Self.storageLog.error("lecture du dictionnaire impossible") }
     }
@@ -544,7 +604,11 @@ final class AppModel {
             await previous?.value
             guard !Task.isCancelled, settings.learnCorrections,
                   let refused = try? store.refusedTerms() else { return }
-            let recent = DictionaryInsights.recent(history.map(DictionaryInsights.Dictation.init))
+            let cutoff = Date().addingTimeInterval(-DictionaryInsights.window)
+            let recent: [DictionaryInsights.Dictation] = history.compactMap { record in
+                guard record.createdAt >= cutoff, !record.finalText.isEmpty else { return nil }
+                return DictionaryInsights.Dictation(record)
+            }
             let known = insightFixes
             // Même une longue dictée s'analyse hors du fil principal : la bulle ne doit pas saccader.
             let (index, fixes) = await Task.detached(priority: .utility) {
@@ -592,7 +656,11 @@ final class AppModel {
             await previous?.value
             guard !Task.isCancelled, settings.learnCorrections,
                   let refused = try? store.refusedTerms() else { return }
-            var recent = DictionaryInsights.recent(history.map(DictionaryInsights.Dictation.init))
+            let cutoff = Date().addingTimeInterval(-DictionaryInsights.window)
+            var recent: [DictionaryInsights.Dictation] = history.compactMap { record in
+                guard record.createdAt >= cutoff, !record.finalText.isEmpty else { return nil }
+                return DictionaryInsights.Dictation(record)
+            }
             if !recent.contains(where: { $0.id == dictationID }) {
                 recent.append(DictionaryInsights.Dictation(id: dictationID, date: Date(), raw: final, final: final))
             }
@@ -1466,6 +1534,16 @@ final class AppModel {
         RecentDictationContext.texts(in: history, bundleID: bundleID, now: now, limit: 5, maxAge: 30 * 60, maxCharacters: 1_500)
     }
 
+    /// Préchauffe les connexions TLS vers les hôtes de voix et de correction au début de l'écoute (0 USD).
+    func prewarmConnections(for speech: SpeechRequest? = nil) {
+        let target = speech ?? speechRequest(context: nil)
+        if let hook = dependencies.prewarm {
+            hook(target)
+        } else if persistsSettings {
+            TextCleaner.prewarm(for: target)
+        }
+    }
+
     func speechRequest(context: DictationContext?, includeRecentDictations: Bool = false) -> SpeechRequest {
         let chosen = ProviderCatalog.liveModel(id: settings.liveModel, provider: settings.provider)
         let priorTexts = includeRecentDictations ? recentDictationTexts(bundleID: context?.bundleID) : []
@@ -1830,6 +1908,8 @@ final class AppModel {
         }
     }
 
+    private static let audioPurgeQueue = BlockingQueue(label: "wispad.audio-purge", qos: .utility)
+
     func purgeAudio() {
         let files: [StoredAudio] = history.compactMap { record in
             guard let path = record.audioPath else { return nil }
@@ -1848,15 +1928,59 @@ final class AppModel {
         )
         guard !victims.isEmpty else { return }
         guard confirmDeletion("purge des audios", { try store.clearAudio(ids: victims) }) else { return }
-        if let id = historyPlayer.recordID, victims.contains(id) { historyPlayer.close() }
         // Audio de chaque dictée, lu une fois : chercher chaque victime dans tout l'historique était quadratique.
         let audioPaths = Dictionary(history.map { ($0.id, $0.audioPath) }, uniquingKeysWith: { first, _ in first })
+        clearAudioInHistory(ids: victims)
         for id in victims {
             if let path = audioPaths[id] ?? nil {
                 removeLocalAudio(at: path)
             }
         }
-        reloadHistory()
+    }
+
+    /// Purge les fichiers audio expirés hors du fil principal (`stat` et suppression disque sur `BlockingQueue`),
+    /// puis met à jour l'historique en mémoire sans relire toute la table SQLite.
+    func purgeAudioOffMain() async {
+        let candidates: [(id: String, path: String, createdAt: Date, expiresAt: Date?)] = history.compactMap { record in
+            guard let path = record.audioPath else { return nil }
+            return (record.id, path, record.createdAt, record.audioExpiresAt)
+        }
+        guard !candidates.isEmpty else { return }
+        let now = Date()
+        let maxBytes = max(1_000_000, settings.maxStorageMB * 1_048_576)
+        let victims: [String] = await Self.audioPurgeQueue.run {
+            let files = candidates.map { item in
+                StoredAudio(
+                    id: item.id,
+                    path: item.path,
+                    bytes: StoredAudio.bytes(atPath: item.path),
+                    createdAt: item.createdAt,
+                    expiresAt: item.expiresAt
+                )
+            }
+            return RetentionPolicy.idsToDelete(files: files, now: now, maxBytes: maxBytes)
+        }
+        guard !victims.isEmpty else { return }
+        guard confirmDeletion("purge des audios", { try store.clearAudio(ids: victims) }) else { return }
+        let audioPaths = Dictionary(history.map { ($0.id, $0.audioPath) }, uniquingKeysWith: { first, _ in first })
+        let pathsToDelete = victims.compactMap { audioPaths[$0] ?? nil }
+        clearAudioInHistory(ids: victims)
+        let failed = await Self.audioPurgeQueue.run {
+            var hadError = false
+            for path in pathsToDelete {
+                do {
+                    try FileManager.default.removeItem(atPath: path)
+                } catch CocoaError.fileNoSuchFile {
+                    continue
+                } catch {
+                    hadError = true
+                }
+            }
+            return hadError
+        }
+        if failed {
+            statusBanner = String(localized: "Un fichier audio n’a pas pu être effacé de ce Mac.")
+        }
     }
 
     func samples(for period: StatsPeriod) -> [DictationSample] {

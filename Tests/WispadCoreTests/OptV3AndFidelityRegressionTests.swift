@@ -15,6 +15,12 @@ struct OptV3AndFidelityRegressionTests {
         // En revanche « To » majuscule ou précédé d'un chiffre reste protégé.
         #expect(FidelityGuard.check(transcript: "disque de quatre téraoctets", corrected: "Disque de 4 To.") == "Disque de 4 To.")
         #expect(FidelityGuard.check(transcript: "Capacité en To.", corrected: "Capacité en To.") == "Capacité en To.")
+
+        // « To » en début de phrase sans chiffre qui précède ne doit pas être confondu avec Téraoctet.
+        let sentenceInitialEnglish = "To manage the build settings and ship the app today."
+        #expect(FidelityGuard.check(transcript: "gérer the build settings and ship the app today.",
+                                    corrected: sentenceInitialEnglish,
+                                    keepRegister: false) == sentenceInitialEnglish)
     }
 
     @Test func catalogExposesNonReasoningGrokAndUpdatedTokenRates() {

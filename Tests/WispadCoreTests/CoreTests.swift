@@ -656,8 +656,8 @@ final class RelayTests: XCTestCase {
         XCTAssertEqual(TextCleaner.routes(speech(deepSeek: true, openAI: true)).map(\.model), [CleanupModel.deepSeek, CleanupModel.openAIFallback])
         XCTAssertEqual(TextCleaner.routes(speech(deepSeek: true, openAI: true)).map(\.isFallback), [false, true])
         // Sans clé OpenAI, Grok prend le relais.
-        XCTAssertEqual(TextCleaner.routes(speech(deepSeek: true, openAI: false)).map(\.model), [CleanupModel.deepSeek, "grok-4.7"])
-        XCTAssertEqual(TextCleaner.routes(speech(deepSeek: false, openAI: false)).map(\.model), ["grok-4.7"])
+        XCTAssertEqual(TextCleaner.routes(speech(deepSeek: true, openAI: false)).map(\.model), [CleanupModel.deepSeek, "grok-4.20-0309-non-reasoning"])
+        XCTAssertEqual(TextCleaner.routes(speech(deepSeek: false, openAI: false)).map(\.model), ["grok-4.20-0309-non-reasoning"])
     }
 
     func testDeepSeekDownGoesLast() {

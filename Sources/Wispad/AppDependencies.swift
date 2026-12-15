@@ -4,6 +4,10 @@ import WispadCore
 
 protocol AudioRecording: AnyObject, Sendable {
     var onPCM: (@Sendable (Data) -> Void)? { get set }
+    /// Variante avec le niveau RMS déjà calculé du paquet micro, pour éviter un second calcul en aval.
+    var onPCMWithRMS: (@Sendable (Data, Double) -> Void)? { get set }
+    /// Vrai si l'enregistreur alimente `onPCMWithRMS` à chaque paquet micro.
+    var supportsPCMWithRMS: Bool { get }
     /// L'écoute en cours s'est arrêtée sans pouvoir repartir (micro disparu sans autre micro, moteur refusé) :
     /// plus aucun audio n'arrivera. Appelé une fois, hors du fil principal.
     var onInterruption: (@Sendable () -> Void)? { get set }
@@ -61,6 +65,13 @@ extension AudioRecording {
     var voiceIsolationRefused: Bool { false }
 
     func prepareVoiceIsolation() {}
+
+    var onPCMWithRMS: (@Sendable (Data, Double) -> Void)? {
+        get { nil }
+        set {}
+    }
+
+    var supportsPCMWithRMS: Bool { false }
 }
 
 protocol SpeechStreaming: AnyObject, Sendable {
@@ -81,7 +92,9 @@ extension SpeechStreaming {
     }
 }
 
-extension AudioCapture: AudioRecording {}
+extension AudioCapture: AudioRecording {
+    var supportsPCMWithRMS: Bool { true }
+}
 extension LiveSpeechSession: SpeechStreaming {}
 
 /// System boundaries are injectable so regression tests never open the microphone,
@@ -132,6 +145,8 @@ struct AppDependencies {
     var transcribe: (URL, SpeechRequest) async throws -> String = { try await BatchTranscriber.transcribe(fileURL: $0, request: $1) }
     /// Une route vers internet existe (NWPathMonitor).
     var isOnline: () -> Bool = { NetworkStatus.shared.isOnline }
+    /// Préchauffage TLS optionnel (0 USD) au démarrage de la capture ; nil déclenche `TextCleaner.prewarm` seulement en production.
+    var prewarm: (@Sendable (SpeechRequest) -> Void)? = nil
     var clean: (String, CorrectionRequest, SpeechRequest, Bool) async -> CleanupOutcome = {
         await TextCleaner.clean(transcript: $0, request: $1, speech: $2, enabled: $3)
     }

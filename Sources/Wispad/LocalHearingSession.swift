@@ -12,6 +12,8 @@ import os
 protocol LocalHearingSession: AnyObject, Sendable {
     /// Paquet du micro, PCM 16 bits mono à 16 kHz, appelé sur le fil du micro.
     func feed(_ pcm: Data)
+    /// Même paquet avec le niveau RMS déjà calculé par le micro pour éviter un second passage.
+    func feed(_ pcm: Data, rms: Double?)
     /// Texte définitif entendu jusqu'ici (les phrases déjà closes), sans attendre.
     var text: String { get }
     /// Fin du son : la dernière phrase se clôt (une centaine de millisecondes, mesuré le 31 octobre 2026).
@@ -19,6 +21,12 @@ protocol LocalHearingSession: AnyObject, Sendable {
     /// Tout le texte une fois la dernière phrase close, ou ce qui est prêt au bout de `limit` secondes.
     func finalText(within limit: Double) async -> String
     func stop()
+}
+
+extension LocalHearingSession {
+    func feed(_ pcm: Data, rms: Double?) {
+        feed(pcm)
+    }
 }
 
 enum LocalHearingEngine {
@@ -79,7 +87,7 @@ private final class AppleLocalHearing: LocalHearingSession, @unchecked Sendable 
         var converter: AVAudioConverter?
         var target: AVAudioFormat?
         /// Paquets arrivés avant la fin de `bestAvailableAudioFormat` : mis en attente (2 s max) au lieu d'être perdus.
-        var buffered: [Data] = []
+        var buffered: [(Data, Double?)] = []
         var closed = false
         var analyzerStarted = false
         var finishRequested = false
@@ -87,6 +95,9 @@ private final class AppleLocalHearing: LocalHearingSession, @unchecked Sendable 
     private let pauses = OSAllocatedUnfairLock(initialState: Pauses())
     /// File série dédiée à la conversion audio et à l'envoi vers `AsyncStream` (évite tout accès concurrent à `AVAudioConverter`).
     private let deliverQueue = DispatchQueue(label: "com.yatofix.wispad.local-hearing.deliver", qos: .userInitiated)
+    /// Tampons réutilisés exclusivement sur `deliverQueue` pour éviter 1 à 2 allocations `AVAudioPCMBuffer` par paquet.
+    private var scratchSourceBuffer: AVAudioPCMBuffer?
+    private var scratchTargetBuffer: AVAudioPCMBuffer?
     /// Sous ce niveau (environ -40 dBFS), le paquet est un silence ; mesuré : voix vers -25 dB, pauses sous -50 dB.
     private static let quietLevel = 0.01
     /// Une pause de ce temps après de la voix clôt les phrases ; jamais deux clôtures à moins de 1,5 s.
@@ -115,7 +126,8 @@ private final class AppleLocalHearing: LocalHearingSession, @unchecked Sendable 
         // Résultats définitifs seulement : le préréglage progressif, plus réactif, se trompait sur des phrases que
         // celui-ci entend juste (même audio, mesuré le 31 octobre 2026).
         let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let options = SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .processLifetime)
+        let analyzer = SpeechAnalyzer(modules: [transcriber], options: options)
         let state = state
         let analyzerBox = analyzer
         self.analyzer = analyzerBox
@@ -157,7 +169,7 @@ private final class AppleLocalHearing: LocalHearingSession, @unchecked Sendable 
     private func useFormat(_ format: AVAudioFormat?) {
         let target = format ?? source
         let converter = target == source ? nil : AVAudioConverter(from: source, to: target)
-        let (pending, shouldFinish): ([Data], Bool) = formatState.withLock { current in
+        let (pending, shouldFinish): ([(Data, Double?)], Bool) = formatState.withLock { current in
             current.converter = converter
             current.target = target
             let queued = current.buffered
@@ -166,32 +178,44 @@ private final class AppleLocalHearing: LocalHearingSession, @unchecked Sendable 
         }
         deliverQueue.async { [weak self] in
             guard let self else { return }
-            for chunk in pending {
-                self.deliverOnQueue(chunk, converter: converter, target: target)
+            for (chunk, rms) in pending {
+                self.deliverOnQueue(chunk, rms: rms, converter: converter, target: target)
             }
             if shouldFinish { self.input.finish() }
         }
     }
 
     func feed(_ pcm: Data) {
+        feed(pcm, rms: nil)
+    }
+
+    func feed(_ pcm: Data, rms: Double?) {
         let ready: (AVAudioConverter?, AVAudioFormat)? = formatState.withLock { current in
             guard !current.closed else { return nil }
             if let target = current.target { return (current.converter, target) }
-            let queuedBytes = current.buffered.reduce(0) { $0 + $1.count }
+            let queuedBytes = current.buffered.reduce(0) { $0 + $1.0.count }
             if queuedBytes + pcm.count <= Self.maxBufferedBytes {
-                current.buffered.append(pcm)
+                current.buffered.append((pcm, rms))
             }
             return nil
         }
         guard let (converter, target) = ready else { return }
         deliverQueue.async { [weak self] in
-            self?.deliverOnQueue(pcm, converter: converter, target: target)
+            self?.deliverOnQueue(pcm, rms: rms, converter: converter, target: target)
         }
     }
 
-    private func deliverOnQueue(_ pcm: Data, converter: AVAudioConverter?, target: AVAudioFormat) {
+    private func deliverOnQueue(_ pcm: Data, rms: Double?, converter: AVAudioConverter?, target: AVAudioFormat) {
         let frames = AVAudioFrameCount(pcm.count / 2)
-        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: frames) else { return }
+        guard frames > 0 else { return }
+        let buffer: AVAudioPCMBuffer
+        if let existing = scratchSourceBuffer, existing.frameCapacity >= frames {
+            buffer = existing
+        } else {
+            guard let allocated = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: max(frames, 2_048)) else { return }
+            scratchSourceBuffer = allocated
+            buffer = allocated
+        }
         buffer.frameLength = frames
         pcm.withUnsafeBytes { raw in
             if let base = raw.baseAddress, let channel = buffer.int16ChannelData {
@@ -200,7 +224,15 @@ private final class AppleLocalHearing: LocalHearingSession, @unchecked Sendable 
         }
         if let converter {
             let capacity = AVAudioFrameCount(Double(frames) * target.sampleRate / source.sampleRate + 32)
-            guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
+            let output: AVAudioPCMBuffer
+            if let existing = scratchTargetBuffer, existing.format == target, existing.frameCapacity >= capacity {
+                output = existing
+            } else {
+                guard let allocated = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(capacity, 2_048)) else { return }
+                scratchTargetBuffer = allocated
+                output = allocated
+            }
+            output.frameLength = 0
             var consumed = false
             var error: NSError?
             converter.convert(to: output, error: &error) { _, status in
@@ -210,18 +242,19 @@ private final class AppleLocalHearing: LocalHearingSession, @unchecked Sendable 
                 return buffer
             }
             guard error == nil, output.frameLength > 0 else { return }
+            // `AnalyzerInput(buffer:)` recopie les échantillons synchroniquement à la construction.
             input.yield(AnalyzerInput(buffer: output))
         } else {
             input.yield(AnalyzerInput(buffer: buffer))
         }
-        notePause(pcm)
+        notePause(pcm, rms: rms)
     }
 
     /// Le réglage précis d'Apple garde tout pour la fin (0,44 s pour 22 s de voix) : clore à chaque pause ne laisse
     /// que la dernière phrase au relâchement (0,14 s), sans perdre en précision (mesuré le 31 octobre 2026).
-    private func notePause(_ pcm: Data) {
+    private func notePause(_ pcm: Data, rms: Double?) {
         let seconds = Double(pcm.count / 2) / 16_000
-        let level = VoiceTail.rms(pcm16: pcm)
+        let level = rms ?? VoiceTail.rms(pcm16: pcm)
         let through: Double? = pauses.withLock { current in
             current.fed += seconds
             if level < Self.quietLevel { current.quiet += seconds } else { current.quiet = 0; current.spoke = true }

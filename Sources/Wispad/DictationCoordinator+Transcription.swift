@@ -31,10 +31,26 @@ extension DictationCoordinator {
         var raw = ""
         /// Texte du flux quand le fichier est retenu : la correction peut y départager un mot.
         var alternative: String?
+        /// L'autre transcription cloud quand flux et fichier ont tous deux abouti : filtre la seconde écoute locale.
+        var otherCloudTranscript: String?
+        var rescuedLocal = false
         var speech: SpeechRequest
         var ledger: CorrectionLedger?
         var usePrepared = false
         var stop = false
+    }
+
+    static func resolvedLocal(for current: Capture, cached: String?) async -> String? {
+        let rawLocal: String?
+        if let cached {
+            rawLocal = cached
+        } else {
+            rawLocal = await current.localHearing?.finalText(within: Self.localHearingWait)
+        }
+        guard let rawLocal else { return nil }
+        let trimmed = rawLocal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !TranscriptEquivalence.normalize(trimmed).isEmpty else { return nil }
+        return trimmed
     }
 
     /// Fichier et flux en parallèle. Le fichier gagne seulement s'il arrive dans la borne et dit autre chose.
@@ -49,19 +65,24 @@ extension DictationCoordinator {
         job: FinishJob,
         model: AppModel,
         context: DictationContext,
-        transcriptionBegan: Int
+        transcriptionBegan: Int,
+        knownLocal: String? = nil
     ) async -> FileDecision {
         var decision = FileDecision(speech: speech)
         let current = job.capture
         if !streamed || liveBroke {
             let outcome = await consumeLaunchedFile(
                 ledger: ledger, speech: &decision.speech, job: job, model: model,
-                context: context, transcriptionBegan: transcriptionBegan
+                context: context, transcriptionBegan: transcriptionBegan, knownLocal: knownLocal
             )
             switch outcome {
             case .text(let text, let latency):
                 decision.raw = text
                 noteChoice(.file, .streamEmpty, latency, streamMs, job.duration, current.run)
+            case .localRescue(let local, let latency):
+                decision.raw = local
+                decision.rescuedLocal = true
+                noteChoice(.local, .localRescue, latency, streamMs, job.duration, current.run)
             case .stop:
                 decision.stop = true
             }
@@ -78,8 +99,8 @@ extension DictationCoordinator {
            !TranscriptEquivalence.normalize(attempt.text).isEmpty {
             await ledger.account()
             await selectVerifiedTranscript(attempt, raw: raw, streamText: streamText, streamMs: streamMs, job: job,
-                                           model: model, decision: &decision)
-            if !job.cancelled, model.settings.cleanupEnabled,
+                                           model: model, decision: &decision, knownLocal: knownLocal)
+            if !job.cancelled, model.settings.cleanupEnabled, !decision.rescuedLocal,
                model.commandSelection(for: decision.raw, context: context) == nil {
                 decision.ledger = claimEarlyCorrection(
                     for: FranglaisNormalizer.normalize(decision.raw), current: current, model: model
@@ -89,8 +110,11 @@ extension DictationCoordinator {
             return decision
         }
         // Une consigne sur la sélection n'a pas de correction du flux à préparer. Hors connexion non plus : l'appel
-        // échouerait, et la fin de dictée décide avec la connexion du moment.
-        if model.correctionReachable, !job.cancelled, model.commandSelection(for: streamText, context: context) == nil {
+        // échouerait, et la fin de dictée décide avec la connexion du moment. Lorsque la seconde écoute locale a déjà
+        // déclenché le fichier pour trancher un désaccord, on attend l'arrivée du fichier afin d'appliquer le garde
+        // d'accord cloud avant d'appeler le LLM de correction.
+        if current.localHearing == nil,
+           model.correctionReachable, !job.cancelled, model.commandSelection(for: streamText, context: context) == nil {
             let normalized = FranglaisNormalizer.normalize(streamText)
             prepareFinalStreamCorrection(current, text: normalized)
             if let early = claimEarlyCorrection(for: normalized, current: current, model: model) {
@@ -117,9 +141,9 @@ extension DictationCoordinator {
         if let attempt, !attempt.failed, !TranscriptEquivalence.normalize(attempt.text).isEmpty {
             await ledger.account()
             await selectVerifiedTranscript(attempt, raw: raw, streamText: streamText, streamMs: streamMs, job: job,
-                                           model: model, decision: &decision)
+                                           model: model, decision: &decision, knownLocal: knownLocal)
             // Le fichier peut retrouver le texte de l'arrêt alors que le flux final s'en était écarté.
-            if !job.cancelled, model.correctionReachable,
+            if !job.cancelled, model.correctionReachable, !decision.rescuedLocal,
                model.commandSelection(for: decision.raw, context: context) == nil,
                let prepared = claimEarlyCorrection(
                    for: FranglaisNormalizer.normalize(decision.raw), current: current, model: model
@@ -146,13 +170,14 @@ extension DictationCoordinator {
 
     private func selectVerifiedTranscript(
         _ attempt: FileAttempt, raw: String, streamText: String, streamMs: Int,
-        job: FinishJob, model: AppModel, decision: inout FileDecision
+        job: FinishJob, model: AppModel, decision: inout FileDecision, knownLocal: String? = nil
     ) async {
         let run = job.capture.run
         run.trace.streamWords = WordCount.count(streamText)
         run.trace.fileWords = WordCount.count(attempt.text)
         if TranscriptEquivalence.equivalent(streamText, attempt.text) {
             decision.raw = raw
+            decision.otherCloudTranscript = attempt.text
             decision.usePrepared = decision.ledger != nil
             noteChoice(.stream, .equivalent, attempt.latencyMs, streamMs, job.duration, run)
             return
@@ -160,7 +185,12 @@ extension DictationCoordinator {
         run.trace.divergentWords = TranscriptEquivalence.differingWords(streamText, attempt.text)
         // Le fichier contredit le flux : la seconde écoute du Mac départage chaque passage court (`ListeningVote`). Elle
         // est presque toujours finie à l'arrivée du fichier ; sinon, 0,25 s d'attente au plus, comme pour la correction.
-        let local = await job.capture.localHearing?.finalText(within: Self.localHearingWait)
+        let local: String?
+        if let knownLocal {
+            local = knownLocal
+        } else {
+            local = await job.capture.localHearing?.finalText(within: Self.localHearingWait)
+        }
         let vote = ListeningVote.resolve(file: attempt.text, stream: streamText, local: local,
                                          protected: model.dictionary.map(\.term) + TechVocabulary.correction,
                                          isTerm: Self.englishTerm(for: attempt.text, language: model.settings.language))
@@ -168,17 +198,20 @@ extension DictationCoordinator {
         if vote.replacements > 0, TranscriptEquivalence.equivalent(streamText, vote.text) {
             // Chaque désaccord a été tranché pour le flux : sa correction, préparée pendant l'écoute, sert telle quelle.
             decision.raw = raw
+            decision.otherCloudTranscript = attempt.text
             decision.usePrepared = decision.ledger != nil
             noteChoice(.stream, .voted, attempt.latencyMs, streamMs, job.duration, run)
         } else {
             decision.raw = vote.text
             decision.alternative = streamText
+            decision.otherCloudTranscript = streamText
             noteChoice(.file, .diverged, attempt.latencyMs, streamMs, job.duration, run)
         }
     }
 
     private enum LaunchedFileResult {
         case text(String, Int)
+        case localRescue(String, Int?)
         case stop
     }
 
@@ -189,7 +222,8 @@ extension DictationCoordinator {
         job: FinishJob,
         model: AppModel,
         context: DictationContext,
-        transcriptionBegan: Int
+        transcriptionBegan: Int,
+        knownLocal: String? = nil
     ) async -> LaunchedFileResult {
         let attempt = await ledger.task.value
         await ledger.account()
@@ -197,8 +231,19 @@ extension DictationCoordinator {
             delete(job.url)
             return .stop
         }
-        if !attempt.failed { return .text(attempt.text, attempt.latencyMs) }
-        guard let url = job.url else { return .stop }
+        if !attempt.failed {
+            if TranscriptEquivalence.normalize(attempt.text).isEmpty,
+               let local = await Self.resolvedLocal(for: job.capture, cached: knownLocal) {
+                return .localRescue(local, attempt.latencyMs)
+            }
+            return .text(attempt.text, attempt.latencyMs)
+        }
+        guard let url = job.url else {
+            if let local = await Self.resolvedLocal(for: job.capture, cached: knownLocal) {
+                return .localRescue(local, attempt.latencyMs)
+            }
+            return .stop
+        }
         let service = ServiceHealth.voice(speech.provider)
         if let fallback = model.voiceRelay(for: speech),
            let text = try? await transcribeFile(url, speech: fallback, seconds: job.duration, run: job.capture.run, fallback: APIFallback(
@@ -209,14 +254,19 @@ extension DictationCoordinator {
                 delete(url)
                 return .stop
             }
-            announceRelay(service, String(localized: "\(speech.provider.displayName) ne répond pas : voix via \(fallback.provider.displayName)."), job: job)
-            speech = fallback
-            showRelay(fallback.provider.displayName)
-            return .text(text, attempt.latencyMs)
+            if !TranscriptEquivalence.normalize(text).isEmpty {
+                announceRelay(service, String(localized: "\(speech.provider.displayName) ne répond pas : voix via \(fallback.provider.displayName)."), job: job)
+                speech = fallback
+                showRelay(fallback.provider.displayName)
+                return .text(text, attempt.latencyMs)
+            }
         }
         if job.cancelled {
             delete(url)
             return .stop
+        }
+        if let local = await Self.resolvedLocal(for: job.capture, cached: knownLocal) {
+            return .localRescue(local, attempt.latencyMs)
         }
         job.capture.run.trace.timings.transcriptionMs = max(0, KeyboardTap.now() - transcriptionBegan)
         job.capture.run.trace.outcome = .transcriptionFailed
@@ -239,7 +289,8 @@ extension DictationCoordinator {
         job: FinishJob,
         model: AppModel,
         context: DictationContext,
-        transcriptionBegan: Int
+        transcriptionBegan: Int,
+        knownLocal: String? = nil
     ) async -> String? {
         let current = job.capture
         var text = raw
@@ -300,6 +351,10 @@ extension DictationCoordinator {
                         delete(url)
                         return nil
                     }
+                    if let local = await Self.resolvedLocal(for: current, cached: knownLocal) {
+                        noteChoice(.local, .localRescue, fileMs, streamMs, job.duration, current.run)
+                        return local
+                    }
                     current.run.trace.timings.transcriptionMs = max(0, KeyboardTap.now() - transcriptionBegan)
                     current.run.trace.outcome = .transcriptionFailed
                     noteChoice(needsFile ? .file : .stream, legacyReason(model: model, needsFile: true, streamed: streamed), fileMs, streamMs, job.duration, current.run)
@@ -312,6 +367,11 @@ extension DictationCoordinator {
                     return nil
                 }
             }
+        }
+        if TranscriptEquivalence.normalize(text).isEmpty,
+           let local = await Self.resolvedLocal(for: current, cached: knownLocal) {
+            noteChoice(.local, .localRescue, needsFile ? fileMs : nil, streamMs, job.duration, current.run)
+            return local
         }
         noteChoice(
             needsFile && !keptStream ? .file : .stream,
@@ -336,7 +396,8 @@ extension DictationCoordinator {
         field: Task<FieldSnapshot?, Never>,
         window: Task<String?, Never>?,
         model: AppModel,
-        local: String? = nil
+        local: String? = nil,
+        otherCloud: String? = nil
     ) async -> CorrectionRequest {
         if !context.fieldRead, case .some(let snapshot) = await Self.value(of: field, within: Self.contextWait) {
             context.apply(snapshot)
@@ -372,13 +433,14 @@ extension DictationCoordinator {
                 transcript: transcript, hearing: local,
                 knownWord: Self.knownWord(for: transcript, language: model.settings.language, terms: terms),
                 isTerm: Self.englishTerm(for: transcript, language: model.settings.language),
-                protectedTerms: terms + TechVocabulary.correction
+                protectedTerms: terms + TechVocabulary.correction,
+                agreedWith: otherCloud
             )
         }
         return request
     }
 
-    private func noteChoice(
+    func noteChoice(
         _ source: TranscriptSource,
         _ reason: TranscriptChoice,
         _ fileMs: Int?,

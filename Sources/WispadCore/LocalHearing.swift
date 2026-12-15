@@ -29,15 +29,33 @@ public enum LocalHearing {
         hearing: String,
         knownWord: ((String) -> Bool)?,
         isTerm: ((String) -> Bool)? = nil,
-        protectedTerms: [String] = []
+        protectedTerms: [String] = [],
+        agreedWith otherCloudTranscript: String? = nil
     ) -> [LocalDivergence] {
         let heard = tokens(transcript), local = tokens(hearing)
         guard !heard.isEmpty, !local.isEmpty else { return [] }
         let protected = Set(protectedTerms.flatMap { CorrectionLearner.words(in: $0) }.map(CorrectionLearner.key))
+        let agreedIndices: Set<Int>
+        if let otherCloudTranscript, !otherCloudTranscript.isEmpty {
+            let other = tokens(otherCloudTranscript)
+            if !other.isEmpty, heard.count * other.count <= 250_000 {
+                agreedIndices = Set(ListeningVote.matchedPositions(heard.map(\.key), other.map(\.key)).keys)
+            } else {
+                agreedIndices = []
+            }
+        } else {
+            agreedIndices = []
+        }
         var found: [LocalDivergence] = []
         for hunk in CorrectionLearner.replacements(heard.map(\.key), local.map(\.key))
         where !hunk.oldWords.isEmpty && !hunk.newWords.isEmpty {
-            let mine = Array(heard[hunk.oldStart..<hunk.oldEnd])
+            let range = hunk.oldStart..<hunk.oldEnd
+            if !agreedIndices.isEmpty {
+                let substantial = range.filter { !lightWords.contains(heard[$0].key) }
+                let check = substantial.isEmpty ? Array(range) : substantial
+                if check.allSatisfy(agreedIndices.contains) { continue }
+            }
+            let mine = Array(heard[range])
             let theirs = Array(local[hunk.newStart..<(hunk.newStart + hunk.newWords.count)])
             let keys = (mine + theirs).map(\.key)
             if keys.allSatisfy(lightWords.contains) { continue }

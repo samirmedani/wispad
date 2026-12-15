@@ -1105,7 +1105,28 @@ public enum TextCleaner {
         }
     }
 
-    private static let prewarmHistory = LockedDict<Date>()
+    final class PrewarmTracker: @unchecked Sendable {
+        private let history = LockedDict<Date>()
+
+        func filterDue(_ hosts: [(String, URL)], now: Date, ignoreCooldown: Bool, cooldown: TimeInterval) -> [(String, URL)] {
+            history.withLock { map in
+                hosts.filter { host, _ in
+                    if !ignoreCooldown, let previous = map[host],
+                       now.timeIntervalSince(previous) < cooldown {
+                        return false
+                    }
+                    map[host] = now
+                    return true
+                }
+            }
+        }
+
+        func reset() {
+            history.withLock { $0.removeAll() }
+        }
+    }
+
+    private static let sharedPrewarm = PrewarmTracker()
     static let prewarmCooldownSeconds: TimeInterval = 60
 
     private static let grokConversationIDs = LockedDict<String>()
@@ -1133,13 +1154,14 @@ public enum TextCleaner {
     }
 
     static func resetPrewarmForTests() {
-        prewarmHistory.withLock { $0.removeAll() }
+        sharedPrewarm.reset()
     }
 
     static func makePrewarmRequests(
         for speech: SpeechRequest,
         now: Date = Date(),
-        ignoreCooldown: Bool = false
+        ignoreCooldown: Bool = false,
+        tracker: PrewarmTracker = sharedPrewarm
     ) -> [URLRequest] {
         var hosts: [(String, URL)] = []
         for route in routes(speech).prefix(2) {
@@ -1157,16 +1179,7 @@ public enum TextCleaner {
                 hosts.append((host, speechURL))
             }
         }
-        let dueHosts: [(String, URL)] = prewarmHistory.withLock { history in
-            hosts.filter { host, _ in
-                if !ignoreCooldown, let previous = history[host],
-                   now.timeIntervalSince(previous) < prewarmCooldownSeconds {
-                    return false
-                }
-                history[host] = now
-                return true
-            }
-        }
+        let dueHosts = tracker.filterDue(hosts, now: now, ignoreCooldown: ignoreCooldown, cooldown: prewarmCooldownSeconds)
         return dueHosts.map { _, url in
             var req = URLRequest(url: url)
             req.httpMethod = "HEAD"

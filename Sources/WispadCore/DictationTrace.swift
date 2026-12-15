@@ -135,17 +135,23 @@ public struct DictationAPICall: Codable, Equatable, Identifiable, Sendable {
 public enum TranscriptSource: String, Codable, Equatable, Sendable {
     case stream
     case file
+    /// Secours sur le Mac (`LocalHearing`) quand le flux et le fichier cloud n'ont rien transcrit.
+    case local
 }
 
 /// Pourquoi cette source a été retenue. Aucun texte.
 public enum TranscriptChoice: String, Codable, Equatable, Sendable {
     case equivalent
     case diverged
+    /// Le flux et la seconde écoute du Mac concordent assez : la vérification fichier a été évitée.
+    case consensus
     /// Le fichier différait, mais la seconde écoute du Mac a donné raison au flux sur chaque passage (`ListeningVote`).
     case voted
     case fileTimeout
     case fileFailed
     case streamEmpty
+    /// Le flux et le fichier cloud sont revenus vides : la seconde écoute sur le Mac a sauvé la dictée.
+    case localRescue
     case settingOff
 }
 

@@ -569,7 +569,7 @@ struct LiveSpectrum: View {
     var body: some View {
         let coordinator = model.coordinator
         let tint = coordinator.relay == nil ? OverlayStyle.red : OverlayStyle.relay
-        SpectrumBars(levels: coordinator.spectrum, color: tint.opacity(coordinator.isListening ? 1 : 0.45),
+        SpectrumBars(levels: coordinator.spectrumMeter.levels, color: tint.opacity(coordinator.isListening ? 1 : 0.45),
                      scale: PillMetrics.of(style, size: size).spectrumScale)
             .lensHalo()
     }

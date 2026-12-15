@@ -1085,8 +1085,9 @@ public enum FidelityGuard {
             let trimmed = strip(token)
             if caseSensitiveVocabulary.contains(trimmed) {
                 if index > 0, strip(tokens[index - 1]).last?.isNumber == true { return true }
-                // « To » isolé (sans mot anglais courant avant lui) reste reconnu comme unité (« en To »).
-                if index == 0 || !["going", "want", "have", "got", "used", "able", "need", "try", "trying"].contains(tokens[index - 1].lowercased()) {
+                // « To » isolé en milieu de phrase (sans verbe anglais courant avant lui) reste reconnu comme unité (« en To ») ;
+                // en début de phrase sans chiffre qui précède, « To » peut simplement être l'anglais (« To check… »).
+                if index > 0, !["going", "want", "have", "got", "used", "able", "need", "try", "trying"].contains(tokens[index - 1].lowercased()) {
                     return true
                 }
             }

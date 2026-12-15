@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if !quiet, let requested { show(section: requested) }
             retentionTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak model] _ in
                 Task { @MainActor in
-                    model?.purgeAudio()
+                    await model?.purgeAudioOffMain()
                     await model?.checkDownServices()
                     if let model {
                         ProfileTopicsController.shared.runIfDue(model: model)

@@ -134,8 +134,13 @@ struct ProfileSnapshot: Sendable {
             var french = 0
         }
         final class OutputBuffer: @unchecked Sendable {
-            var items: [JobOutput]
-            init(count: Int) { items = Array(repeating: JobOutput(), count: count) }
+            private let lock = NSLock()
+            private var storage: [JobOutput]
+            init(count: Int) { storage = Array(repeating: JobOutput(), count: count) }
+            func store(_ value: JobOutput, at index: Int) {
+                lock.withLock { storage[index] = value }
+            }
+            var items: [JobOutput] { lock.withLock { storage } }
         }
 
         let plannedJobs = jobs
@@ -146,14 +151,15 @@ struct ProfileSnapshot: Sendable {
             : []
 
         DispatchQueue.concurrentPerform(iterations: plannedJobs.count) { index in
+            var output = JobOutput()
             switch plannedJobs[index] {
             case .fixes:
                 let calendar = Calendar.current
-                outputs.items[index].fixes = ProfileBuilder.analyze(
+                output.fixes = ProfileBuilder.analyze(
                     records: fixRecords, hidden: hidden, parts: [.fixes], graph: false, now: now, calendar: calendar
                 ).profile.fixes
             case .graph:
-                outputs.items[index].graph = WordGraph.build(records: graphRecords, hidden: hidden)
+                output.graph = WordGraph.build(records: graphRecords, hidden: hidden)
             case .shard(let range):
                 let calendar = Calendar.current
                 let timeZone = calendar.timeZone
@@ -213,22 +219,23 @@ struct ProfileSnapshot: Sendable {
                     }
                 }
 
-                outputs.items[index].words = totalWords
-                outputs.items[index].audioSeconds = totalAudio
-                outputs.items[index].best = best
-                outputs.items[index].days = localDays
+                output.words = totalWords
+                output.audioSeconds = totalAudio
+                output.best = best
+                output.days = localDays
                 if needsRhythm {
-                    outputs.items[index].byHour = byHour
-                    outputs.items[index].byWeekday = byWeekday
+                    output.byHour = byHour
+                    output.byWeekday = byWeekday
                 }
-                if needsApps { outputs.items[index].appCounts = localApps }
+                if needsApps { output.appCounts = localApps }
                 if needsLanguages {
-                    outputs.items[index].english = eng
-                    outputs.items[index].french = fr
+                    output.english = eng
+                    output.french = fr
                 }
-                if needsWords { outputs.items[index].wordCounts = localWords }
-                if needsTics { outputs.items[index].ticCounts = localTics }
+                if needsWords { output.wordCounts = localWords }
+                if needsTics { output.ticCounts = localTics }
             }
+            outputs.store(output, at: index)
         }
 
         var totalWords = 0

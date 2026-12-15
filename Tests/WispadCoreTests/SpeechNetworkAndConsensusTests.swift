@@ -148,24 +148,23 @@ struct SpeechNetworkAndConsensusTests {
     }
 
     @Test func prewarmRequestsAreIdempotentZeroCostAndThrottledPerHost() {
-        TextCleaner.resetPrewarmForTests()
-        defer { TextCleaner.resetPrewarmForTests() }
+        let tracker = TextCleaner.PrewarmTracker()
         let speech = SpeechRequest(
             provider: .xai, liveModel: "fixture", fileModel: "fixture", apiKey: "fixture-voice",
             language: .french, keyterms: [], prompt: "",
             cleanupKey: "fixture-ds-\(UUID().uuidString)", fallbackKey: nil
         )
         let t0 = Date()
-        let first = TextCleaner.makePrewarmRequests(for: speech, now: t0)
+        let first = TextCleaner.makePrewarmRequests(for: speech, now: t0, tracker: tracker)
         #expect(first.contains { $0.httpMethod == "HEAD" && $0.url?.host == "api.deepseek.com" })
         #expect(first.contains { $0.httpMethod == "HEAD" && $0.url?.host == "api.x.ai" })
 
         // Même fenêtre < 60 s : aucune requête répétée.
-        let throttled = TextCleaner.makePrewarmRequests(for: speech, now: t0.addingTimeInterval(30))
+        let throttled = TextCleaner.makePrewarmRequests(for: speech, now: t0.addingTimeInterval(30), tracker: tracker)
         #expect(throttled.isEmpty)
 
         // Après 60 s : autorisé de nouveau.
-        let renewed = TextCleaner.makePrewarmRequests(for: speech, now: t0.addingTimeInterval(61))
+        let renewed = TextCleaner.makePrewarmRequests(for: speech, now: t0.addingTimeInterval(61), tracker: tracker)
         #expect(!renewed.isEmpty)
     }
 

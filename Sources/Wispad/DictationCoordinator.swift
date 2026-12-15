@@ -17,6 +17,13 @@ enum DictationPhase: Equatable {
     case failure(String)
 }
 
+/// Conteneur `@Observable` isolé pour les niveaux du spectre à 60–120 Hz : seul `LiveSpectrum` s'y abonne.
+@MainActor
+@Observable
+final class SpectrumMeter {
+    var levels = Array(repeating: Float(0), count: DictationCoordinator.barCount)
+}
+
 /// Une dictée tient en deux temps. L'écoute (Capture) : une seule à la fois, micro ouvert dès l'appui.
 /// La fin (FinishJob) : transcription, correction et collage en arrière-plan, pour qu'une nouvelle dictée puisse
 /// commencer aussitôt ; les textes se collent toujours dans l'ordre où ils ont été dits.
@@ -53,8 +60,14 @@ final class DictationCoordinator {
     var failureOffersHistory = true
     /// Un collage de « Coller la dernière dictée » (ou du bouton Coller) est en cours.
     @ObservationIgnored private var pastingAgain = false
+    /// Conteneur `@Observable` isolé pour les barres à 60–120 Hz : seul `LiveSpectrum` s'y abonne.
+    @ObservationIgnored let spectrumMeter = SpectrumMeter()
     /// Barres du spectre affiché : graves au centre, aigus sur les bords.
-    var spectrum = Array(repeating: Float(0), count: DictationCoordinator.barCount)
+    var spectrum: [Float] {
+        get { spectrumMeter.levels }
+        set { spectrumMeter.levels = newValue }
+    }
+    @ObservationIgnored private var nextSpectrum = Array(repeating: Float(0), count: DictationCoordinator.barCount)
     /// Relais qui travaille sur cette dictée (« OpenAI ») : la bulle change de couleur.
     private(set) var relay: String?
     @ObservationIgnored var onChange: (() -> Void)?
@@ -231,10 +244,20 @@ final class DictationCoordinator {
         changed()
         current.marks.bubble = KeyboardTap.now()
         // Couleur de relais dès la première image de la bulle (elle ne dépend pas du champ actif).
-        relay = routed(model.speechRequest(context: nil), model: model).relay
+        let initialRouted = routed(model.speechRequest(context: nil), model: model)
+        relay = initialRouted.relay
+        if !keysArriving {
+            model.prewarmConnections(for: initialRouted.speech)
+        }
+        // La lecture du champ actif (jusqu'à 150 ms) s'overlap avec l'autorisation et l'ouverture du micro.
+        let fieldWait = Task { await Self.value(of: field, within: Self.contextWait) }
         let microphone = await model.dependencies.requestMicrophone()
-        guard capture === current, !current.cancelled else { return }
+        guard capture === current, !current.cancelled else {
+            fieldWait.cancel()
+            return
+        }
         guard microphone else {
+            fieldWait.cancel()
             discard(current, outcome: .microphoneDenied)
             model.statusBanner = String(localized: "Le microphone n'est pas autorisé.")
             model.openSettings(.permissions)
@@ -248,10 +271,10 @@ final class DictationCoordinator {
         let local = model.settings.cleanupEnabled ? model.dependencies.makeLocalHearing(model.settings.language) : nil
         current.localHearing = local
         let firstPacket = OSAllocatedUnfairLock<Int?>(initialState: nil)
-        audio.onPCM = { [weak self, weak current] data in
+        let handleAudio: @Sendable (Data, Double?) -> Void = { [weak self, weak current] data, rms in
             guard !data.isEmpty else { return }
             pcm.push(data)
-            local?.feed(data)
+            local?.feed(data, rms: rms)
             let at = KeyboardTap.now()
             let isFirst = firstPacket.withLock { first in
                 guard first == nil else { return false }
@@ -266,6 +289,13 @@ final class DictationCoordinator {
                 }
             }
         }
+        if audio.supportsPCMWithRMS {
+            audio.onPCM = nil
+            audio.onPCMWithRMS = { data, rms in handleAudio(data, rms) }
+        } else {
+            audio.onPCMWithRMS = nil
+            audio.onPCM = { data in handleAudio(data, nil) }
+        }
         // Micro disparu en pleine écoute, sans autre micro pour repartir : la dictée s'arrête avec ce qui a été dit.
         audio.onInterruption = { [weak self, weak current] in
             Task { @MainActor in
@@ -277,6 +307,7 @@ final class DictationCoordinator {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         } catch {
+            fieldWait.cancel()
             failMicrophone(current, message: error.localizedDescription)
             return
         }
@@ -291,6 +322,7 @@ final class DictationCoordinator {
             }
         }
         guard let started = await Self.value(of: starting, within: audioStartLimit) else {
+            fieldWait.cancel()
             audio.abandonStart()
             guard capture === current, !current.cancelled else { return }
             Self.audioLog.error("démarrage du micro trop long : dictée abandonnée")
@@ -298,6 +330,7 @@ final class DictationCoordinator {
             return
         }
         guard capture === current, !current.cancelled else {
+            fieldWait.cancel()
             // Le démarrage async peut même être enfilé après stop(). L'arrêter de nouveau avant
             // de rendre la main à la dictée suivante (enqueue sérialise les démarrages).
             if case .success(let url) = started {
@@ -315,6 +348,7 @@ final class DictationCoordinator {
                                  appName: current.context.appName, bundleID: current.context.bundleID).save()
             current.marks.firstAudio = firstPacket.withLock { $0 }
         case .failure(let error):
+            fieldWait.cancel()
             Self.audioLog.error("démarrage du micro impossible")
             failMicrophone(current, message: error.localizedDescription)
             return
@@ -327,9 +361,8 @@ final class DictationCoordinator {
         signalAudioReady(current)
         watchFirstAudio(current, audio: audio) { firstPacket.withLock { $0 != nil } }
         watchMicrophoneAccess(current)
-        // Le flux en direct reçoit les mots utiles du champ actif : attendus au plus 150 ms, l'audio est gardé
-        // pendant ce temps et part dès que le flux est branché.
-        if case .some(let snapshot) = await Self.value(of: field, within: Self.contextWait) {
+        // Le flux en direct reçoit les mots utiles du champ actif : l'attente de 150 ms a déjà commencé pendant l'ouverture du micro.
+        if case .some(let snapshot) = await fieldWait.value {
             context.apply(snapshot)
         }
         guard capture === current, !current.cancelled else { return }
@@ -345,6 +378,7 @@ final class DictationCoordinator {
                     model.open(.providers)
                     return
                 }
+                model.prewarmConnections()
                 self.connect(current, context: context, model: model)
             }
             return
@@ -704,6 +738,8 @@ final class DictationCoordinator {
     private func closeMicrophone(_ current: Capture) -> (url: URL?, duration: Double)? {
         defer { current.audio = nil }
         guard let audio = current.audio else { return nil }
+        audio.onPCM = nil
+        audio.onPCMWithRMS = nil
         guard !current.restarting.withLock({ $0 }) else {
             audio.abandonStart()
             return nil
@@ -764,12 +800,17 @@ final class DictationCoordinator {
         let url = job.url
         var speech = current.speech ?? model.speechRequest(context: context, includeRecentDictations: true)
         let finishStarted = Date()
-        // Le fichier part en même temps que la fin du flux : s'ils concordent, la correction du flux est déjà lancée.
-        let fileLedger: FileLedger? = model.settings.verifyWithFile && current.session != nil && url != nil && !job.cancelled
+        let canHybridConsensus = model.settings.verifyWithFile && current.session != nil && url != nil
+            && !job.cancelled && current.localHearing != nil
+        // Sans seconde écoute locale, le fichier part en parallèle dès l'arrêt ; avec elle, le consensus hybride tranche à la fin du flux.
+        let fileLedger: FileLedger? = (model.settings.verifyWithFile && current.session != nil && url != nil && !job.cancelled && !canHybridConsensus)
             ? launchFile(url: url!, speech: speech, seconds: job.duration, run: current.run, model: model) : nil
         if let fileLedger {
             job.cancelSideWork = { fileLedger.task.cancel() }
         }
+        let localTask: Task<String?, Never>? = canHybridConsensus
+            ? Task { [local = current.localHearing] in await local?.finalText(within: Self.localHearingWait) }
+            : nil
         let streamClock = Date()
         var raw = ""
         var liveBroke = false
@@ -814,6 +855,7 @@ final class DictationCoordinator {
         recordStreaming(current, seconds: job.duration, latencyMs: streamMs, succeeded: !liveBroke)
         current.session?.cancel()
         if job.cancelled {
+            localTask?.cancel()
             fileLedger?.task.cancel()
             await fileLedger?.account()
             delete(url)
@@ -831,6 +873,9 @@ final class DictationCoordinator {
         var heardAlternative: String?
         /// Le même, donné à la correction comme autre écoute seulement s'il recoupe le fichier.
         var alternative: String?
+        /// L'autre transcription cloud lorsque flux et fichier ont tous deux abouti : garde contre la seconde écoute.
+        var otherCloudTranscript: String?
+        var resolvedLocalText: String?
         if let fileLedger {
             let decision = await verifyAgainstFile(
                 raw: raw, streamed: streamed, liveBroke: liveBroke, streamMs: streamMs,
@@ -843,19 +888,60 @@ final class DictationCoordinator {
             // Écoutes sans recoupement (« Both. » au fichier, « Je suis un peu fatigué. » inventé par le flux sur 0,6 s
             // de voix, 2 novembre 2026) : la correction recopiait la phrase du flux. Elle ne reçoit alors que le fichier.
             alternative = decision.alternative.flatMap { TranscriptEquivalence.overlaps($0, raw) ? $0 : nil }
+            otherCloudTranscript = decision.otherCloudTranscript
             speech = decision.speech
             correctionLedger = decision.ledger
             usePrepared = decision.usePrepared
+        } else if canHybridConsensus {
+            let local = await localTask?.value
+            resolvedLocalText = local
+            let streamText = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let streamFallback = streamFinish.flatMap { finish -> StreamEndFallback? in
+                guard streamed else { return nil }
+                return StreamEndReliability.fallback(finish, audioSeconds: job.duration)
+            }
+            if let streamFallback {
+                current.run.trace.streamFallback = streamFallback
+            }
+            if streamed, !liveBroke, streamFallback == nil, let local,
+               TranscriptConsensus.shouldSkipBatch(stream: streamText, localHearing: local, endingFinalized: true) {
+                current.run.trace.streamWords = WordCount.count(streamText)
+                noteChoice(.stream, .consensus, nil, streamMs, job.duration, current.run)
+            } else {
+                let batchStarted = Date()
+                let ledger = launchFile(url: url!, speech: speech, seconds: job.duration, run: current.run, model: model)
+                job.cancelSideWork = { ledger.task.cancel() }
+                let decision = await verifyAgainstFile(
+                    raw: raw, streamed: streamed, liveBroke: liveBroke, streamMs: streamMs,
+                    finishStarted: batchStarted, speech: speech, ledger: ledger, job: job,
+                    model: model, context: context, transcriptionBegan: transcriptionBegan,
+                    knownLocal: local
+                )
+                if decision.stop { return }
+                raw = decision.raw
+                heardAlternative = decision.alternative
+                alternative = decision.alternative.flatMap { TranscriptEquivalence.overlaps($0, raw) ? $0 : nil }
+                otherCloudTranscript = decision.otherCloudTranscript
+                speech = decision.speech
+                correctionLedger = decision.ledger
+                usePrepared = decision.usePrepared
+            }
         } else if let legacy = await legacyTranscript(
             raw: raw, streamed: streamed, streamFinish: streamFinish, streamMs: streamMs,
-            speech: &speech, job: job, model: model, context: context, transcriptionBegan: transcriptionBegan
+            speech: &speech, job: job, model: model, context: context, transcriptionBegan: transcriptionBegan,
+            knownLocal: nil
         ) {
             raw = legacy
         } else {
             return
         }
         // Retouches franglaises prudentes (références matérielles, OAuth…) avant la correction, puis après.
-        let transcript = FranglaisNormalizer.normalize(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        var transcript = FranglaisNormalizer.normalize(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        if transcript.isEmpty, let fallbackLocal = await Self.resolvedLocal(for: current, cached: resolvedLocalText) {
+            raw = fallbackLocal
+            transcript = FranglaisNormalizer.normalize(fallbackLocal.trimmingCharacters(in: .whitespacesAndNewlines))
+            noteChoice(.local, .localRescue, current.run.trace.fileLatencyMs, streamMs, job.duration, current.run)
+        }
         current.run.trace.timings.transcriptionMs = max(0, KeyboardTap.now() - transcriptionBegan)
         guard !transcript.isEmpty else {
             current.run.trace.outcome = .noSpeech
@@ -912,9 +998,15 @@ final class DictationCoordinator {
             // Fichier différent : la correction du flux est déjà payée, on en lance une autre sur le texte retenu
             // sans l'attendre (mesuré le 5 octobre : 1,1 s puis 1,0 s en série). Elle est comptée dès qu'elle finit,
             // même après le collage : la trace l'ajoute alors à la dictée.
+            let localForCorrection: String?
+            if let resolvedLocalText {
+                localForCorrection = resolvedLocalText
+            } else {
+                localForCorrection = await current.localHearing?.finalText(within: Self.localHearingWait)
+            }
             var correction = await makeCorrectionRequest(
                 transcript: transcript, context: context, field: current.field, window: current.window, model: model,
-                local: await current.localHearing?.finalText(within: Self.localHearingWait)
+                local: localForCorrection, otherCloud: otherCloudTranscript
             )
             current.run.trace.localPassages = max(current.run.trace.localPassages ?? 0, correction.localDivergences.count)
             correction.alternativeTranscript = alternative.map { FranglaisNormalizer.normalize($0) }
@@ -1040,25 +1132,37 @@ final class DictationCoordinator {
         current.run.trace.outcome = DictationOutcome(status)
         guard !job.cancelled else {
             model.persist("statut d'une dictée") { try model.store.updateStatus(id: record.id, status: InsertionStatus.cancelled.rawValue) }
-            applyRetention(recordID: record.id, url: url, status: .cancelled, model: model)
-            model.reloadHistory()
+            let retained = applyRetention(recordID: record.id, url: url, status: .cancelled, model: model)
+            var stored = record
+            stored.insertionStatus = InsertionStatus.cancelled.rawValue
+            stored.audioPath = retained.path
+            stored.audioExpiresAt = retained.expiresAt
+            model.upsertHistoryRecord(stored)
             return
         }
+        let category = UsageClassifier.classify(bundleIdentifier: context.bundleID, appName: context.appName,
+                                                windowTitle: context.windowTitle).rawValue
         let deliverySaved = model.persist("statut d'une dictée") {
             try model.store.updateDelivery(
                 id: record.id, status: status.rawValue,
                 targetApp: context.appName, targetBundle: context.bundleID,
-                usageCategory: UsageClassifier.classify(bundleIdentifier: context.bundleID, appName: context.appName,
-                                                        windowTitle: context.windowTitle).rawValue,
+                usageCategory: category,
                 preserveUnknownTarget: false
             )
         }
+        var stored = record
         if deliverySaved {
-            applyRetention(recordID: record.id, url: url, status: status, model: model)
+            stored.insertionStatus = status.rawValue
+            stored.targetApp = context.appName
+            stored.targetBundle = context.bundleID
+            stored.usageCategory = category
+            let retained = applyRetention(recordID: record.id, url: url, status: status, model: model)
+            stored.audioPath = retained.path
+            stored.audioExpiresAt = retained.expiresAt
         } else {
             model.statusBanner = String(localized: "L'enregistrement local a échoué.")
         }
-        model.reloadHistory()
+        model.upsertHistoryRecord(stored)
         model.sync.scheduleSyncIfEnabled(model: model)
         LatencyLog.append(
             LatencyLog.line(current.marks, mode: current.mode, status: status.rawValue),
@@ -1105,9 +1209,9 @@ final class DictationCoordinator {
                            heldModifiers: context.heldModifiers, leftTextField: context.leftTextField,
                            waitsForField: waitsForField)
         }
-        // La bulle part d'abord ; le ménage des vieux audios vient après.
+        // La bulle part d'abord ; le ménage des vieux audios vient après, hors du fil principal.
         settle(job)
-        model.purgeAudio()
+        await model.purgeAudioOffMain()
     }
 
     /// Maj pour envoyer : Entrée suit un texte arrivé dans son champ, si le réglage est actif et que rien n'a été tapé
@@ -1293,7 +1397,10 @@ final class DictationCoordinator {
                     targetApp: target.appName, targetBundle: target.bundleID, usageCategory: category
                 )
             }
-            model.reloadHistory()
+            model.updateHistoryDelivery(
+                id: record.id, status: updated.rawValue,
+                targetApp: target.appName, targetBundle: target.bundleID, usageCategory: category
+            )
             model.sync.scheduleSyncIfEnabled(model: model)
         }
         switch status {
@@ -1473,11 +1580,13 @@ final class DictationCoordinator {
                 return
             }
             run.trace.outcome = .historyFailed
-            try model.store.updateTranscript(id: record.id, finalText: finalText, rawText: raw, wordCount: WordCount.count(finalText))
+            let wordCount = WordCount.count(finalText)
+            try model.store.updateTranscript(id: record.id, finalText: finalText, rawText: raw, wordCount: wordCount)
             try model.store.updateStatus(id: record.id, status: InsertionStatus.pending.rawValue)
             run.trace.outcome = .pending
             model.statusBanner = String(localized: "Transcription mise à jour. Utilise Copier pour l'insérer où tu veux.")
-            model.reloadHistory()
+            model.updateHistoryTranscript(id: record.id, finalText: finalText, rawText: raw, wordCount: wordCount,
+                                          status: InsertionStatus.pending.rawValue)
             model.sync.scheduleSyncIfEnabled(model: model)
         } catch {
             if run.trace.timings.transcriptionMs == nil {
@@ -1499,9 +1608,12 @@ final class DictationCoordinator {
         do {
             try model.store.insert(record)
             run.trace.dictationID = record.id
-            applyRetention(recordID: record.id, url: url, status: .transcriptionFailed, model: model)
-            model.reloadHistory()
-            model.purgeAudio()
+            let retained = applyRetention(recordID: record.id, url: url, status: .transcriptionFailed, model: model)
+            var stored = record
+            stored.audioPath = retained.path
+            stored.audioExpiresAt = retained.expiresAt
+            model.upsertHistoryRecord(stored)
+            Task { @MainActor [weak model] in await model?.purgeAudioOffMain() }
             model.statusBanner = String(localized: "Transcription impossible. Vérifie la clé, le réseau et le quota, puis réessaie depuis l'historique.")
         } catch {
             model.statusBanner = String(localized: "Transcription et historique indisponibles. L'audio est conservé dans le dossier Audio de Wispad.")
@@ -1509,15 +1621,16 @@ final class DictationCoordinator {
         showFailure(String(localized: "Transcription impossible : l'audio est gardé dans l'historique"), text: nil)
     }
 
-    private func applyRetention(recordID: String, url: URL?, status: InsertionStatus, model: AppModel) {
+    private func applyRetention(recordID: String, url: URL?, status: InsertionStatus, model: AppModel) -> (path: String?, expiresAt: Date?) {
         let succeeded = status == .inserted
         if RetentionPolicy.shouldDeleteImmediately(mode: model.settings.retention, insertionSucceeded: succeeded) {
             if model.persist("conservation de l'audio", { try model.store.clearAudio(ids: [recordID]) }) {
                 if let url { model.removeLocalAudio(at: url.path) }
+                return (nil, nil)
             } else {
                 model.statusBanner = String(localized: "L'enregistrement local a échoué.")
             }
-            return
+            return (url?.path, nil)
         }
         let expiry = RetentionPolicy.expiry(
             mode: model.settings.retention,
@@ -1526,6 +1639,7 @@ final class DictationCoordinator {
             insertionSucceeded: succeeded
         )
         model.persist("conservation de l'audio") { try model.store.updateAudio(id: recordID, path: url?.path, expiresAt: expiry) }
+        return (url?.path, expiry)
     }
 
     /// Compte le flux en direct d'une dictée, une seule fois (fin, annulation ou dictée trop courte).
@@ -1626,8 +1740,11 @@ final class DictationCoordinator {
             Self.audioLog.error("dictée interrompue retrouvée mais historique indisponible")
             return false
         }
-        applyRetention(recordID: record.id, url: url, status: .transcriptionFailed, model: model)
-        model.reloadHistory()
+        let retained = applyRetention(recordID: record.id, url: url, status: .transcriptionFailed, model: model)
+        var stored = record
+        stored.audioPath = retained.path
+        stored.audioExpiresAt = retained.expiresAt
+        model.upsertHistoryRecord(stored)
         Self.audioLog.notice("dictée interrompue retrouvée : rangée dans l'historique")
         return true
     }
@@ -1652,8 +1769,28 @@ final class DictationCoordinator {
     private func pushLevel(elapsed: Double) {
         let bands = capture?.audio?.bands ?? []
         guard bands.count == SpectrumAnalyzer.bandCount else { return }
-        let next = Self.smoothed(spectrum, toward: SpectrumAnalyzer.mirrored(bands), elapsed: elapsed)
-        if next != spectrum { spectrum = next }
+        let mirrored = SpectrumAnalyzer.mirrored(bands)
+        let current = spectrumMeter.levels
+        guard current.count == mirrored.count else {
+            spectrumMeter.levels = Self.smoothed(current, toward: mirrored, elapsed: elapsed)
+            return
+        }
+        if nextSpectrum.count != mirrored.count {
+            nextSpectrum = Array(repeating: Float(0), count: mirrored.count)
+        }
+        let frames = Float(max(0, min(elapsed, 0.1)) * 60)
+        let rise = 1 - pow(1 - Float(0.5), frames)
+        let fall = 1 - pow(1 - Float(0.11), frames)
+        var dirty = false
+        for index in mirrored.indices {
+            let prev = current[index]
+            let target = mirrored[index]
+            let value = prev + (target - prev) * (target > prev ? rise : fall)
+            let clamped = value < 0.002 ? 0 : value
+            nextSpectrum[index] = clamped
+            if clamped != prev { dirty = true }
+        }
+        if dirty { spectrumMeter.levels = nextSpectrum }
     }
 
     /// Montée rapide (~50 ms), retombée douce (~150 ms), quelle que soit la cadence de l'écran :

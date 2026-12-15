@@ -16607,6 +16607,16 @@
         }
       }
     },
+    "accord avec la seconde écoute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "matched second hearing"
+          }
+        }
+      }
+    },
     "afficher ou masquer le Dock": {
       "localizations": {
         "en": {
@@ -17502,6 +17512,16 @@
         }
       }
     },
+    "seconde écoute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "second hearing"
+          }
+        }
+      }
+    },
     "secours en échec": {
       "extractionState": "stale",
       "localizations": {
@@ -17580,6 +17600,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "select all"
+          }
+        }
+      }
+    },
+    "transcription cloud vide": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "empty cloud transcript"
           }
         }
       }

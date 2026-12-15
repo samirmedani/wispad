@@ -68,4 +68,19 @@ struct LocalHearingTests {
                                             otherHearings: ["fait noir le", "matin, si t'as un"])
         #expect(corrected == "Il fait noir le matin, si tu as un souci, tu vois.")
     }
+
+    @Test func divergencesAgreedOnByBothCloudTranscribersAreFilteredOut() {
+        let file = "Voici le compte rendu détaillé de chantier pour quatre mille euros."
+        let stream = "Voici le compte rendu détaillé de chantier pour 4 000 euros."
+        let hearing = "Voici le contenu détaillé de janvier pour quatre mille euros."
+        let unfiltered = LocalHearing.divergences(transcript: file, hearing: hearing, knownWord: known)
+        #expect(!unfiltered.isEmpty)
+        let guarded = LocalHearing.divergences(transcript: file, hearing: hearing, knownWord: known, agreedWith: stream)
+        #expect(guarded.isEmpty)
+
+        // Si le flux avait un autre mot sur ce passage, la divergence locale reste proposée.
+        let disagreedStream = "Voici le compte rendu détaillé de quartiers pour 4 000 euros."
+        let kept = LocalHearing.divergences(transcript: file, hearing: hearing, knownWord: known, agreedWith: disagreedStream)
+        #expect(kept.map(\.heard).contains("de chantier pour"))
+    }
 }
