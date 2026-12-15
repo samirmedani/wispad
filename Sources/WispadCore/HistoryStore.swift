@@ -152,6 +152,7 @@ public final class HistoryStore: @unchecked Sendable {
     private static let busyTimeout: Int32 = 2_000
     private var db: OpaquePointer?
     private let queue = DispatchQueue(label: "com.yatofix.wispad.sqlite")
+    private var statementCache: [String: OpaquePointer] = [:]
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     /// Les appels antérieurs à cette date ne permettent pas de déduire les bascules.
     public private(set) var fallbackTrackingStartedAt = Date()
@@ -187,6 +188,9 @@ public final class HistoryStore: @unchecked Sendable {
             }
         }
         try execute("PRAGMA foreign_keys = ON;")
+        try execute("PRAGMA synchronous = NORMAL;")
+        try execute("PRAGMA temp_store = MEMORY;")
+        try execute("PRAGMA cache_size = -16000;")
         try execute(
             """
             CREATE TABLE IF NOT EXISTS dictations (
@@ -516,7 +520,14 @@ public final class HistoryStore: @unchecked Sendable {
     }
 
     deinit {
-        sqlite3_close(db)
+        queue.sync {
+            for statement in statementCache.values {
+                sqlite3_finalize(statement)
+            }
+            statementCache.removeAll()
+            sqlite3_close(db)
+            db = nil
+        }
     }
 
     public func insert(_ record: DictationRecord) throws {
@@ -719,23 +730,33 @@ public final class HistoryStore: @unchecked Sendable {
         try transaction {
             try writeTraceOnQueue(trace)
             if trace.dictationID == nil {
-                try executeOnQueue(
-                    """
-                    DELETE FROM dictation_traces WHERE dictation_id IS NULL AND id NOT IN (
-                        SELECT id FROM dictation_traces WHERE dictation_id IS NULL
-                        ORDER BY created_at DESC, id DESC LIMIT 100
-                    );
-                    """
-                )
+                let overflow: [Int] = try queryOnQueue(
+                    "SELECT 1 FROM dictation_traces WHERE dictation_id IS NULL LIMIT 1 OFFSET 100;"
+                ) { _ in 1 }
+                if !overflow.isEmpty {
+                    try executeOnQueue(
+                        """
+                        DELETE FROM dictation_traces WHERE dictation_id IS NULL AND id NOT IN (
+                            SELECT id FROM dictation_traces WHERE dictation_id IS NULL
+                            ORDER BY created_at DESC, id DESC LIMIT 100
+                        );
+                        """
+                    )
+                }
             } else {
-                try executeOnQueue(
-                    """
-                    DELETE FROM dictation_traces WHERE dictation_id IS NOT NULL AND id NOT IN (
-                        SELECT id FROM dictation_traces WHERE dictation_id IS NOT NULL
-                        ORDER BY created_at DESC, id DESC LIMIT 500
-                    );
-                    """
-                )
+                let overflow: [Int] = try queryOnQueue(
+                    "SELECT 1 FROM dictation_traces WHERE dictation_id IS NOT NULL LIMIT 1 OFFSET 500;"
+                ) { _ in 1 }
+                if !overflow.isEmpty {
+                    try executeOnQueue(
+                        """
+                        DELETE FROM dictation_traces WHERE dictation_id IS NOT NULL AND id NOT IN (
+                            SELECT id FROM dictation_traces WHERE dictation_id IS NOT NULL
+                            ORDER BY created_at DESC, id DESC LIMIT 500
+                        );
+                        """
+                    )
+                }
             }
         }
     }
@@ -1318,6 +1339,7 @@ public final class HistoryStore: @unchecked Sendable {
 
     public func pendingSyncBatch(localDevice: DeviceIdentity, limit: Int = 500) throws -> SyncOutboxBatch {
         let cap = max(1, limit)
+        let batchChunkSize = 400
         return try queue.sync {
             var remaining = cap
             var dictations: [SyncDictation] = []
@@ -1340,45 +1362,91 @@ public final class HistoryStore: @unchecked Sendable {
                 }
             }
 
-            let dictIDs = try pendingIDs("dictation")
-            for id in dictIDs {
-                let rows: [SyncDictation] = try queryOnQueue(
-                    """
-                    SELECT id, created_at, final_text, raw_text, duration_seconds, word_count,
-                        provider, model, target_app, target_bundle, usage_category, insertion_status,
-                        source_device_id, source_device_name, source_device_platform, COALESCE(updated_at, created_at)
-                    FROM dictations WHERE id = ?;
-                    """,
-                    bind: { bind(id, at: 1, $0) }
-                ) { statement in
-                    SyncDictation(
-                        id: column(0, statement),
-                        createdAt: sqlite3_column_double(statement, 1),
-                        updatedAt: sqlite3_column_double(statement, 15),
-                        deletedAt: nil,
-                        finalText: column(2, statement),
-                        rawText: column(3, statement),
-                        durationSeconds: sqlite3_column_double(statement, 4),
-                        wordCount: Int(sqlite3_column_int(statement, 5)),
-                        provider: column(6, statement),
-                        model: column(7, statement),
-                        targetApp: optionalColumn(8, statement),
-                        targetBundle: optionalColumn(9, statement),
-                        usageCategory: optionalColumn(10, statement),
-                        insertionStatus: column(11, statement),
-                        sourceDeviceId: optionalColumn(12, statement) ?? localDevice.deviceId,
-                        sourceDeviceName: optionalColumn(13, statement) ?? localDevice.deviceName,
-                        sourceDevicePlatform: optionalColumn(14, statement) ?? localDevice.platform.rawValue
-                    )
+            func tombstonesMap(entityType: String, ids: [String]) throws -> [String: Double] {
+                var result: [String: Double] = [:]
+                for start in stride(from: 0, to: ids.count, by: batchChunkSize) {
+                    let chunk = Array(ids[start..<min(ids.count, start + batchChunkSize)])
+                    let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                    let rows: [(String, Double)] = try queryOnQueue(
+                        "SELECT entity_id, deleted_at FROM sync_tombstones WHERE entity_type = ? AND entity_id IN (\(marks));",
+                        cache: false,
+                        bind: { statement in
+                            bind(entityType, at: 1, statement)
+                            for (offset, id) in chunk.enumerated() {
+                                bind(id, at: Int32(offset + 2), statement)
+                            }
+                        }
+                    ) { statement in
+                        (column(0, statement), sqlite3_column_double(statement, 1))
+                    }
+                    for (id, deletedAt) in rows { result[id] = deletedAt }
                 }
-                if let row = rows.first {
-                    dictations.append(row)
-                } else {
-                    let tombstones: [Double] = try queryOnQueue(
-                        "SELECT deleted_at FROM sync_tombstones WHERE entity_type = 'dictation' AND entity_id = ?;",
-                        bind: { bind(id, at: 1, $0) }
-                    ) { sqlite3_column_double($0, 0) }
-                    if let ts = tombstones.first {
+                return result
+            }
+
+            func clearMissingOutbox(entityType: String, ids: [String]) throws {
+                for start in stride(from: 0, to: ids.count, by: batchChunkSize) {
+                    let chunk = Array(ids[start..<min(ids.count, start + batchChunkSize)])
+                    let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                    try runOnQueue(
+                        "DELETE FROM sync_outbox WHERE entity_type = ? AND entity_id IN (\(marks));",
+                        cache: false
+                    ) { statement in
+                        bind(entityType, at: 1, statement)
+                        for (offset, id) in chunk.enumerated() {
+                            bind(id, at: Int32(offset + 2), statement)
+                        }
+                    }
+                }
+            }
+
+            let dictIDs = try pendingIDs("dictation")
+            if !dictIDs.isEmpty {
+                var liveByID: [String: SyncDictation] = [:]
+                for start in stride(from: 0, to: dictIDs.count, by: batchChunkSize) {
+                    let chunk = Array(dictIDs[start..<min(dictIDs.count, start + batchChunkSize)])
+                    let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                    let rows: [SyncDictation] = try queryOnQueue(
+                        """
+                        SELECT id, created_at, final_text, raw_text, duration_seconds, word_count,
+                            provider, model, target_app, target_bundle, usage_category, insertion_status,
+                            source_device_id, source_device_name, source_device_platform, COALESCE(updated_at, created_at)
+                        FROM dictations WHERE id IN (\(marks));
+                        """,
+                        cache: false,
+                        bind: { statement in
+                            for (offset, id) in chunk.enumerated() { bind(id, at: Int32(offset + 1), statement) }
+                        }
+                    ) { statement in
+                        SyncDictation(
+                            id: column(0, statement),
+                            createdAt: sqlite3_column_double(statement, 1),
+                            updatedAt: sqlite3_column_double(statement, 15),
+                            deletedAt: nil,
+                            finalText: column(2, statement),
+                            rawText: column(3, statement),
+                            durationSeconds: sqlite3_column_double(statement, 4),
+                            wordCount: Int(sqlite3_column_int(statement, 5)),
+                            provider: column(6, statement),
+                            model: column(7, statement),
+                            targetApp: optionalColumn(8, statement),
+                            targetBundle: optionalColumn(9, statement),
+                            usageCategory: optionalColumn(10, statement),
+                            insertionStatus: column(11, statement),
+                            sourceDeviceId: optionalColumn(12, statement) ?? localDevice.deviceId,
+                            sourceDeviceName: optionalColumn(13, statement) ?? localDevice.deviceName,
+                            sourceDevicePlatform: optionalColumn(14, statement) ?? localDevice.platform.rawValue
+                        )
+                    }
+                    for row in rows { liveByID[row.id] = row }
+                }
+                let missing = dictIDs.filter { liveByID[$0] == nil }
+                let tombstones = missing.isEmpty ? [:] : try tombstonesMap(entityType: "dictation", ids: missing)
+                var orphaned: [String] = []
+                for id in dictIDs {
+                    if let row = liveByID[id] {
+                        dictations.append(row)
+                    } else if let ts = tombstones[id] {
                         dictations.append(SyncDictation(
                             id: id, createdAt: ts, updatedAt: ts, deletedAt: ts,
                             finalText: "", rawText: "", durationSeconds: 0, wordCount: 0,
@@ -1388,46 +1456,55 @@ public final class HistoryStore: @unchecked Sendable {
                             sourceDevicePlatform: localDevice.platform.rawValue
                         ))
                     } else {
-                        try clearOutboxOnQueue(entityType: "dictation", entityID: id)
+                        orphaned.append(id)
                     }
                 }
+                if !orphaned.isEmpty { try clearMissingOutbox(entityType: "dictation", ids: orphaned) }
+                remaining = max(0, remaining - dictations.count)
             }
-            remaining = max(0, remaining - dictations.count)
 
             if remaining > 0 {
                 let meetIDs = try pendingIDs("meeting")
-                for id in meetIDs {
-                    let rows: [SyncMeeting] = try queryOnQueue(
-                        """
-                        SELECT id, title, created_at, updated_at, duration_seconds, user_notes, raw_transcript, enhanced_notes,
-                            source_device_id, source_device_name, source_device_platform
-                        FROM meetings WHERE id = ?;
-                        """,
-                        bind: { bind(id, at: 1, $0) }
-                    ) { statement in
-                        SyncMeeting(
-                            id: column(0, statement),
-                            title: column(1, statement),
-                            createdAt: sqlite3_column_double(statement, 2),
-                            updatedAt: sqlite3_column_double(statement, 3),
-                            deletedAt: nil,
-                            durationSeconds: sqlite3_column_double(statement, 4),
-                            userNotes: column(5, statement),
-                            rawTranscript: column(6, statement),
-                            enhancedNotes: column(7, statement),
-                            sourceDeviceId: optionalColumn(8, statement) ?? localDevice.deviceId,
-                            sourceDeviceName: optionalColumn(9, statement) ?? localDevice.deviceName,
-                            sourceDevicePlatform: optionalColumn(10, statement) ?? localDevice.platform.rawValue
-                        )
+                if !meetIDs.isEmpty {
+                    var liveByID: [String: SyncMeeting] = [:]
+                    for start in stride(from: 0, to: meetIDs.count, by: batchChunkSize) {
+                        let chunk = Array(meetIDs[start..<min(meetIDs.count, start + batchChunkSize)])
+                        let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                        let rows: [SyncMeeting] = try queryOnQueue(
+                            """
+                            SELECT id, title, created_at, updated_at, duration_seconds, user_notes, raw_transcript, enhanced_notes,
+                                source_device_id, source_device_name, source_device_platform
+                            FROM meetings WHERE id IN (\(marks));
+                            """,
+                            cache: false,
+                            bind: { statement in
+                                for (offset, id) in chunk.enumerated() { bind(id, at: Int32(offset + 1), statement) }
+                            }
+                        ) { statement in
+                            SyncMeeting(
+                                id: column(0, statement),
+                                title: column(1, statement),
+                                createdAt: sqlite3_column_double(statement, 2),
+                                updatedAt: sqlite3_column_double(statement, 3),
+                                deletedAt: nil,
+                                durationSeconds: sqlite3_column_double(statement, 4),
+                                userNotes: column(5, statement),
+                                rawTranscript: column(6, statement),
+                                enhancedNotes: column(7, statement),
+                                sourceDeviceId: optionalColumn(8, statement) ?? localDevice.deviceId,
+                                sourceDeviceName: optionalColumn(9, statement) ?? localDevice.deviceName,
+                                sourceDevicePlatform: optionalColumn(10, statement) ?? localDevice.platform.rawValue
+                            )
+                        }
+                        for row in rows { liveByID[row.id] = row }
                     }
-                    if let row = rows.first {
-                        meetings.append(row)
-                    } else {
-                        let tombstones: [Double] = try queryOnQueue(
-                            "SELECT deleted_at FROM sync_tombstones WHERE entity_type = 'meeting' AND entity_id = ?;",
-                            bind: { bind(id, at: 1, $0) }
-                        ) { sqlite3_column_double($0, 0) }
-                        if let ts = tombstones.first {
+                    let missing = meetIDs.filter { liveByID[$0] == nil }
+                    let tombstones = missing.isEmpty ? [:] : try tombstonesMap(entityType: "meeting", ids: missing)
+                    var orphaned: [String] = []
+                    for id in meetIDs {
+                        if let row = liveByID[id] {
+                            meetings.append(row)
+                        } else if let ts = tombstones[id] {
                             meetings.append(SyncMeeting(
                                 id: id, title: "", createdAt: ts, updatedAt: ts, deletedAt: ts,
                                 durationSeconds: 0, userNotes: "", rawTranscript: "", enhancedNotes: "",
@@ -1436,109 +1513,145 @@ public final class HistoryStore: @unchecked Sendable {
                                 sourceDevicePlatform: localDevice.platform.rawValue
                             ))
                         } else {
-                            try clearOutboxOnQueue(entityType: "meeting", entityID: id)
+                            orphaned.append(id)
                         }
                     }
+                    if !orphaned.isEmpty { try clearMissingOutbox(entityType: "meeting", ids: orphaned) }
+                    remaining = max(0, remaining - meetings.count)
                 }
-                remaining = max(0, remaining - meetings.count)
             }
 
             if remaining > 0 {
                 let termIDs = try pendingIDs("dictionary")
-                for id in termIDs {
-                    let rows: [SyncDictionaryTerm] = try queryOnQueue(
-                        """
-                        SELECT id, term, created_at, COALESCE(confirmed_at, created_at), origin, judge_provider, judge_model, heard, source
-                        FROM dictionary WHERE id = ?;
-                        """,
-                        bind: { bind(id, at: 1, $0) }
-                    ) { statement in
-                        SyncDictionaryTerm(
-                            id: column(0, statement),
-                            term: column(1, statement),
-                            createdAt: sqlite3_column_double(statement, 2),
-                            updatedAt: sqlite3_column_double(statement, 3),
-                            deletedAt: nil,
-                            origin: optionalColumn(4, statement),
-                            judgeProvider: optionalColumn(5, statement),
-                            judgeModel: optionalColumn(6, statement),
-                            heard: optionalColumn(7, statement),
-                            source: optionalColumn(8, statement)
-                        )
+                if !termIDs.isEmpty {
+                    var liveByID: [String: SyncDictionaryTerm] = [:]
+                    for start in stride(from: 0, to: termIDs.count, by: batchChunkSize) {
+                        let chunk = Array(termIDs[start..<min(termIDs.count, start + batchChunkSize)])
+                        let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                        let rows: [SyncDictionaryTerm] = try queryOnQueue(
+                            """
+                            SELECT id, term, created_at, COALESCE(confirmed_at, created_at), origin, judge_provider, judge_model, heard, source
+                            FROM dictionary WHERE id IN (\(marks));
+                            """,
+                            cache: false,
+                            bind: { statement in
+                                for (offset, id) in chunk.enumerated() { bind(id, at: Int32(offset + 1), statement) }
+                            }
+                        ) { statement in
+                            SyncDictionaryTerm(
+                                id: column(0, statement),
+                                term: column(1, statement),
+                                createdAt: sqlite3_column_double(statement, 2),
+                                updatedAt: sqlite3_column_double(statement, 3),
+                                deletedAt: nil,
+                                origin: optionalColumn(4, statement),
+                                judgeProvider: optionalColumn(5, statement),
+                                judgeModel: optionalColumn(6, statement),
+                                heard: optionalColumn(7, statement),
+                                source: optionalColumn(8, statement)
+                            )
+                        }
+                        for row in rows { liveByID[row.id] = row }
                     }
-                    if let row = rows.first {
-                        terms.append(row)
-                    } else {
-                        let tombstones: [Double] = try queryOnQueue(
-                            "SELECT deleted_at FROM sync_tombstones WHERE entity_type = 'dictionary' AND entity_id = ?;",
-                            bind: { bind(id, at: 1, $0) }
-                        ) { sqlite3_column_double($0, 0) }
-                        if let ts = tombstones.first {
+                    let missing = termIDs.filter { liveByID[$0] == nil }
+                    let tombstones = missing.isEmpty ? [:] : try tombstonesMap(entityType: "dictionary", ids: missing)
+                    var orphaned: [String] = []
+                    for id in termIDs {
+                        if let row = liveByID[id] {
+                            terms.append(row)
+                        } else if let ts = tombstones[id] {
                             terms.append(SyncDictionaryTerm(id: id, term: "", createdAt: ts, updatedAt: ts, deletedAt: ts))
                         } else {
-                            try clearOutboxOnQueue(entityType: "dictionary", entityID: id)
+                            orphaned.append(id)
                         }
                     }
+                    if !orphaned.isEmpty { try clearMissingOutbox(entityType: "dictionary", ids: orphaned) }
+                    remaining = max(0, remaining - terms.count)
                 }
-                remaining = max(0, remaining - terms.count)
             }
 
             if remaining > 0 {
                 let refTerms = try pendingIDs("refusal")
-                for term in refTerms {
-                    let rows: [SyncRefusal] = try queryOnQueue(
-                        "SELECT term, created_at FROM learning_refusals WHERE term = ? COLLATE NOCASE LIMIT 1;",
-                        bind: { bind(term, at: 1, $0) }
-                    ) { statement in
-                        SyncRefusal(term: column(0, statement), createdAt: sqlite3_column_double(statement, 1))
+                if !refTerms.isEmpty {
+                    var refusalsByKey: [String: SyncRefusal] = [:]
+                    for start in stride(from: 0, to: refTerms.count, by: batchChunkSize) {
+                        let chunk = Array(refTerms[start..<min(refTerms.count, start + batchChunkSize)])
+                        let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                        let rows: [SyncRefusal] = try queryOnQueue(
+                            "SELECT term, created_at FROM learning_refusals WHERE term IN (\(marks));",
+                            cache: false,
+                            bind: { statement in
+                                for (offset, term) in chunk.enumerated() { bind(term, at: Int32(offset + 1), statement) }
+                            }
+                        ) { statement in
+                            SyncRefusal(term: column(0, statement), createdAt: sqlite3_column_double(statement, 1))
+                        }
+                        for row in rows { refusalsByKey[row.term.lowercased()] = row }
                     }
-                    if let row = rows.first {
-                        refusals.append(row)
-                    } else {
-                        try clearOutboxOnQueue(entityType: "refusal", entityID: term)
+                    var orphaned: [String] = []
+                    for term in refTerms {
+                        if let row = refusalsByKey[term.lowercased()] {
+                            refusals.append(row)
+                        } else {
+                            orphaned.append(term)
+                        }
                     }
+                    if !orphaned.isEmpty { try clearMissingOutbox(entityType: "refusal", ids: orphaned) }
+                    remaining = max(0, remaining - refusals.count)
                 }
-                remaining = max(0, remaining - refusals.count)
             }
 
             var apiCalls: [SyncApiCall] = []
             if remaining > 0 {
                 let callIDs = try pendingIDs("api_call")
-                for id in callIDs {
-                    let rows: [SyncApiCall] = try queryOnQueue(
-                        """
-                        SELECT id, created_at, api, model, audio_seconds, input_tokens, cached_tokens, output_tokens,
-                            cost_usd, latency_ms, succeeded, fallback_from_api, fallback_stage, fallback_reason,
-                            failure_cause, retry_of
-                        FROM api_usage WHERE id = ?;
-                        """,
-                        bind: { bind(id, at: 1, $0) }
-                    ) { statement in
-                        SyncApiCall(
-                            id: column(0, statement),
-                            createdAt: sqlite3_column_double(statement, 1),
-                            api: column(2, statement),
-                            model: column(3, statement),
-                            audioSeconds: sqlite3_column_double(statement, 4),
-                            inputTokens: Int(sqlite3_column_int64(statement, 5)),
-                            cachedTokens: Int(sqlite3_column_int64(statement, 6)),
-                            outputTokens: Int(sqlite3_column_int64(statement, 7)),
-                            costUSD: sqlite3_column_type(statement, 8) == SQLITE_NULL
-                                ? nil : sqlite3_column_double(statement, 8),
-                            latencyMs: Int(sqlite3_column_int64(statement, 9)),
-                            succeeded: sqlite3_column_int(statement, 10) != 0,
-                            fallbackFromAPI: optionalColumn(11, statement),
-                            fallbackStage: optionalColumn(12, statement),
-                            fallbackReason: optionalColumn(13, statement),
-                            failureCause: optionalColumn(14, statement),
-                            retryOf: optionalColumn(15, statement)
-                        )
+                if !callIDs.isEmpty {
+                    var callsByID: [String: SyncApiCall] = [:]
+                    for start in stride(from: 0, to: callIDs.count, by: batchChunkSize) {
+                        let chunk = Array(callIDs[start..<min(callIDs.count, start + batchChunkSize)])
+                        let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                        let rows: [SyncApiCall] = try queryOnQueue(
+                            """
+                            SELECT id, created_at, api, model, audio_seconds, input_tokens, cached_tokens, output_tokens,
+                                cost_usd, latency_ms, succeeded, fallback_from_api, fallback_stage, fallback_reason,
+                                failure_cause, retry_of
+                            FROM api_usage WHERE id IN (\(marks));
+                            """,
+                            cache: false,
+                            bind: { statement in
+                                for (offset, id) in chunk.enumerated() { bind(id, at: Int32(offset + 1), statement) }
+                            }
+                        ) { statement in
+                            SyncApiCall(
+                                id: column(0, statement),
+                                createdAt: sqlite3_column_double(statement, 1),
+                                api: column(2, statement),
+                                model: column(3, statement),
+                                audioSeconds: sqlite3_column_double(statement, 4),
+                                inputTokens: Int(sqlite3_column_int64(statement, 5)),
+                                cachedTokens: Int(sqlite3_column_int64(statement, 6)),
+                                outputTokens: Int(sqlite3_column_int64(statement, 7)),
+                                costUSD: sqlite3_column_type(statement, 8) == SQLITE_NULL
+                                    ? nil : sqlite3_column_double(statement, 8),
+                                latencyMs: Int(sqlite3_column_int64(statement, 9)),
+                                succeeded: sqlite3_column_int(statement, 10) != 0,
+                                fallbackFromAPI: optionalColumn(11, statement),
+                                fallbackStage: optionalColumn(12, statement),
+                                fallbackReason: optionalColumn(13, statement),
+                                failureCause: optionalColumn(14, statement),
+                                retryOf: optionalColumn(15, statement)
+                            )
+                        }
+                        for row in rows { callsByID[row.id] = row }
                     }
-                    if let row = rows.first {
-                        apiCalls.append(row)
-                    } else {
-                        try clearOutboxOnQueue(entityType: "api_call", entityID: id)
+                    var orphaned: [String] = []
+                    for id in callIDs {
+                        if let row = callsByID[id] {
+                            apiCalls.append(row)
+                        } else {
+                            orphaned.append(id)
+                        }
                     }
+                    if !orphaned.isEmpty { try clearMissingOutbox(entityType: "api_call", ids: orphaned) }
                 }
             }
 
@@ -1923,20 +2036,47 @@ public final class HistoryStore: @unchecked Sendable {
         }
     }
 
-    private func run(_ sql: String, bind: (OpaquePointer?) -> Void) throws {
-        try queue.sync { try runOnQueue(sql, bind: bind) }
-    }
-
-    private func runOnQueue(_ sql: String, bind: (OpaquePointer?) -> Void) throws {
+    private func withPreparedStatement<T>(
+        _ sql: String,
+        cache: Bool = true,
+        body: (OpaquePointer?) throws -> T
+    ) throws -> T {
+        if cache, let cached = statementCache[sql] {
+            sqlite3_reset(cached)
+            sqlite3_clear_bindings(cached)
+            defer {
+                sqlite3_reset(cached)
+                sqlite3_clear_bindings(cached)
+            }
+            return try body(cached)
+        }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
             throw StoreError.message(String(cString: sqlite3_errmsg(db)))
         }
+        if cache, let prepared = statement {
+            statementCache[sql] = prepared
+            defer {
+                sqlite3_reset(prepared)
+                sqlite3_clear_bindings(prepared)
+            }
+            return try body(prepared)
+        }
         defer { sqlite3_finalize(statement) }
-        bind(statement)
-        let code = sqlite3_step(statement)
-        guard code == SQLITE_DONE else {
-            throw StoreError.message(String(cString: sqlite3_errmsg(db)))
+        return try body(statement)
+    }
+
+    private func run(_ sql: String, bind: (OpaquePointer?) -> Void) throws {
+        try queue.sync { try runOnQueue(sql, bind: bind) }
+    }
+
+    private func runOnQueue(_ sql: String, cache: Bool = true, bind: (OpaquePointer?) -> Void) throws {
+        try withPreparedStatement(sql, cache: cache) { statement in
+            bind(statement)
+            let code = sqlite3_step(statement)
+            guard code == SQLITE_DONE else {
+                throw StoreError.message(String(cString: sqlite3_errmsg(db)))
+            }
         }
     }
 
@@ -1950,25 +2090,23 @@ public final class HistoryStore: @unchecked Sendable {
 
     private func queryOnQueue<T>(
         _ sql: String,
+        cache: Bool = true,
         bind: (OpaquePointer?) -> Void = { _ in },
         map: (OpaquePointer?) throws -> T
     ) throws -> [T] {
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-            throw StoreError.message(String(cString: sqlite3_errmsg(db)))
+        try withPreparedStatement(sql, cache: cache) { statement in
+            bind(statement)
+            var rows: [T] = []
+            var code = sqlite3_step(statement)
+            while code == SQLITE_ROW {
+                rows.append(try map(statement))
+                code = sqlite3_step(statement)
+            }
+            guard code == SQLITE_DONE else {
+                throw StoreError.message(String(cString: sqlite3_errmsg(db)))
+            }
+            return rows
         }
-        defer { sqlite3_finalize(statement) }
-        bind(statement)
-        var rows: [T] = []
-        var code = sqlite3_step(statement)
-        while code == SQLITE_ROW {
-            rows.append(try map(statement))
-            code = sqlite3_step(statement)
-        }
-        guard code == SQLITE_DONE else {
-            throw StoreError.message(String(cString: sqlite3_errmsg(db)))
-        }
-        return rows
     }
 
     private func transaction<T>(interactive: Bool = false, _ operation: () throws -> T) throws -> T {

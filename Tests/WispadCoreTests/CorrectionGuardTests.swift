@@ -19,7 +19,7 @@ struct CorrectionGuardTests {
         let system = CorrectionPrompt.system
         #expect(system.contains("« j'sais » → « je sais »"))
         #expect(system.contains("« d'faire » → « de faire »"))
-        #expect(system.contains("Le registre demandé plus bas décide des contractions familières et des négations"))
+        #expect(system.contains("7. Modes (selon `Mode` utilisateur ; applique à toute la dictée)"))
     }
 
     @Test func visibleConversationIsSentAsContextOnly() {
@@ -28,7 +28,7 @@ struct CorrectionGuardTests {
         #expect(text.contains("Conversation visible dans la fenêtre (derniers messages, du plus ancien au plus récent ; jamais à recopier"))
         #expect(text.contains("On trie les barrettes DDR3 de 16 Go."))
         #expect(!CorrectionPrompt.userText(CorrectionRequest(transcript: "Ajoute 18 barrettes.")).contains("Conversation visible"))
-        #expect(CorrectionPrompt.system.contains("il n'ajoute jamais un mot, un nom ou un chiffre qui n'a pas été prononcé"))
+        #expect(CorrectionPrompt.system.contains("Ne recopie jamais le contexte ; si une sélection est donnée, la dictée la remplace."))
         // Recopier la conversation visible est refusé comme pour le texte voisin.
         let heard = "Bonjour."
         let copied = "Bonjour. On trie les barrettes DDR3 de seize gigas ce matin avant midi."
@@ -37,18 +37,13 @@ struct CorrectionGuardTests {
 
     @Test func misheardNumberBeforeAUnitNeedsConfirmation() {
         let system = CorrectionPrompt.system
-        #expect(system.contains("Juste devant une unité ou une quantité"))
-        #expect(system.contains("giga, gigas, Go, méga, MHz, GHz, To, euros, %, barrettes"))
-        #expect(system.contains("« c'est » peut être seize"))
-        #expect(system.contains("« sans » cent"))
-        #expect(system.contains("« vin » vingt"))
-        #expect(system.contains("« cette » sept"))
-        #expect(system.contains("« huître » huit"))
-        #expect(system.contains("dictée précédente, la conversation visible ou le texte voisin"))
-        #expect(system.contains("seize gigas"))
-        #expect(system.contains("« c'est gigas » s'écrit « 16 gigas »"))
-        #expect(system.contains("« sans euros » s'écrit « 100 euros »"))
-        #expect(system.contains("Sans cette confirmation, garde le mot transcrit"))
+        #expect(system.contains("Devant unité (`giga`, `Go`, `MHz`, `To`, `euros`, `%`, `barrettes`)"))
+        #expect(system.contains("« c'est »=16"))
+        #expect(system.contains("« sans »=100"))
+        #expect(system.contains("« vin »=20"))
+        #expect(system.contains("« cette »=7"))
+        #expect(system.contains("« huître »=8"))
+        #expect(system.contains("chiffre seulement si déjà confirmé par contexte ; sinon garde le mot transcrit"))
     }
 
     @Test func hearingFixesAndSpokenReferencesStay() {
@@ -119,11 +114,10 @@ struct CorrectionGuardTests {
     }
 
     @Test func addressedInstructionStaysAndALoneBulletBecomesASentence() {
-        let system = CorrectionPrompt.system(for: CorrectionRequest(transcript: "x", structureDictation: true))
-        #expect(system.contains("pas une commande de mise en page"))
-        #expect(system.contains("« OK, ajoute à la liste »"))
-        #expect(system.contains("« mets dans la liste »"))
-        #expect(system.contains("« rajoute »"))
+        let request = CorrectionRequest(transcript: "x", structureDictation: true)
+        let system = CorrectionPrompt.system(for: request)
+        #expect(system.contains("garde `OK, ajoute à la liste` en texte"))
+        #expect(CorrectionPrompt.userText(request).contains("listes=oui"))
         let heard = "OK, ajoute à la liste dix-huit modules de seize gigas."
         #expect(DictationStructure.collapseLoneItem("- OK, ajoute à la liste 18 modules de 16 gigas.", transcript: heard) == "OK, ajoute à la liste 18 modules de 16 gigas.")
         #expect(DictationStructure.collapseLoneItem("1. Préparer le bac nord.", transcript: "Préparer le bac nord.") == "Préparer le bac nord.")
@@ -206,9 +200,11 @@ struct ShortDictationGuardTests {
         let hints = RecognitionHints.keyterms(dictionary: [], context: [])
         #expect(hints == KeytermList.sanitize(TechVocabulary.all))
         #expect(!hints.contains("abliterated"))
-        let user = CorrectionPrompt.userText(CorrectionRequest(transcript: "x"))
-        #expect(user.contains("abliterated"))
-        #expect(user.contains("Hugging Face"))
+        // Opt V3.1 place le vocabulaire technique dans le préfixe système pour maximiser le cache.
+        #expect(CorrectionPrompt.system.contains("abliterated"))
+        #expect(CorrectionPrompt.system.contains("Hugging Face"))
+        #expect(CorrectionPrompt.englishSystem.contains("abliterated"))
+        #expect(CorrectionPrompt.englishSystem.contains("Hugging Face"))
     }
 
     /// Le 28 octobre 2026 : « envoie-le » dans le fichier, « envoie-lui » en direct, et la correction a écrit

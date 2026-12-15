@@ -685,7 +685,7 @@ enum DesignPreview {
         CleanupModel.deepSeekAccount: ["deepseek-flash", "deepseek-chat", "deepseek-reasoner"],
         ProviderID.openAI.rawValue: ["gpt-5.4-mini", "gpt-5.6-luna", "gpt-5.4", "gpt-5.4-nano", "gpt-4.1-mini", "gpt-4.1-nano",
                                      "gpt-4o-mini", "o3-mini", "gpt-5.4-pro", "gpt-4o-mini-transcribe", "text-embedding-3-small"],
-        ProviderID.xai.rawValue: ["grok-4.7", "grok-4.7-fast-non-reasoning", "grok-4.6", "grok-3-mini"]
+        ProviderID.xai.rawValue: ["grok-4.20-0309-non-reasoning", "grok-4.7", "grok-4.7-fast-non-reasoning", "grok-4.6", "grok-3-mini"]
     ]
 
     /// Panneau « Personnaliser » du Profil, hors écran, rendu à sa taille.

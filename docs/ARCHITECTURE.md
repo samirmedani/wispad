@@ -90,9 +90,16 @@ est faux, ou quand l'utilisateur rejoue la configuration depuis Réglages (`repl
    en cours (`DictationCoordinator.keyboardLost`) ; elle revient avec l'autorisation. Ses frontières macOS
    (création, coupure, autorisations, état des touches) passent par `KeyboardTapSystem`, remplacé dans
    `KeyboardTapPermissionTests`.
-2. `DictationCoordinator.begin` vérifie la clé du fournisseur de voix, lit l'app au premier plan et lance en
-   parallèle la lecture du champ actif (`ContextProbe`) et, si la correction et le réglage le permettent, de la
+2. `DictationCoordinator.begin` vérifie la clé du fournisseur de voix, préchauffe les hôtes TLS actifs via
+   `AppModel.prewarmConnections` (`TextCleaner.prewarm`, 0 USD, borné à une requête `HEAD` toutes les 60 s par hôte),
+   lit l'app au premier plan et lance en parallèle la lecture du champ actif (`ContextProbe`, dont l'attente de 150 ms
+   chevauche l'autorisation et l'ouverture du micro) ainsi que, si la correction et le réglage le permettent, celle de la
    conversation visible (`WindowTextProbe`). Puis il affiche la bulle et ouvre le micro (`AudioCapture`).
+   Pendant l'écoute, les niveaux du spectre à 60–120 Hz mettent à jour un conteneur `@Observable` isolé (`SpectrumMeter`)
+   observé par `LiveSpectrum` seul, sans invalider `DictationCoordinator`. Lorsque le matériel le permet (`supportsPCMWithRMS`),
+   `AudioCapture` partage son niveau RMS déjà calculé sur `onPCMWithRMS` avec `LocalHearingSession` (macOS 26+ :
+   `SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .processLifetime)` et tampons `AVAudioPCMBuffer`
+   réutilisés).
    Le démarrage est surveillé : délai de `audio.start`, puis premier paquet attendu, un redémarrage sur un moteur
    neuf (même délai), puis abandon expliqué dans la bulle (règle `MicrophoneStartWatch`, WispadCore). Au lancement,
    `AudioCapture.preloadComponents` charge, sur sa propre file, la liste des composants audio de macOS (service
@@ -102,16 +109,25 @@ est faux, ou quand l'utilisateur rejoue la configuration depuis Réglages (`repl
    (`onInterruption`) : le coordinateur termine alors la dictée avec l'audio déjà reçu. Il en fait autant si l'accès
    au micro est retiré pendant l'écoute (`AppDependencies.microphoneAuthorized`, relu chaque seconde pendant
    l'écoute seulement). Autorisations retirées ou rendues : `PermissionRevocationTests`.
-3. Le flux en direct (`LiveSpeechSession`) reçoit l'audio dès que le champ actif est lu (150 ms au plus), et
-   l'audio est aussi enregistré ; à chaque pause, une correction est préparée (`DictationCoordinator+EarlyCorrection`).
+3. Le flux en direct (`LiveSpeechSession`, seuil VAD `0.25`) reçoit l'audio dès que le champ actif est lu (150 ms au
+   plus), et l'audio est aussi enregistré ; à chaque pause, une correction est préparée (`DictationCoordinator+EarlyCorrection`).
 4. `endCapture` ferme le micro ; un `FinishJob` termine la dictée en arrière-plan.
 5. `DictationCoordinator+Transcription` choisit le texte retenu : flux, enregistrement complet
-   (`TranscriptEquivalence`, mots du fichier reportés par `CorrectionPatch`) ou relais ; le fichier part chez le
-   fournisseur (`BatchTranscriber`). À l'arrêt, `prepareCorrectionAtRelease` lance déjà la correction de ce que le
-   flux a affiché ; la fin de dictée la prend si le texte final est équivalent. `FileLedger.completion` expose le fichier déjà revenu : dans ce cas, le choix
-   précède la correction, sans appel spéculatif devenu inutile. Sans réponse, l'audio reste dans l'historique pour Retranscrire. Le texte passe par `FranglaisNormalizer` avant et après la correction.
-6. `TextCleaner` corrige (consigne `CorrectionPrompt`, puis `FidelityGuard`, puis `DateTimeWriter`, puis
-   `DictationStructure`) ; une consigne sur la sélection passe par `TextCleaner.transform`, sans garde-fou.
+   (`TranscriptEquivalence`, mots du fichier reportés par `CorrectionPatch`) ou relais. Avec une seconde écoute sur le Mac
+   (`LocalHearingSession`), le consensus hybride (`TranscriptConsensus.shouldSkipBatch`) attend la fin du flux et celle de
+   `LocalHearing` : si la fin de flux est fiable et le score Jaccard LCS normalisé atteint `0,65`, la vérification fichier
+   est sautée (0 octet envoyé). Sinon — ou en l'absence de seconde écoute locale, en parallèle — le fichier part chez le
+   fournisseur (`BatchTranscriber`, compressé en FLAC sans perte avec repli WAV, et `format=false` côté xAI en anglais).
+   Si flux et fichier cloud reviennent tous deux vides ou échouent alors que la seconde écoute sur le Mac a des mots, elle
+   sauve la dictée (source `.local`, raison `.localRescue`). Quand flux et fichier cloud ont tous deux abouti et concordent
+   sur un passage, `LocalHearing.divergences(..., agreedWith:)` écarte les divergences locales contraires sur ce passage.
+   À l'arrêt, `prepareCorrectionAtRelease` lance déjà la correction de ce que le flux a affiché ; la fin de dictée la
+   prend si le texte final est équivalent. `FileLedger.completion` expose le fichier déjà revenu : dans ce cas, le choix
+   précède la correction, sans appel spéculatif devenu inutile. Sans réponse, l'audio reste dans l'historique pour
+   Retranscrire. Le texte passe par `FranglaisNormalizer` avant et après la correction.
+6. `TextCleaner` corrige en streaming SSE avec bascule au bout de 1,35 s sans premier jeton (consigne `CorrectionPrompt`,
+   modèle xAI par défaut `grok-4.20-0309-non-reasoning`, puis `FidelityGuard`, `DateTimeWriter`, `DictationStructure`) ; une
+   consigne sur la sélection passe par `TextCleaner.transform`, sans garde-fou.
    `FidelityGuard` juge la ressemblance à l'oreille (homophones, lettres épelées, nombres) avec `PhoneticKey`, et
    reconnaît une date ou une heure réécrite à ses nombres (`MomentReading`) ; il retire une année non dite
    (`DateTimeWriter.removingUnspokenYears`). Le format choisi (`DictationDateFormat`, dans `CorrectionRequest.dateFormat`)
@@ -259,11 +275,13 @@ le défilement fait passer à l'écran ne doit être recalculé :
 - **Survol** : état local de la ligne ; pas de masque par ligne, le fond de carte et le fond de survol ont sa forme.
 - **Recherche** : appliquée 150 ms après la dernière frappe (`appliedQuery`), tout de suite quand on l'efface.
 
-Ces caches sont en mémoire seulement, bornés, et vidés avec l'app. Ils suivent `AppModel.history`
-(`HistoryRowCache.follow`, à chaque changement) : une dictée supprimée en sort, une dictée modifiée y sera recalculée,
-et une dictée relue à l'identique (l'historique est relu après chaque dictée) y remplace sa copie. Ni texte supprimé
-ni seconde copie de l'historique n'y restent. `HistoryRenderingObserver` permet aux tests et à la sonde de compter
-les lignes évaluées.
+Ces caches sont en mémoire seulement, bornés, et vidés avec l'app. Après chaque dictée, livraison, retranscription ou
+purge audio, `AppModel` met à jour `history` de façon incrémentale (`upsertHistoryRecord`, `updateHistoryDelivery`,
+`updateHistoryTranscript`) au lieu de relire toute la table SQLite ; la purge périodique ou post-dictée
+(`purgeAudioOffMain`) exécute `stat` et la suppression des fichiers sur `BlockingQueue` (`wispad.audio-purge`).
+Ils suivent `AppModel.history` (`HistoryRowCache.follow`, à chaque changement) : une dictée supprimée en sort, une
+dictée modifiée y sera recalculée, et une dictée relue y remplace sa copie. Ni texte supprimé ni seconde copie de
+l'historique n'y restent. `HistoryRenderingObserver` permet aux tests et à la sonde de compter les lignes évaluées.
 
 ## Écran Fournisseurs
 

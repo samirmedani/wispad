@@ -160,7 +160,7 @@ curseur : messagerie, e-mail, éditeur de code, terminal, navigateur.
 
 - **Transcription en direct** pendant que tu parles, et correction préparée à chaque pause : le texte se colle sans
   attendre à la fin.
-- **Vérification sur l'enregistrement complet** (réglable) pour fiabiliser les fins de phrase et les mots techniques.
+- **Vérification sur l'enregistrement complet** (réglable) pour fiabiliser les fins de phrase et les mots techniques, avec envoi sans perte en FLAC et évitement automatique quand l'écoute locale du Mac confirme déjà le direct.
 - **Relais en cas de panne** : si un fournisseur ne répond pas, la même demande part chez un autre qui a une clé ;
   le spectre passe au vert pendant le relais.
 - **Rien n'est perdu** : sans connexion ou en cas d'erreur, l'audio reste dans l'historique pour **Retranscrire** ;

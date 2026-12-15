@@ -36,17 +36,39 @@ final class HotkeyMonitor: HotkeyControl {
         self.model = model
         let tap = KeyboardTap(
             deliver: { [weak self] output in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.receive(output) } }
-            },
-            unavailable: { [weak self] in
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        self?.model?.statusBanner = String(localized: "Autorise la surveillance des entrées pour le raccourci global.")
+                // « Coller la dernière dictée » : un seul saut @MainActor direct au lieu de passer par DispatchQueue.main puis Task.
+                if output.pasteLast, output.effects.isEmpty, output.capturedKeyCode == nil, !output.cancel {
+                    Task(priority: .userInitiated) { @MainActor [weak self] in
+                        await self?.model?.coordinator.pasteLastDictation()
+                    }
+                    return
+                }
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { self?.receive(output) }
+                } else {
+                    DispatchQueue.main.async(qos: .userInteractive) {
+                        MainActor.assumeIsolated { self?.receive(output) }
                     }
                 }
             },
+            unavailable: { [weak self] in
+                let notify: @MainActor () -> Void = {
+                    self?.model?.statusBanner = String(localized: "Autorise la surveillance des entrées pour le raccourci global.")
+                }
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated(notify)
+                } else {
+                    DispatchQueue.main.async(qos: .userInteractive) { MainActor.assumeIsolated(notify) }
+                }
+            },
             lost: { [weak self] permissions in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.keyboardLost(permissions) } }
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { self?.keyboardLost(permissions) }
+                } else {
+                    DispatchQueue.main.async(qos: .userInteractive) {
+                        MainActor.assumeIsolated { self?.keyboardLost(permissions) }
+                    }
+                }
             }
         )
         self.tap = tap

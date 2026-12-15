@@ -465,9 +465,18 @@ fermeture compte.
 ## Transcription
 
 Toujours chez un fournisseur, au choix dans Fournisseurs › Modèles › Voix : xAI `grok-voice-transcribe-2.0` (recommandé) ou OpenAI
-`gpt-live-transcribe`, en direct pendant l'écoute. Par défaut, l'enregistrement complet est aussi transcrit à la fin
-(« Vérifier chaque dictée sur l'enregistrement complet », environ 0,0005 $ de plus) :
+`gpt-live-transcribe`, en direct pendant l'écoute (seuil de silence VAD à `0,25`, connexions TLS préchauffées sans coût au
+début de l'écoute). Par défaut, l'enregistrement complet peut aussi être vérifié à la fin (« Vérifier chaque dictée sur
+l'enregistrement complet », envoyé compressé en FLAC sans perte avec repli WAV ; côté xAI en anglais, la remise en
+forme serveur `format=false` reste désactivée) :
 
+- **consensus hybride** (macOS 26+ avec seconde écoute sur le Mac installée) : lorsque la fin du flux est fiable et
+  concorde suffisamment avec la seconde écoute locale (score Jaccard LCS normalisé ≥ 0,65), Wispad évite d'envoyer
+  l'enregistrement (0 octet envoyé, 0 ms d'attente fichier) ; en cas de doute ou d'écart, l'enregistrement part
+  aussitôt chez le fournisseur ;
+- **secours local sur transcription cloud vide** : si le flux et l'enregistrement cloud reviennent tous deux vides (ou en
+  échec) sur une parole audible alors que la seconde écoute sur le Mac a entendu des mots, Wispad récupère ce texte au
+  lieu d'échouer vide ;
 - même texte (casse, accents, ponctuation, hésitations, nombres en lettres ou en chiffres, unités, élisions,
   en français comme en anglais) : le flux est gardé, sa correction déjà lancée est collée ;
 - texte différent : celui du fichier est corrigé et collé, le flux sert d'« autre écoute » à la correction et reste
@@ -578,12 +587,15 @@ passe aussi par le moteur de dictée d'Apple, entièrement sur le Mac : rien ne 
 téléchargé. Il ne sert qu'avec macOS 26 ou plus récent, une langue réglée sur français ou anglais, la correction
 active et le modèle d'Apple déjà installé pour cette langue ; sinon Wispad dicte exactement comme avant.
 
-- Le moteur d'Apple clôt ses phrases à chaque pause de 0,3 s ; au relâchement, la correction attend sa dernière
-  phrase au plus 0,25 s (0,003 à 0,21 s mesuré), pendant la lecture du contexte. Il se ferme 10 s après l'arrêt, ou
-  aussitôt si la dictée est annulée.
-- Seule la transcription du fournisseur est corrigée et collée. La correction reçoit en plus les passages où la
-  seconde écoute a entendu d'autres mots courants, une ligne par passage avec un mot de contexte de chaque côté, et
-  la consigne de ne prendre la version de la seconde écoute que si celle de la transcription n'a pas de sens.
+- Le moteur d'Apple retient son modèle pour la durée du processus (priorité élevée, sans réallouer ses tampons audio à
+  chaque paquet) et clôt ses phrases à chaque pause de 0,3 s ; au relâchement, la correction attend sa dernière phrase au
+  plus 0,25 s (0,003 à 0,21 s mesuré), pendant la lecture du contexte. Il se ferme 10 s après l'arrêt, ou aussitôt si
+  la dictée est annulée.
+- Seule la transcription du fournisseur est corrigée et collée (hors secours cloud vide). La correction reçoit en plus
+  les passages où la seconde écoute a entendu d'autres mots courants, une ligne par passage avec un mot de contexte de
+  chaque côté, et la consigne de ne prendre la version de la seconde écoute que si celle de la transcription n'a pas de
+  sens. Si flux et fichier cloud ont tous deux abouti et concordent sur un passage, la seconde écoute locale n'est plus
+  proposée contre ce passage.
 - Ne deviennent jamais un passage : un nom propre, une marque ou un terme technique de la transcription (capitale
   hors début de phrase, capitale intérieure, chiffre, mot du dictionnaire ou du vocabulaire technique, mot anglais
   inconnu en français comme « repo »), un nombre ou une unité, un simple accord (« fonctionne » / « fonctionnent »),
@@ -600,15 +612,17 @@ plus élevé sur les seules dictées concernées.
 
 ## Correction
 
-- Automatique : deux services au plus, DeepSeek (`deepseek-flash`, sans raisonnement) d'abord s'il a une clé.
-  Voix chez xAI : relais OpenAI `gpt-5.4-mini` s'il a une clé, sinon le modèle de correction de xAI. Voix chez
-  OpenAI : DeepSeek seul s'il a une clé, sinon le modèle de correction d'OpenAI. 2,5 s chacun, 4 s pour un service
-  seul, plus 1 s par 800 caractères dictés. Au-delà, le texte transcrit est inséré tel quel (avec les seules
-  commandes explicites de mise en page).
+- Automatique : deux services au plus, DeepSeek (`deepseek-flash`, sans raisonnement) d'abord s'il a une clé ; en
+  streaming SSE, une route qui tarde plus de 1,35 s à livrer son premier jeton bascule aussitôt sur le relais suivant.
+  Voix chez xAI : relais OpenAI `gpt-5.4-mini` s'il a une clé, sinon le modèle de correction par défaut de xAI (`grok-4.20-0309-non-reasoning`,
+  Grok 4.20). Voix chez OpenAI : DeepSeek seul s'il a une clé, sinon le modèle de correction d'OpenAI. 2,5 s chacun, 4 s
+  pour un service seul, plus 1 s par 800 caractères dictés. Au-delà, le texte transcrit est inséré tel quel (avec les
+  seules commandes explicites de mise en page).
 - Modèle au choix (Fournisseurs › Modèles › Correction) : « Automatique » par défaut (sa carte dit le modèle qu'il
   prend maintenant), ou n'importe quel modèle de texte d'une clé active DeepSeek, OpenAI ou xAI. Le sélecteur a un
   groupe par fournisseur : ses modèles recommandés en cartes (`deepseek-flash`, `gpt-5.4-mini`, `gpt-5.6-luna`,
-  `grok-4.7`, sous un nom lisible : DeepSeek Flash, GPT-5.4 mini, GPT-5.6 Luna, Grok 4.7), puis « Tous les modèles …
+  `grok-4.20-0309-non-reasoning`, `grok-4.7`, sous un nom lisible : DeepSeek Flash, GPT-5.4 mini, GPT-5.6 Luna,
+  Grok 4.20, Grok 4.7), puis « Tous les modèles …
   (N) », une liste dépliable rangée en Rapides, Équilibrés et Lents ; « Chercher un modèle » filtre tous les groupes
   par nom. La liste vient du fournisseur (« /models »), lue quand la clé est active et relue au plus une fois par
   jour, celle du modèle local à chaque ouverture du sélecteur ; sans réponse, les modèles recommandés restent
@@ -1050,7 +1064,7 @@ Chaque mot garde, sur ce Mac, qui l'a ajouté :
   suffit (cas net, ou modèle de correction sans réponse) ; sinon le modèle de correction qui a répondu (sans clé
   TypeSafe ou sans réponse de Jev, ou mot douteux pour Jev). Le fournisseur et le modèle notés sont ceux de l'appel
   qui a tranché : la route de correction qui a répondu (DeepSeek `deepseek-flash`, OpenAI `gpt-5.4-mini`, xAI
-  `grok-4.7`…), ou pour Jev le modèle annoncé par sa réponse. Après un changement de clé ou de fournisseur, les mots
+  `grok-4.20-0309-non-reasoning`…), ou pour Jev le modèle annoncé par sa réponse. Après un changement de clé ou de fournisseur, les mots
   suivants portent le nouveau modèle, les anciens gardent le leur.
 - **« Voir » dans la bulle** ne fait pas du mot un mot « Toi » : le juge l'avait déjà ajouté.
   Le terme reste comme avec le silence ou ✕ ; « Retirer » le retire. La confirmation est notée et

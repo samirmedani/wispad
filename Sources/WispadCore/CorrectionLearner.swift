@@ -94,10 +94,16 @@ public enum CorrectionLearner {
     static func replacements(_ old: [String], _ new: [String], oneSided: Bool = false) -> [Hunk] {
         let n = old.count, m = new.count
         guard n > 0, m > 0, n * m <= 250_000 else { return [] }
-        var table = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
+        let strideWidth = m + 1
+        var table = [Int](repeating: 0, count: (n + 1) * strideWidth)
         for i in stride(from: n - 1, through: 0, by: -1) {
+            let row = i * strideWidth
+            let nextRow = row + strideWidth
+            let oldWord = old[i]
             for j in stride(from: m - 1, through: 0, by: -1) {
-                table[i][j] = old[i] == new[j] ? table[i + 1][j + 1] + 1 : max(table[i + 1][j], table[i][j + 1])
+                table[row + j] = oldWord == new[j]
+                    ? table[nextRow + j + 1] + 1
+                    : max(table[nextRow + j], table[row + j + 1])
             }
         }
         var hunks: [Hunk] = []
@@ -111,7 +117,7 @@ public enum CorrectionLearner {
             if i < n, j < m, old[i] == new[j] {
                 flush()
                 i += 1; j += 1
-            } else if j < m, i == n || table[i][j + 1] >= table[i + 1][j] {
+            } else if j < m, i == n || table[i * strideWidth + j + 1] >= table[(i + 1) * strideWidth + j] {
                 if current == nil { current = Hunk(oldStart: i, oldEnd: i, oldWords: [], newWords: [], newStart: j) }
                 current?.newWords.append(new[j])
                 j += 1

@@ -560,7 +560,7 @@ private struct OverlayGlass<S: InsettableShape>: ViewModifier {
     }
 }
 
-/// Lit le spectre lui-même : seul ce petit morceau se redessine à 60 Hz.
+/// Lit le spectre lui-même : seul ce petit morceau se redessine à la cadence du spectre.
 struct LiveSpectrum: View {
     @Environment(AppModel.self) private var model
     @Environment(\.bubbleStyle) private var style
@@ -569,7 +569,7 @@ struct LiveSpectrum: View {
     var body: some View {
         let coordinator = model.coordinator
         let tint = coordinator.relay == nil ? OverlayStyle.red : OverlayStyle.relay
-        SpectrumBars(levels: coordinator.spectrum, color: tint.opacity(coordinator.isListening ? 1 : 0.45),
+        SpectrumBars(levels: coordinator.spectrumMeter.levels, color: tint.opacity(coordinator.isListening ? 1 : 0.45),
                      scale: PillMetrics.of(style, size: size).spectrumScale)
             .lensHalo()
     }
@@ -597,6 +597,33 @@ private struct LensHalo: ViewModifier {
     }
 }
 
+/// Dessin de spectre sans allocation de tableau `[Float]` ni multiples `Path` par image.
+private struct SpectrumCanvas: View {
+    var count: Int
+    var color: Color
+    var scale: CGFloat
+    var levelAt: (Int) -> Float
+
+    var body: some View {
+        let barWidth = SpectrumBars.barWidth * scale
+        let minimumHeight = SpectrumBars.minimumHeight * scale
+        let spacing = SpectrumBars.spacing * scale
+        let corner = CGSize(width: barWidth / 2, height: barWidth / 2)
+        Canvas { context, size in
+            var path = Path()
+            var x: CGFloat = 0
+            for index in 0..<count {
+                let height = minimumHeight + CGFloat(min(1, max(0, levelAt(index)))) * (size.height - minimumHeight)
+                let bar = CGRect(x: x, y: (size.height - height) / 2, width: barWidth, height: height)
+                path.addRoundedRect(in: bar, cornerSize: corner)
+                x += barWidth + spacing
+            }
+            context.fill(path, with: .color(self.color))
+        }
+        .frame(width: SpectrumBars.width(count: count) * scale, height: SpectrumBars.height * scale)
+    }
+}
+
 /// Spectre symétrique : graves au centre, aigus sur les bords.
 struct SpectrumBars: View {
     var levels: [Float]
@@ -610,19 +637,8 @@ struct SpectrumBars: View {
     static let minimumHeight: CGFloat = 3
 
     var body: some View {
-        let count = levels.count
-        let barWidth = Self.barWidth * scale
-        let minimumHeight = Self.minimumHeight * scale
-        Canvas { context, size in
-            var x: CGFloat = 0
-            for level in self.levels {
-                let height = minimumHeight + CGFloat(min(1, max(0, level))) * (size.height - minimumHeight)
-                let bar = CGRect(x: x, y: (size.height - height) / 2, width: barWidth, height: height)
-                context.fill(Path(roundedRect: bar, cornerRadius: barWidth / 2), with: .color(self.color))
-                x += barWidth + Self.spacing * self.scale
-            }
-        }
-        .frame(width: Self.width(count: count) * scale, height: Self.height * scale)
+        let levels = levels
+        SpectrumCanvas(count: levels.count, color: color, scale: scale) { levels[$0] }
     }
 
     static func width(count: Int) -> CGFloat {
@@ -638,26 +654,31 @@ struct ProcessingBars: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        TimelineView(.animation) { timeline in
-            let levels = Self.levels(at: timeline.date.timeIntervalSinceReferenceDate, reduceMotion: reduceMotion)
-            let idle = style == .glass ? Color.primary.opacity(0.5) : Color.white.opacity(0.55)
-            SpectrumBars(levels: levels, color: model.coordinator.relay == nil ? idle : OverlayStyle.relay.opacity(0.8),
-                         scale: PillMetrics.of(style, size: size).spectrumScale)
-                .lensHalo()
+        let idle = style == .glass ? Color.primary.opacity(0.5) : Color.white.opacity(0.55)
+        let color = model.coordinator.relay == nil ? idle : OverlayStyle.relay.opacity(0.8)
+        let scale = PillMetrics.of(style, size: size).spectrumScale
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            let time = timeline.date.timeIntervalSinceReferenceDate
+            SpectrumCanvas(count: DictationCoordinator.barCount, color: color, scale: scale) { index in
+                Self.level(at: time, index: index, reduceMotion: reduceMotion)
+            }
+            .lensHalo()
         }
     }
 
-    /// Hauteurs de la vague à cet instant. Calcul découpé et typé : Xcode 26 n'arrivait pas à typer l'expression d'un bloc.
-    static func levels(at time: Double, reduceMotion: Bool) -> [Float] {
-        (0..<DictationCoordinator.barCount).map { (index: Int) -> Float in
-            if reduceMotion {
-                let wave: Double = sin(time * 2)
-                return Float(0.22 + 0.08 * wave)
-            }
-            let phase: Double = time * 5.5 - Double(index) * 0.6
-            let wave: Double = (1 + sin(phase)) / 2
-            return Float(0.16 + 0.26 * wave)
+    static func level(at time: Double, index: Int, reduceMotion: Bool) -> Float {
+        if reduceMotion {
+            let wave: Double = sin(time * 2)
+            return Float(0.22 + 0.08 * wave)
         }
+        let phase: Double = time * 5.5 - Double(index) * 0.6
+        let wave: Double = (1 + sin(phase)) / 2
+        return Float(0.16 + 0.26 * wave)
+    }
+
+    /// Hauteurs de la vague à cet instant. Conservé pour compatibilité ; le rendu passe par `level(at:index:reduceMotion:)` sans allouer.
+    static func levels(at time: Double, reduceMotion: Bool) -> [Float] {
+        (0..<DictationCoordinator.barCount).map { level(at: time, index: $0, reduceMotion: reduceMotion) }
     }
 }
 
@@ -901,7 +922,7 @@ struct CountdownBadge: View {
                 .foregroundStyle(closing ? Color.primary : kind.tint)
             // Seul l'anneau se redessine à chaque image ; figé quand le décompte est en pause.
             if let countdown, !closing {
-                TimelineView(.animation(minimumInterval: nil, paused: countdown.isPaused)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: countdown.isPaused)) { timeline in
                     Circle().inset(by: 1)
                         .trim(from: 0, to: CGFloat(countdown.fraction(at: timeline.date)))
                         .stroke(kind.tint.opacity(0.38), style: StrokeStyle(lineWidth: 1, lineCap: .round))
@@ -1053,6 +1074,10 @@ final class OverlayController {
     private var visibilityTask: Task<Void, Never>?
     private var visibilityRecoveries = 0
     nonisolated(unsafe) private var spaceObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var activationObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var occlusionObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var dockObserver: NSObjectProtocol?
+    private var dockCache: (frame: CGRect, shown: Bool, generation: Int, at: Date)?
     /// Avance à chaque changement d'espace (bureau, app en plein écran).
     private(set) var spaceGeneration = 0
     /// Un seul remplacement par espace visité : pas de boucle si un espace refuse aussi le panneau neuf.
@@ -1090,7 +1115,10 @@ final class OverlayController {
     deinit {
         visibilityTask?.cancel()
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let dockObserver { DistributedNotificationCenter.default().removeObserver(dockObserver) }
     }
 
     func install(model: AppModel) {
@@ -1101,17 +1129,36 @@ final class OverlayController {
         panel.contentView = hosting
         content = hosting
         self.panel = panel
+        observeOcclusion(of: panel)
         state.onPillFrameChange = { [weak self] in self?.updateMouse() }
         observe()
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.spaceGeneration += 1
+                self.dockCache = nil
                 // Changement d'espace pendant une dictée : la bulle suit sans attendre la surveillance.
                 self.restoreVisibilityIfNeeded()
             }
+        }
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.dockCache = nil
+                self.restoreVisibilityIfNeeded()
+            }
+        }
+        if let dockObserver { DistributedNotificationCenter.default().removeObserver(dockObserver) }
+        dockObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.dock.prefchanged"), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dockCache = nil }
         }
         knownScreens = screens()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
@@ -1124,6 +1171,15 @@ final class OverlayController {
         // hors du fil principal, pour ne pas retarder la première bulle.
         DispatchQueue.global(qos: .utility).async {
             _ = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+        }
+    }
+
+    private func observeOcclusion(of panel: NSPanel) {
+        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restoreVisibilityIfNeeded() }
         }
     }
 
@@ -1217,13 +1273,13 @@ final class OverlayController {
         panel?.orderOut(nil)
     }
 
-    /// La capture ne change pas d'état pendant que l'utilisateur parle. Une fenêtre retirée par
-    /// macOS doit donc revenir sans attendre la fin de la dictée, et sans prendre le focus.
+    /// Réveillée immédiatement par les événements (écran, espace, app active, occlusion), avec un repli lent
+    /// à 500 ms tant que la bulle reste affichée si macOS retire ou débranche sans notifier.
     private func monitorVisibility() {
         guard displaysPanel, visibilityTask == nil else { return }
         visibilityTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
                 guard !Task.isCancelled else { return }
                 self?.restoreVisibilityIfNeeded()
             }
@@ -1262,12 +1318,19 @@ final class OverlayController {
     /// sinon sur celui du pointeur ; la zone de saisie, lue dans les coordonnées d'avant, est oubliée. Un Dock ou une
     /// barre des menus qui changent ne déplacent rien : la bulle reste entière sur son écran.
     func screensDidChange() {
+        dockCache = nil
         let current = screens()
         let changed = !OverlayScreen.sameDisplays(current, knownScreens)
         knownScreens = current
-        guard changed else { return }
+        guard changed else {
+            restoreVisibilityIfNeeded()
+            return
+        }
         InputZoneTracker.reset()
-        guard wanted, displaysPanel, let panel, panel.isVisible, let next = target(for: state.mode) else { return }
+        guard wanted, displaysPanel, let panel, panel.isVisible, let next = target(for: state.mode) else {
+            restoreVisibilityIfNeeded()
+            return
+        }
         placedScreen = next.screen
         if panel.frame != next.frame {
             panel.setFrame(next.frame, display: false)
@@ -1292,6 +1355,7 @@ final class OverlayController {
         old.contentView = NSView()
         replacement.contentView = content
         panel = replacement
+        observeOcclusion(of: replacement)
         Self.log.notice("Bulle recréée pour l'espace actif")
         if wasVisible {
             replacement.orderFrontRegardless()
@@ -1330,9 +1394,21 @@ final class OverlayController {
             shownAt: shown.map { OverlayLayout.bottomCenter(of: $0.frame) }, pointer: pointer(), main: mainScreen()
         ) else { return nil }
         let bottomCenter = OverlayGeometry.bottomCenter(on: screen, anchor: placement.anchor(for: positionRole), contentSize: size,
-                                                        dockShown: Self.dockShown(onFrame: screen.frame), zone: zone,
+                                                        dockShown: screen.visible.minY > screen.frame.minY + 0.5 && cachedDockShown(onFrame: screen.frame),
+                                                        zone: zone,
                                                         referenceSize: referenceSize)
         return (OverlayLayout.panelFrame(bottomCenter: bottomCenter), screen.id)
+    }
+
+    private func cachedDockShown(onFrame frame: CGRect) -> Bool {
+        let now = Date()
+        if let dockCache, dockCache.frame == frame, dockCache.generation == spaceGeneration,
+           now.timeIntervalSince(dockCache.at) < 1.0 {
+            return dockCache.shown
+        }
+        let shown = Self.dockShown(onFrame: frame)
+        dockCache = (frame, shown, spaceGeneration, now)
+        return shown
     }
 
     /// Bulle déjà affichée dont le mode change de place (fin de dictée → alerte) : elle glisse vers sa nouvelle place.
@@ -1384,6 +1460,7 @@ final class OverlayController {
     /// Même lecture, pour l'écran de ce cadre.
     static func dockShown(onFrame frame: CGRect) -> Bool {
         let dockPIDs = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").map(\.processIdentifier))
+        guard !dockPIDs.isEmpty else { return false }
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         let primaryHeight = NSScreen.screens.first?.frame.maxY ?? frame.maxY
         return OverlayLayout.dockShown(on: frame, primaryHeight: primaryHeight, windows: windows, dockPIDs: dockPIDs)

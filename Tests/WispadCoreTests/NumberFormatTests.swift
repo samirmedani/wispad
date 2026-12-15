@@ -103,7 +103,7 @@ struct NumberFormatTests {
         #expect(DictationNumberFormat().instructions(english: true).contains("\"twenty-five dollars\" → \"$25\""))
         var request = CorrectionRequest(transcript: "x")
         request.numberFormat = DictationNumberFormat(thousands: .space)
-        #expect(CorrectionPrompt.system(for: request).contains("« douze mille cinq cents habitants » → « 12 500 habitants »"))
+        #expect(CorrectionPrompt.system(for: request).contains("« 12 500 habitants »"))
     }
 
     @Test func oldSettingsAreReadLeniently() throws {
@@ -133,8 +133,8 @@ struct NumberFormatTests {
         let outcome = await TextCleaner.clean(transcript: request.transcript, request: request, speech: speech, enabled: true,
                                               transport: { try await stub.request($0) })
         #expect(outcome.text == "Le loyer est de 1 500\(nb)€, appelle le 06 12 34 56 78.")
-        #expect(await stub.system.contains("Montants et unités : en chiffres"))
-        #expect(await stub.system.contains("Nombres en lettres ou en chiffres : décide selon le contexte"))
+        #expect(await stub.system.contains("Montants/unités :"))
+        #expect(await stub.system.contains("Nombres : 0-10 en lettres"))
     }
 }
 
@@ -189,9 +189,9 @@ struct NumberStyleTests {
             request.numberFormat = DictationNumberFormat(smallNumbersInWords: inWords)
             let system = CorrectionPrompt.system(for: request)
             let english = language == .english
-            #expect(system.contains(english ? "decide from the context" : "décide selon le contexte") == inWords)
-            #expect(system.contains(english ? "Numbers: write numbers that really count" : "Nombres : tout nombre qui compte") == !inWords)
-            #expect(system.contains(english ? "by the \"Numbers\" rule below" : "selon la règle « Nombres » plus bas"))
+            #expect(system.contains(english ? "spell 0-9 in everyday sentences" : "0-10 en lettres dans phrases courantes") == inWords)
+            #expect(system.contains(english ? "write all counting/measuring numbers as digits" : "tout nombre qui compte/mesure en chiffres") == !inWords)
+            #expect(system.contains(english ? "Amounts/units:" : "Montants/unités :"))
         }
     }
 

@@ -27,7 +27,7 @@ public enum ProviderID: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public var defaultCleanupModel: String {
         switch self {
-        case .xai: return "grok-4.7"
+        case .xai: return "grok-4.20-0309-non-reasoning"
         case .openAI: return "gpt-5.6-luna"
         }
     }

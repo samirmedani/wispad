@@ -80,8 +80,8 @@ struct InsertionContinuationTests {
         #expect(CorrectionPrompt.userText(request).contains("Texte juste avant le curseur (la dictée sera collée juste après ; ne jamais le recopier): « Je pense que »"))
         request.textBeforeCursor = ""
         #expect(CorrectionPrompt.userText(request).contains("ne jamais le recopier): «  »"))
-        #expect(CorrectionPrompt.system(for: request).contains("la dictée continue cette phrase"))
-        #expect(CorrectionPrompt.system(for: CorrectionRequest(transcript: "x", language: .english)).contains("the dictation continues that sentence"))
+        #expect(CorrectionPrompt.system(for: request).contains("S'il s'arrête en milieu de phrase"))
+        #expect(CorrectionPrompt.system(for: CorrectionRequest(transcript: "x", language: .english)).contains("If mid-sentence"))
     }
 
     @Test func agreementContextKeepsTheParagraphBeforeTheCursor() {
@@ -96,7 +96,7 @@ struct InsertionContinuationTests {
         #expect(!prompt.contains("replacent les agendas"))
         #expect(prompt.contains("orthographe uniquement): Victor"))
         #expect(!prompt.contains("champ de saisie vide"))
-        #expect(CorrectionPrompt.system(for: request).contains("même après un saut de paragraphe"))
+        #expect(CorrectionPrompt.system(for: request).contains("même après saut de ligne"))
         request.windowMayResolveAgreement = true
         #expect(CorrectionPrompt.userText(request).contains("champ de saisie vide"))
     }

@@ -92,6 +92,7 @@ enum CleanupModelText {
         case CleanupModel.deepSeek: return "DeepSeek Flash"
         case CleanupModel.openAIFallback: return "GPT-5.4 mini"
         case "gpt-5.6-luna": return "GPT-5.6 Luna"
+        case "grok-4.20-0309-non-reasoning": return "Grok 4.20"
         case "grok-4.7": return "Grok 4.7"
         default: return model
         }

@@ -43,10 +43,19 @@ private actor CleanupHTTPStub {
 }
 
 struct CleanupFallbackTests {
-    private static func speech(deepSeek: Bool = true, openAI: Bool = true, paused: Bool = false, jev: Bool = false) -> SpeechRequest {
+    private static func speech(
+        deepSeek: Bool = true,
+        openAI: Bool = true,
+        paused: Bool = false,
+        jev: Bool = false,
+        cleanupChoice: CleanupChoice = .automatic,
+        chosenCleanupKey: String? = nil,
+        cleanupRelay: CleanupChoice = .automatic
+    ) -> SpeechRequest {
         SpeechRequest(provider: .xai, liveModel: "fixture", fileModel: "fixture", apiKey: "fixture-xai",
                       language: .french, keyterms: [], prompt: "", cleanupKey: deepSeek ? "fixture-ds" : nil,
-                      fallbackKey: openAI ? "fixture-oa" : nil, cleanupPrimaryDown: paused, judgeKey: jev ? "fixture-jev" : nil)
+                      fallbackKey: openAI ? "fixture-oa" : nil, cleanupPrimaryDown: paused, judgeKey: jev ? "fixture-jev" : nil,
+                      cleanupChoice: cleanupChoice, chosenCleanupKey: chosenCleanupKey, cleanupRelay: cleanupRelay)
     }
 
     private static func clean(_ stub: CleanupHTTPStub, speech: SpeechRequest = speech(), enabled: Bool = true) async -> CleanupOutcome {
@@ -147,17 +156,18 @@ struct CleanupFallbackTests {
         #expect(result.usage?.fallback == APIFallback(fromAPI: .deepSeekCleanup, stage: .correction, reason: .requestFailed))
     }
 
-    @Test func sameProviderParameterRetryDoesNotCountFallback() async {
+    @Test func sameProviderParameterRetryDoesNotCountFallback() async throws {
         let stub = CleanupHTTPStub([.reply(status: 400, tokens: false), .reply()])
-        let result = await Self.clean(stub, speech: Self.speech(deepSeek: false, openAI: false))
+        let result = await Self.clean(stub, speech: Self.speech(deepSeek: false, openAI: false, cleanupChoice: .grok, chosenCleanupKey: "fixture-xai", cleanupRelay: .off))
         #expect(result.usage?.succeeded == true)
         #expect(result.usage?.fallback == nil)
         #expect(result.failedUsages.count == 1)
-        #expect(result.failedUsages[0].api == .xaiCleanup)
-        #expect(!result.failedUsages[0].succeeded)
-        #expect(result.failedUsages[0].fallback == nil)
-        #expect(result.failedUsages[0].costUSD == nil)
-        #expect(result.failedUsages[0].id != result.usage?.id)
+        let failed = try #require(result.failedUsages.first)
+        #expect(failed.api == .xaiCleanup)
+        #expect(!failed.succeeded)
+        #expect(failed.fallback == nil)
+        #expect(failed.costUSD == nil)
+        #expect(failed.id != result.usage?.id)
         #expect(await stub.hosts == ["api.x.ai", "api.x.ai"])
     }
 
@@ -333,7 +343,7 @@ struct CleanupFallbackTests {
 
     @Test func failedParameterRetryRetainsBothUnknownCalls() async throws {
         let stub = CleanupHTTPStub([.reply(status: 400, tokens: false), .failure])
-        let result = await Self.clean(stub, speech: Self.speech(deepSeek: false, openAI: false))
+        let result = await Self.clean(stub, speech: Self.speech(deepSeek: false, openAI: false, cleanupChoice: .grok, chosenCleanupKey: "fixture-xai", cleanupRelay: .off))
         let last = try #require(result.usage)
         let calls = result.failedUsages + [last]
         #expect(calls.count == 2)
@@ -343,7 +353,7 @@ struct CleanupFallbackTests {
 
     @Test func dictionaryCountsBothParameterRetryRequests() async {
         let stub = CleanupHTTPStub([.reply(status: 400, tokens: false), .reply()], content: #"{"garder":["OpenAI"]}"#)
-        let result = await Self.judge(stub, speech: Self.speech(deepSeek: false, openAI: false))
+        let result = await Self.judge(stub, speech: Self.speech(deepSeek: false, openAI: false, cleanupChoice: .grok, chosenCleanupKey: "fixture-xai", cleanupRelay: .off))
         #expect(result.usages.count == 2)
         #expect(result.usages.map(\.succeeded) == [false, true])
         #expect(result.usages.allSatisfy { $0.fallback == nil })

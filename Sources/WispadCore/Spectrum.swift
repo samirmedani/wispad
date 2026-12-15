@@ -12,7 +12,12 @@ public final class SpectrumAnalyzer: @unchecked Sendable {
 
     private let setup: FFTSetup
     private var window = [Float](repeating: 0, count: SpectrumAnalyzer.size)
-    private var samples: [Float] = []
+    /// Tampon circulaire de taille fixe (512) pour éviter tout `removeFirst` O(N) sur les paquets audio.
+    private var ring = [Float](repeating: 0, count: SpectrumAnalyzer.size)
+    private var ringHead = 0
+    private var ringCount = 0
+    private var ordered = [Float](repeating: 0, count: SpectrumAnalyzer.size)
+    private var scratch: [Float] = []
     /// Tampons du calcul, entièrement réécrits à chaque tranche : la boucle audio (une tranche toutes les 16 ms)
     /// n'alloue plus quatre tableaux par tranche.
     private var windowed = [Float](repeating: 0, count: SpectrumAnalyzer.size)
@@ -41,17 +46,76 @@ public final class SpectrumAnalyzer: @unchecked Sendable {
     /// PCM 16 bits mono 16 kHz → niveau 0…1 par bande, du grave à l'aigu.
     public func bands(pcm16 data: Data) -> [Float] {
         data.withUnsafeBytes { raw in
-            let values = raw.bindMemory(to: Int16.self)
-            samples.append(contentsOf: values.lazy.map { Float($0) / 32_768 })
+            bands(raw: raw)
         }
-        if samples.count > Self.size {
-            samples.removeFirst(samples.count - Self.size)
+    }
+
+    private func appendSamples(from raw: UnsafeRawBufferPointer) {
+        let count = raw.count / MemoryLayout<Int16>.size
+        guard count > 0, let base = raw.baseAddress else { return }
+        var scale: Float = 1.0 / 32_768.0
+        let aligned = Int(bitPattern: base) & (MemoryLayout<Int16>.alignment - 1) == 0
+
+        @inline(__always)
+        func convert(count n: Int, byteOffset: Int, into dest: UnsafeMutablePointer<Float>) {
+            if aligned {
+                let src = base.advanced(by: byteOffset).assumingMemoryBound(to: Int16.self)
+                vDSP_vflt16(src, 1, dest, 1, vDSP_Length(n))
+            } else {
+                withUnsafeTemporaryAllocation(of: Int16.self, capacity: n) { alignedCopy in
+                    memcpy(alignedCopy.baseAddress!, base.advanced(by: byteOffset), n * 2)
+                    vDSP_vflt16(alignedCopy.baseAddress!, 1, dest, 1, vDSP_Length(n))
+                }
+            }
+            vDSP_vsmul(dest, 1, &scale, dest, 1, vDSP_Length(n))
         }
-        guard samples.count == Self.size else {
+
+        if count >= Self.size {
+            let skip = count - Self.size
+            ring.withUnsafeMutableBufferPointer { dst in
+                convert(count: Self.size, byteOffset: skip * 2, into: dst.baseAddress!)
+            }
+            ringHead = 0
+            ringCount = Self.size
+            return
+        }
+
+        if scratch.count < count {
+            scratch = [Float](repeating: 0, count: count)
+        }
+        scratch.withUnsafeMutableBufferPointer { buf in
+            convert(count: count, byteOffset: 0, into: buf.baseAddress!)
+            let writeIndex = (ringHead + ringCount) % Self.size
+            let availableBeforeWrap = Self.size - writeIndex
+            let first = min(count, availableBeforeWrap)
+            ring.replaceSubrange(writeIndex..<(writeIndex + first), with: buf[0..<first])
+            if count > first {
+                ring.replaceSubrange(0..<(count - first), with: buf[first..<count])
+            }
+            if ringCount + count <= Self.size {
+                ringCount += count
+            } else {
+                let overflow = ringCount + count - Self.size
+                ringHead = (ringHead + overflow) % Self.size
+                ringCount = Self.size
+            }
+        }
+    }
+
+    private func bands(raw: UnsafeRawBufferPointer) -> [Float] {
+        appendSamples(from: raw)
+        guard ringCount == Self.size else {
             return Array(repeating: 0, count: Self.bandCount)
         }
         let half = Self.size / 2
-        vDSP_vmul(samples, 1, window, 1, &windowed, 1, vDSP_Length(Self.size))
+        if ringHead == 0 {
+            vDSP_vmul(ring, 1, window, 1, &windowed, 1, vDSP_Length(Self.size))
+        } else {
+            let tail = Self.size - ringHead
+            ordered.replaceSubrange(0..<tail, with: ring[ringHead..<Self.size])
+            ordered.replaceSubrange(tail..<Self.size, with: ring[0..<ringHead])
+            vDSP_vmul(ordered, 1, window, 1, &windowed, 1, vDSP_Length(Self.size))
+        }
         real.withUnsafeMutableBufferPointer { realPointer in
             imaginary.withUnsafeMutableBufferPointer { imaginaryPointer in
                 var split = DSPSplitComplex(realp: realPointer.baseAddress!, imagp: imaginaryPointer.baseAddress!)
@@ -93,8 +157,10 @@ public extension SpectrumAnalyzer {
         let completeBytes = input.count / bytesPerHop * bytesPerHop
         var frames: [[Float]] = []
         frames.reserveCapacity(completeBytes / bytesPerHop)
-        for offset in stride(from: 0, to: completeBytes, by: bytesPerHop) {
-            frames.append(bands(pcm16: input[offset..<(offset + bytesPerHop)]))
+        input.withUnsafeBytes { raw in
+            for offset in stride(from: 0, to: completeBytes, by: bytesPerHop) {
+                frames.append(bands(raw: UnsafeRawBufferPointer(rebasing: raw[offset..<(offset + bytesPerHop)])))
+            }
         }
         // Une copie bornée évite de conserver le stockage du paquet entier derrière une tranche.
         frameRemainder = input.subdata(in: completeBytes..<input.count)
@@ -112,11 +178,12 @@ public struct BandTimeline: Sendable {
     public static let staleAfter = 1.0
 
     private var queue: [(time: Double, bands: [Float])] = []
+    private var head = 0
     private var latest: [Float]
     private var lastScheduled = -Double.infinity
 
     /// Images gardées pour l'affichage.
-    var pendingFrames: Int { queue.count }
+    var pendingFrames: Int { queue.count - head }
 
     public init(bandCount: Int = SpectrumAnalyzer.bandCount) {
         latest = Array(repeating: 0, count: bandCount)
@@ -126,15 +193,16 @@ public struct BandTimeline: Sendable {
         guard !frames.isEmpty else { return }
         // Sans lecture du spectre, les images s'empilaient pendant toute l'écoute (62 par seconde). Seule la dernière
         // des images passées compte, comme dans `current(at:)` : les autres sont oubliées.
-        let stale = queue.prefix(while: { $0.time <= arrival - Self.staleAfter }).count
-        if stale > 0 {
-            latest = queue[stale - 1].bands
-            queue.removeFirst(stale)
+        while head < queue.count, queue[head].time <= arrival - Self.staleAfter {
+            latest = queue[head].bands
+            head += 1
         }
+        compactIfNeeded()
         var start = max(arrival, lastScheduled + hopSeconds)
         if start - arrival > Self.maxBacklog {
             start = arrival
-            queue.removeAll()
+            queue.removeAll(keepingCapacity: true)
+            head = 0
         }
         for (index, frame) in frames.enumerated() {
             queue.append((start + Double(index) * hopSeconds, frame))
@@ -144,10 +212,21 @@ public struct BandTimeline: Sendable {
 
     /// Dernière image due à cet instant.
     public mutating func current(at time: Double) -> [Float] {
-        while let first = queue.first, first.time <= time {
-            latest = first.bands
-            queue.removeFirst()
+        while head < queue.count, queue[head].time <= time {
+            latest = queue[head].bands
+            head += 1
         }
+        compactIfNeeded()
         return latest
+    }
+
+    private mutating func compactIfNeeded() {
+        if head >= queue.count {
+            queue.removeAll(keepingCapacity: true)
+            head = 0
+        } else if head >= 32, head * 2 >= queue.count {
+            queue.removeFirst(head)
+            head = 0
+        }
     }
 }

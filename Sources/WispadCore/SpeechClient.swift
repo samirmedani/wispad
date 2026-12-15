@@ -111,11 +111,45 @@ public enum StreamEndReliability {
     }
 }
 
+private final class WebSocketDelegateRouter: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+    private struct WeakBox { weak var session: LiveSpeechSession? }
+    private let lock = NSLock()
+    private var handlers: [ObjectIdentifier: WeakBox] = [:]
+
+    func register(_ task: URLSessionWebSocketTask, for session: LiveSpeechSession) {
+        lock.withLock {
+            handlers = handlers.filter { $0.value.session != nil }
+            handlers[ObjectIdentifier(task)] = WeakBox(session: session)
+        }
+    }
+
+    func unregister(_ task: URLSessionWebSocketTask?) {
+        guard let task else { return }
+        lock.withLock {
+            _ = handlers.removeValue(forKey: ObjectIdentifier(task))
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didOpenWithProtocol protocol: String?
+    ) {
+        let target = lock.withLock { handlers[ObjectIdentifier(webSocketTask)]?.session }
+        target?.handleWebSocketOpen()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.withLock {
+            _ = handlers.removeValue(forKey: ObjectIdentifier(task))
+        }
+    }
+}
+
 public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
     private let request: SpeechRequest
     private let lock = NSLock()
     private let outbound = DispatchQueue(label: "com.yatofix.wispad.speech-send")
-    private var urlSession: URLSession?
     private var task: URLSessionWebSocketTask?
     private var ready = false
     private var closed = false
@@ -134,6 +168,7 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
     private var assembler = TranscriptAssembler()
     private let readyResult = AsyncResult<Void>()
     private let finishResult = AsyncResult<StreamFinish>()
+    private var tailFinalContinuation: CheckedContinuation<Void, Never>?
 
     /// Octets par seconde du PCM envoyé (16 kHz, 16 bits, mono).
     static let pcmBytesPerSecond = 32_000.0
@@ -157,13 +192,24 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
         self.request = request
     }
 
+    deinit {
+        let socket = lock.withLock {
+            let current = task
+            task = nil
+            return current
+        }
+        TextCleaner.webSocketRouter.unregister(socket)
+        wakeTailFinal()
+    }
+
     public func start() async throws {
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
-            let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
-            let socket = session.webSocketTask(with: makeRequest())
-            guard storeSocket(session: session, socket: socket) else {
-                session.invalidateAndCancel()
+            let socket = TextCleaner.sharedSession.webSocketTask(with: makeRequest())
+            TextCleaner.webSocketRouter.register(socket, for: self)
+            guard storeSocket(socket) else {
+                TextCleaner.webSocketRouter.unregister(socket)
+                socket.cancel(with: .goingAway, reason: nil)
                 throw CancellationError()
             }
             socket.resume()
@@ -234,17 +280,17 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
     }
 
     public func cancel() {
-        let (socket, session) = takeCancellation()
+        let socket = takeCancellation()
+        wakeTailFinal()
         readyResult.resolve(.failure(CancellationError()))
         finishResult.resolve(.failure(CancellationError()))
+        TextCleaner.webSocketRouter.unregister(socket)
         socket?.cancel(with: .goingAway, reason: nil)
-        session?.invalidateAndCancel()
     }
 
-    private func storeSocket(session: URLSession, socket: URLSessionWebSocketTask) -> Bool {
+    private func storeSocket(_ socket: URLSessionWebSocketTask) -> Bool {
         lock.withLock {
             guard !closed else { return false }
-            urlSession = session
             task = socket
             return true
         }
@@ -254,14 +300,13 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
         lock.withLock { (sentAudio || !pending.isEmpty, assembler.bestText, closed, didFinish) }
     }
 
-    private func takeCancellation() -> (URLSessionWebSocketTask?, URLSession?) {
+    private func takeCancellation() -> URLSessionWebSocketTask? {
         lock.withLock {
             closed = true
-            let resources = (task, urlSession)
+            let resource = task
             task = nil
-            urlSession = nil
             pending.removeAll()
-            return resources
+            return resource
         }
     }
 
@@ -270,11 +315,19 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
         webSocketTask: URLSessionWebSocketTask,
         didOpenWithProtocol protocol: String?
     ) {
+        handleWebSocketOpen()
+    }
+
+    fileprivate func handleWebSocketOpen() {
         guard request.provider == .openAI else { return }
         sendJSON(openAISessionUpdate())
         lock.lock()
         configured = true
         lock.unlock()
+    }
+
+    func makeEndpointURLForTests() -> URL {
+        endpoint()
     }
 
     private func makeRequest() -> URLRequest {
@@ -294,7 +347,7 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
                 URLQueryItem(name: "encoding", value: "pcm"),
                 URLQueryItem(name: "interim_results", value: "true"),
                 URLQueryItem(name: "endpointing", value: "5000"),
-                URLQueryItem(name: "vad_threshold", value: "0.05")
+                URLQueryItem(name: "vad_threshold", value: "0.25")
             ]
             if let language = request.language.xaiCode {
                 items.append(URLQueryItem(name: "language", value: language))
@@ -395,6 +448,7 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
             }
             lock.lock()
             assembler.apply(event)
+            let endingFinalized = assembler.endingFinalized
             let partial = assembler.displayText
             let done = streamFinishIfDone(event)
             let covering = coveringFinishLocked(after: event)
@@ -404,6 +458,7 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
                 return assembler.bestText
             }()
             lock.unlock()
+            if endingFinalized { wakeTailFinal() }
             publish(partial)
             if let settled, !settled.isEmpty { onSettled?(settled) }
             if let covering { completeFinish(covering) }
@@ -521,12 +576,37 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
     private func waitForTailFinal() async {
         let seconds = tailFinalWaitSeconds
         guard seconds > 0 else { return }
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline {
-            if Task.isCancelled { return }
-            if lock.withLock({ assembler.endingFinalized || closed || didFinish }) { return }
-            try? await Task.sleep(nanoseconds: 10_000_000)
+        if lock.withLock({ assembler.endingFinalized || closed || didFinish }) { return }
+        let sleeper = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            self?.wakeTailFinal()
         }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let immediate = lock.withLock { () -> Bool in
+                    if assembler.endingFinalized || closed || didFinish || Task.isCancelled {
+                        return true
+                    }
+                    tailFinalContinuation = continuation
+                    return false
+                }
+                if immediate {
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            self.wakeTailFinal()
+        }
+        sleeper.cancel()
+    }
+
+    private func wakeTailFinal() {
+        let continuation = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            let current = tailFinalContinuation
+            tailFinalContinuation = nil
+            return current
+        }
+        continuation?.resume()
     }
 
     private func sendAudioDone() {
@@ -558,9 +638,10 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
             return true
         }
         guard timedOut else { return }
-        let (socket, session) = takeCancellation()
+        let socket = takeCancellation()
+        wakeTailFinal()
+        TextCleaner.webSocketRouter.unregister(socket)
         socket?.cancel(with: .goingAway, reason: nil)
-        session?.invalidateAndCancel()
         readyResult.resolve(.failure(error))
         finishResult.resolve(.failure(error))
     }
@@ -570,9 +651,10 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
         closed = true
         didFinish = true
         lock.unlock()
-        let (socket, session) = takeCancellation()
+        let socket = takeCancellation()
+        wakeTailFinal()
+        TextCleaner.webSocketRouter.unregister(socket)
         socket?.cancel(with: .goingAway, reason: nil)
-        session?.invalidateAndCancel()
         readyResult.resolve(.failure(error))
         // Do not accept a partial transcript as a complete recording on failure.
         finishResult.resolve(.failure(error))
@@ -583,6 +665,7 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
         let first = !didFinish
         didFinish = true
         lock.unlock()
+        wakeTailFinal()
         if first { finishResult.resolve(.success(finish)) }
     }
 
@@ -597,7 +680,7 @@ public final class LiveSpeechSession: NSObject, URLSessionWebSocketDelegate, @un
 
 public enum BatchTranscriber {
     public static func transcribe(fileURL: URL, request: SpeechRequest) async throws -> String {
-        try await transcribe(fileURL: fileURL, request: request, transport: TextCleaner.httpTransport)
+        try await transcribeLive(fileURL: fileURL, request: request)
     }
 
     /// Transcrit un fichier audio potentiellement long (> 16 Mo, ex. réunion d'une heure) en le découpant
@@ -612,7 +695,7 @@ public enum BatchTranscriber {
             fileURL: fileURL,
             request: request,
             maxChunkBytes: maxChunkBytes,
-            transport: TextCleaner.httpTransport,
+            transport: nil,
             onProgress: onProgress
         )
     }
@@ -621,7 +704,7 @@ public enum BatchTranscriber {
         fileURL: URL,
         request: SpeechRequest,
         maxChunkBytes: Int = WAVChunker.defaultMaxChunkBytes,
-        transport: @escaping TextCleaner.HTTPTransport,
+        transport: TextCleaner.HTTPTransport?,
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async throws -> String {
         let split = try await BlockingQueue.run(label: "wispad.audio-decoupe") {
@@ -637,8 +720,13 @@ public enum BatchTranscriber {
         for (index, url) in split.urls.enumerated() {
             try Task.checkCancellation()
             onProgress?(index + 1, total)
-            let piece = try await transcribe(fileURL: url, request: request, transport: transport)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawPiece: String
+            if let transport {
+                rawPiece = try await transcribe(fileURL: url, request: request, transport: transport)
+            } else {
+                rawPiece = try await transcribeLive(fileURL: url, request: request)
+            }
+            let piece = rawPiece.trimmingCharacters(in: .whitespacesAndNewlines)
             if !piece.isEmpty { parts.append(piece) }
         }
         return parts.joined(separator: "\n\n")
@@ -647,59 +735,75 @@ public enum BatchTranscriber {
     /// Transport substituable dans les tests, comme pour la correction : aucune clé ni requête réelle. `readFile` : la
     /// lecture de l'audio, remplacée dans les tests.
     static func transcribe(fileURL: URL, request: SpeechRequest, transport: TextCleaner.HTTPTransport,
-                           readFile: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }) async throws -> String {
+                           readFile: (@Sendable (URL) throws -> Data)? = nil) async throws -> String {
+        let (endpoint, fields) = batchEndpointAndFields(for: request)
+        let boundary = "WispadBoundary\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        let (body, temporaryAudioURL) = try await buildMultipartData(
+            fields: fields,
+            fileURL: fileURL,
+            boundary: boundary,
+            readFile: readFile
+        )
+        defer {
+            if let temporaryAudioURL { try? FileManager.default.removeItem(at: temporaryAudioURL) }
+        }
+        var http = URLRequest(url: endpoint)
+        http.httpMethod = "POST"
+        http.setValue("Bearer \(request.apiKey)", forHTTPHeaderField: "Authorization")
+        http.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        http.httpBody = body
+        http.timeoutInterval = 60
+        return try await textResponse(http, transport: transport)
+    }
+
+    private static func transcribeLive(fileURL: URL, request: SpeechRequest) async throws -> String {
+        let (endpoint, fields) = batchEndpointAndFields(for: request)
+        let boundary = "WispadBoundary\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        let multipartURL = try await buildMultipartFile(fields: fields, fileURL: fileURL, boundary: boundary)
+        defer { try? FileManager.default.removeItem(at: multipartURL) }
+        var http = URLRequest(url: endpoint)
+        http.httpMethod = "POST"
+        http.setValue("Bearer \(request.apiKey)", forHTTPHeaderField: "Authorization")
+        http.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        http.timeoutInterval = 60
+        let (data, response) = try await TextCleaner.sharedSession.upload(for: http, fromFile: multipartURL)
+        return try parseTextResponse(data: data, response: response)
+    }
+
+    static func batchEndpointAndFields(for request: SpeechRequest) -> (URL, [(String, String)]) {
         switch request.provider {
         case .xai:
-            return try await xai(fileURL: fileURL, request: request, transport: transport, readFile: readFile)
+            var fields: [(String, String)] = [
+                ("model", request.fileModel),
+                ("filler_words", "false")
+            ]
+            if let language = request.language.xaiCode {
+                // En anglais, `format=true` transforme « per second » en « per 2nd » : désactiver pour l'anglais.
+                fields.append(("format", request.language == .english ? "false" : "true"))
+                fields.append(("language", language))
+            }
+            for term in request.keyterms {
+                fields.append(("keyterm", term))
+            }
+            return (URL(string: "https://api.x.ai/v1/stt")!, fields)
         case .openAI:
-            return try await openAI(fileURL: fileURL, request: request, transport: transport, readFile: readFile)
+            var fields = [
+                ("model", request.fileModel),
+                ("prompt", String(request.prompt.prefix(800)))
+            ]
+            if let language = request.language.openAICodes.first, request.language != .auto {
+                fields.append(("language", language))
+            }
+            return (URL(string: "https://api.openai.com/v1/audio/transcriptions")!, fields)
         }
-    }
-
-    private static func xai(fileURL: URL, request: SpeechRequest, transport: TextCleaner.HTTPTransport,
-                            readFile: @escaping @Sendable (URL) throws -> Data) async throws -> String {
-        var fields: [(String, String)] = [
-            ("model", request.fileModel),
-            ("filler_words", "false")
-        ]
-        if let language = request.language.xaiCode {
-            fields.append(("format", "true"))
-            fields.append(("language", language))
-        }
-        for term in request.keyterms {
-            fields.append(("keyterm", term))
-        }
-        let (body, contentType) = try await multipart(fields: fields, fileURL: fileURL, readFile: readFile)
-        var http = URLRequest(url: URL(string: "https://api.x.ai/v1/stt")!)
-        http.httpMethod = "POST"
-        http.setValue("Bearer \(request.apiKey)", forHTTPHeaderField: "Authorization")
-        http.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        http.httpBody = body
-        http.timeoutInterval = 60
-        return try await textResponse(http, transport: transport)
-    }
-
-    private static func openAI(fileURL: URL, request: SpeechRequest, transport: TextCleaner.HTTPTransport,
-                               readFile: @escaping @Sendable (URL) throws -> Data) async throws -> String {
-        var fields = [
-            ("model", request.fileModel),
-            ("prompt", String(request.prompt.prefix(800)))
-        ]
-        if let language = request.language.openAICodes.first, request.language != .auto {
-            fields.append(("language", language))
-        }
-        let (body, contentType) = try await multipart(fields: fields, fileURL: fileURL, readFile: readFile)
-        var http = URLRequest(url: URL(string: "https://api.openai.com/v1/audio/transcriptions")!)
-        http.httpMethod = "POST"
-        http.setValue("Bearer \(request.apiKey)", forHTTPHeaderField: "Authorization")
-        http.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        http.httpBody = body
-        http.timeoutInterval = 60
-        return try await textResponse(http, transport: transport)
     }
 
     private static func textResponse(_ request: URLRequest, transport: TextCleaner.HTTPTransport) async throws -> String {
         let (data, response) = try await transport(request)
+        return try parseTextResponse(data: data, response: response)
+    }
+
+    private static func parseTextResponse(data: Data, response: URLResponse) throws -> String {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             throw SpeechError.failure(APIFailureCause.status(status), "Transcription refusée (HTTP \(status)).")
@@ -710,24 +814,102 @@ public enum BatchTranscriber {
         return SpokenAbbreviations.restore(SpokenOrdinals.restore(text))
     }
 
-    private static func multipart(fields: [(String, String)], fileURL: URL,
-                                  readFile: @escaping @Sendable (URL) throws -> Data) async throws -> (Data, String) {
-        let boundary = "WispadBoundary\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
-        var body = Data()
+    private static func appendFormHeader(
+        to data: inout Data,
+        fields: [(String, String)],
+        boundary: String,
+        filename: String,
+        mimeType: String
+    ) {
         for (name, value) in fields {
-            body.appendUTF8("--\(boundary)\r\n")
-            body.appendUTF8("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n")
-            body.appendUTF8("\(value)\r\n")
+            data.appendUTF8("--\(boundary)\r\n")
+            data.appendUTF8("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n")
+            data.appendUTF8("\(value)\r\n")
         }
-        // L'audio est lu sur une file à lui, jamais sur un fil de Swift concurrency : un long enregistrement, ou un audio
-        // relu pour Retranscrire sur un disque lent, ferait attendre ce fil ; une file par envoi, aucun n'attend l'autre.
-        let file = try await BlockingQueue.run(label: "wispad.audio-envoi") { try readFile(fileURL) }
-        body.appendUTF8("--\(boundary)\r\n")
-        body.appendUTF8("Content-Disposition: form-data; name=\"file\"; filename=\"dictation.wav\"\r\n")
-        body.appendUTF8("Content-Type: audio/wav\r\n\r\n")
-        body.append(file)
-        body.appendUTF8("\r\n--\(boundary)--\r\n")
-        return (body, "multipart/form-data; boundary=\(boundary)")
+        data.appendUTF8("--\(boundary)\r\n")
+        data.appendUTF8("Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n")
+        data.appendUTF8("Content-Type: \(mimeType)\r\n\r\n")
+    }
+
+    private static func buildMultipartData(
+        fields: [(String, String)],
+        fileURL: URL,
+        boundary: String,
+        readFile: (@Sendable (URL) throws -> Data)?
+    ) async throws -> (Data, URL?) {
+        // L'audio est lu/encodé sur une file à lui, jamais sur un fil de Swift concurrency.
+        try await BlockingQueue.run(label: "wispad.audio-envoi") {
+            let fileData: Data
+            let filename: String
+            let mimeType: String
+            var temporaryFLAC: URL?
+            if let readFile {
+                fileData = try readFile(fileURL)
+                filename = "dictation.wav"
+                mimeType = "audio/wav"
+            } else if let flacURL = try? AudioCompressor.encodeFLAC(fromWAV: fileURL) {
+                temporaryFLAC = flacURL
+                fileData = try Data(contentsOf: flacURL)
+                filename = "dictation.flac"
+                mimeType = "audio/flac"
+            } else {
+                fileData = try Data(contentsOf: fileURL)
+                filename = "dictation.wav"
+                mimeType = "audio/wav"
+            }
+            var body = Data()
+            appendFormHeader(to: &body, fields: fields, boundary: boundary, filename: filename, mimeType: mimeType)
+            body.append(fileData)
+            body.appendUTF8("\r\n--\(boundary)--\r\n")
+            return (body, temporaryFLAC)
+        }
+    }
+
+    private static func buildMultipartFile(
+        fields: [(String, String)],
+        fileURL: URL,
+        boundary: String
+    ) async throws -> URL {
+        try await BlockingQueue.run(label: "wispad.audio-envoi") {
+            let sourceURL: URL
+            let filename: String
+            let mimeType: String
+            var temporaryFLAC: URL?
+            if let flacURL = try? AudioCompressor.encodeFLAC(fromWAV: fileURL) {
+                temporaryFLAC = flacURL
+                sourceURL = flacURL
+                filename = "dictation.flac"
+                mimeType = "audio/flac"
+            } else {
+                sourceURL = fileURL
+                filename = "dictation.wav"
+                mimeType = "audio/wav"
+            }
+            defer {
+                if let temporaryFLAC { try? FileManager.default.removeItem(at: temporaryFLAC) }
+            }
+            let multipartURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("wispad-upload-\(UUID().uuidString).multipart")
+            FileManager.default.createFile(atPath: multipartURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            let writer = try FileHandle(forWritingTo: multipartURL)
+            do {
+                var header = Data()
+                appendFormHeader(to: &header, fields: fields, boundary: boundary, filename: filename, mimeType: mimeType)
+                try writer.write(contentsOf: header)
+                let reader = try FileHandle(forReadingFrom: sourceURL)
+                defer { try? reader.close() }
+                while let chunk = try reader.read(upToCount: 65_536), !chunk.isEmpty {
+                    try writer.write(contentsOf: chunk)
+                }
+                try writer.write(contentsOf: Data("\r\n--\(boundary)--\r\n".utf8))
+                try writer.close()
+                return multipartURL
+            } catch {
+                try? writer.close()
+                try? FileManager.default.removeItem(at: multipartURL)
+                throw error
+            }
+        }
     }
 }
 
@@ -755,10 +937,11 @@ public struct CleanupChoice: RawRepresentable, Hashable, Codable, Sendable {
     public static let deepSeekFlash = CleanupChoice(uncheckedRawValue: "deepseek-flash")
     public static let openAIMini = CleanupChoice(uncheckedRawValue: "gpt-5.4-mini")
     public static let openAILuna = CleanupChoice(uncheckedRawValue: "gpt-5.6-luna")
+    public static let grokNonReasoning = CleanupChoice(uncheckedRawValue: "grok-4.20-0309-non-reasoning")
     public static let grok = CleanupChoice(uncheckedRawValue: "grok-4.7")
 
     /// Les modèles d'origine, recommandés, sans « automatique » ni « aucun ».
-    public static let models: [CleanupChoice] = [.deepSeekFlash, .openAIMini, .openAILuna, .grok]
+    public static let models: [CleanupChoice] = [.deepSeekFlash, .openAIMini, .openAILuna, .grokNonReasoning, .grok]
 
     /// Comptes dont un modèle de texte peut corriger.
     public static let accounts = [CleanupModel.deepSeekAccount, ProviderID.openAI.rawValue, ProviderID.xai.rawValue,
@@ -814,7 +997,7 @@ public struct CleanupChoice: RawRepresentable, Hashable, Codable, Sendable {
         case "auto", "off": return nil
         case "deepseek-flash": return CleanupModel.deepSeekAccount
         case "gpt-5.4-mini", "gpt-5.6-luna": return ProviderID.openAI.rawValue
-        case "grok-4.7": return ProviderID.xai.rawValue
+        case "grok-4.7", "grok-4.20-0309-non-reasoning": return ProviderID.xai.rawValue
         default: return rawValue.split(separator: "/", maxSplits: 1).first.map(String.init)
         }
     }
@@ -879,7 +1062,131 @@ public struct CleanupOutcome: Equatable, Sendable {
 public enum TextCleaner {
     /// Transport substituable dans les tests : aucune clé ni requête réelle n'est nécessaire.
     typealias HTTPTransport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
-    static let httpTransport: HTTPTransport = { try await URLSession.shared.data(for: $0) }
+    typealias StreamTransport = @Sendable (URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse)
+
+    fileprivate static let webSocketRouter = WebSocketDelegateRouter()
+    static let sharedSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.waitsForConnectivity = false
+        config.httpMaximumConnectionsPerHost = 6
+        return URLSession(configuration: config, delegate: webSocketRouter, delegateQueue: nil)
+    }()
+
+    static let httpTransport: HTTPTransport = { try await sharedSession.data(for: $0) }
+    static let liveStreamTransport: StreamTransport = { request in
+        let (bytes, response) = try await sharedSession.bytes(for: request)
+        let stream = AsyncThrowingStream<String, Error> { continuation in
+            let task = Task {
+                do {
+                    for try await line in bytes.lines {
+                        continuation.yield(line)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+        return (stream, response)
+    }
+
+    private final class LockedDict<Value>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String: Value] = [:]
+
+        func withLock<R>(_ body: (inout [String: Value]) -> R) -> R {
+            lock.withLock { body(&storage) }
+        }
+    }
+
+    final class PrewarmTracker: @unchecked Sendable {
+        private let history = LockedDict<Date>()
+
+        func filterDue(_ hosts: [(String, URL)], now: Date, ignoreCooldown: Bool, cooldown: TimeInterval) -> [(String, URL)] {
+            history.withLock { map in
+                hosts.filter { host, _ in
+                    if !ignoreCooldown, let previous = map[host],
+                       now.timeIntervalSince(previous) < cooldown {
+                        return false
+                    }
+                    map[host] = now
+                    return true
+                }
+            }
+        }
+
+        func reset() {
+            history.withLock { $0.removeAll() }
+        }
+    }
+
+    private static let sharedPrewarm = PrewarmTracker()
+    static let prewarmCooldownSeconds: TimeInterval = 60
+
+    private static let grokConversationIDs = LockedDict<String>()
+
+    static func grokConversationID(api: UsageAPI, model: String, language: DictationLanguage) -> String {
+        let key = "\(api.rawValue)|\(model)|\(language.rawValue)"
+        return grokConversationIDs.withLock { map in
+            if let existing = map[key] { return existing }
+            let created = UUID().uuidString.lowercased()
+            map[key] = created
+            return created
+        }
+    }
+
+    /// Préchauffe les connexions TLS vers les hôtes de correction et de transcription en parallèle de la parole.
+    /// Idempotent (`HEAD`), 0 jeton, 0 USD, borné à une fois toutes les 60 s par hôte.
+    public static func prewarm(for speech: SpeechRequest) {
+        let requests = makePrewarmRequests(for: speech, now: Date())
+        guard !requests.isEmpty else { return }
+        for request in requests {
+            Task.detached(priority: .utility) {
+                _ = try? await httpTransport(request)
+            }
+        }
+    }
+
+    static func resetPrewarmForTests() {
+        sharedPrewarm.reset()
+    }
+
+    static func makePrewarmRequests(
+        for speech: SpeechRequest,
+        now: Date = Date(),
+        ignoreCooldown: Bool = false,
+        tracker: PrewarmTracker = sharedPrewarm
+    ) -> [URLRequest] {
+        var hosts: [(String, URL)] = []
+        for route in routes(speech).prefix(2) {
+            guard let host = route.url.host, let scheme = route.url.scheme,
+                  let root = URL(string: "\(scheme)://\(host)\(route.url.port.map { ":\($0)" } ?? "")/") else { continue }
+            if !hosts.contains(where: { $0.0 == host }) {
+                hosts.append((host, root))
+            }
+        }
+        if !speech.apiKey.isEmpty {
+            let speechURL: URL = speech.provider == .xai
+                ? URL(string: "https://api.x.ai/")!
+                : URL(string: "https://api.openai.com/")!
+            if let host = speechURL.host, !hosts.contains(where: { $0.0 == host }) {
+                hosts.append((host, speechURL))
+            }
+        }
+        let dueHosts = tracker.filterDue(hosts, now: now, ignoreCooldown: ignoreCooldown, cooldown: prewarmCooldownSeconds)
+        return dueHosts.map { _, url in
+            var req = URLRequest(url: url)
+            req.httpMethod = "HEAD"
+            req.timeoutInterval = 3
+            return req
+        }
+    }
 
     /// Chaque requête commencée garde son usage, même si sa réponse n'est pas utilisable.
     /// Les seules données conservées ici sont les compteurs et la destination de l'appel.
@@ -1015,6 +1322,8 @@ public enum TextCleaner {
     /// Délai d'un service de correction seul, puis de chacun quand un relais le suit.
     public static let singleRouteSeconds = 4.0
     public static let perRouteSeconds = 2.5
+    /// Watchdog TTFT en streaming SSE lorsqu'un relais existe : bascule tôt au lieu d'attendre 2,5 s à l'aveugle.
+    public static let ttftStallSeconds = 1.35
     /// Un modèle local charge ses poids au premier appel et calcule sur le Mac : plus de marge.
     public static let localRouteSeconds = 15.0
 
@@ -1032,7 +1341,8 @@ public enum TextCleaner {
     }
 
     public static func clean(transcript: String, request: CorrectionRequest, speech: SpeechRequest, enabled: Bool) async -> CleanupOutcome {
-        await clean(transcript: transcript, request: request, speech: speech, enabled: enabled, transport: httpTransport)
+        await clean(transcript: transcript, request: request, speech: speech, enabled: enabled,
+                    transport: nil, streamTransport: liveStreamTransport)
     }
 
     /// Finition locale d'une correction réussie (complète ou reportée depuis le flux), sans nouvelle requête.
@@ -1052,8 +1362,21 @@ public enum TextCleaner {
     }
 
     static func clean(transcript: String, request: CorrectionRequest, speech: SpeechRequest, enabled: Bool, transport: @escaping HTTPTransport) async -> CleanupOutcome {
+        await clean(transcript: transcript, request: request, speech: speech, enabled: enabled,
+                    transport: transport, streamTransport: nil)
+    }
+
+    static func clean(
+        transcript: String,
+        request: CorrectionRequest,
+        speech: SpeechRequest,
+        enabled: Bool,
+        transport: HTTPTransport?,
+        streamTransport: StreamTransport?
+    ) async -> CleanupOutcome {
         if let selection = request.commandSelection {
-            return await transform(selection: selection, request: request, speech: speech, enabled: enabled, transport: transport)
+            return await transform(selection: selection, request: request, speech: speech, enabled: enabled,
+                                   transport: transport, streamTransport: streamTransport)
         }
         let original = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         let locallyFormatted = request.structureDictation ? DictationStructure.format(original) : original
@@ -1071,9 +1394,24 @@ public enum TextCleaner {
             // Deux essais au plus : le texte brut reste inséré si aucun service ne répond à temps.
             let base = route.api == .localCleanup ? localRouteSeconds : routes.count == 1 ? singleRouteSeconds : perRouteSeconds
             let timeout = base + extraSeconds
+            let hasNextFallback = index + 1 < routes.count && route.api != .localCleanup
+            let ttftLimit = (streamTransport != nil && hasNextFallback) ? ttftStallSeconds : nil
             do {
                 let reply = try await withTimeout(seconds: timeout) {
-                    try await send(system: CorrectionPrompt.system(for: request), user: CorrectionPrompt.userText(request), route: route, maxTokens: maxTokens, includeReasoning: true, transport: transport, requests: requests, fallback: transition, requestTimeout: timeout)
+                    try await sendDispatch(
+                        system: CorrectionPrompt.system(for: request),
+                        user: CorrectionPrompt.userText(request),
+                        route: route,
+                        maxTokens: maxTokens,
+                        includeReasoning: true,
+                        language: language,
+                        transport: transport,
+                        streamTransport: streamTransport,
+                        ttftTimeout: ttftLimit,
+                        requests: requests,
+                        fallback: transition,
+                        requestTimeout: timeout
+                    )
                 }
                 let fallback = index > 0 || route.isFallback ? route.provider : nil
                 let corrected = CorrectionPrompt.cleanModelOutput(reply.content, fallback: original)
@@ -1119,20 +1457,48 @@ public enum TextCleaner {
     /// Commande vocale sur une sélection : mêmes fournisseurs et mêmes relais que la correction, sans garde-fou de
     /// fidélité (c'est une réécriture voulue). Texte vide si personne ne répond : la sélection reste intacte.
     static func transform(selection: String, request: CorrectionRequest, speech: SpeechRequest, enabled: Bool, transport: @escaping HTTPTransport) async -> CleanupOutcome {
+        await transform(selection: selection, request: request, speech: speech, enabled: enabled,
+                        transport: transport, streamTransport: nil)
+    }
+
+    static func transform(
+        selection: String,
+        request: CorrectionRequest,
+        speech: SpeechRequest,
+        enabled: Bool,
+        transport: HTTPTransport?,
+        streamTransport: StreamTransport?
+    ) async -> CleanupOutcome {
         guard enabled, !selection.isEmpty, !request.transcript.isEmpty, !Task.isCancelled else { return CleanupOutcome(text: "") }
         let routes = Array(routes(speech).prefix(2))
         guard !routes.isEmpty else { return CleanupOutcome(text: "") }
         let requests = RequestLog()
         let maxTokens = min(8_192, max(400, selection.count))
         let extraSeconds = Double(selection.count) / 400
+        let language = CorrectionPrompt.language(for: request)
         for (index, route) in routes.enumerated() {
             guard !Task.isCancelled else { break }
             let transition = fallback(for: index, routes: routes, speech: speech, stage: .correction)
             let base = route.api == .localCleanup ? localRouteSeconds : (routes.count == 1 ? singleRouteSeconds : perRouteSeconds)
             let timeout = base * 2 + extraSeconds
+            let hasNextFallback = index + 1 < routes.count && route.api != .localCleanup
+            let ttftLimit = (streamTransport != nil && hasNextFallback) ? ttftStallSeconds : nil
             do {
                 let reply = try await withTimeout(seconds: timeout) {
-                    try await send(system: CorrectionPrompt.system(for: request), user: CorrectionPrompt.userText(request), route: route, maxTokens: maxTokens, includeReasoning: true, transport: transport, requests: requests, fallback: transition, requestTimeout: timeout)
+                    try await sendDispatch(
+                        system: CorrectionPrompt.system(for: request),
+                        user: CorrectionPrompt.userText(request),
+                        route: route,
+                        maxTokens: maxTokens,
+                        includeReasoning: true,
+                        language: language,
+                        transport: transport,
+                        streamTransport: streamTransport,
+                        ttftTimeout: ttftLimit,
+                        requests: requests,
+                        fallback: transition,
+                        requestTimeout: timeout
+                    )
                 }
                 let text = CorrectionPrompt.cleanModelOutput(reply.content, fallback: selection)
                 var failed = requests.events
@@ -1191,27 +1557,69 @@ public enum TextCleaner {
         case status(Int, requestID: String)
     }
 
+    private final class StreamAttemptState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var arrived = false
+        private var latestTokens: TokenUsage?
+
+        func markArrived() { lock.withLock { arrived = true } }
+        var hasArrived: Bool { lock.withLock { arrived } }
+        func setTokens(_ tokens: TokenUsage) { lock.withLock { latestTokens = tokens } }
+        var tokens: TokenUsage? { lock.withLock { latestTokens } }
+    }
+
     static func send(system: String, user: String, route: Route, maxTokens: Int, includeReasoning: Bool, allowTruncated: Bool = false,
+                     language: DictationLanguage = .auto,
                      transport: @escaping HTTPTransport = httpTransport, requests: RequestLog = RequestLog(), fallback: APIFallback? = nil,
                      requestTimeout: TimeInterval = 8) async throws -> Reply {
+        try await sendDispatch(
+            system: system, user: user, route: route, maxTokens: maxTokens, includeReasoning: includeReasoning,
+            allowTruncated: allowTruncated, language: language, transport: transport, streamTransport: nil,
+            ttftTimeout: nil, requests: requests, fallback: fallback, requestTimeout: requestTimeout
+        )
+    }
+
+    private static func sendDispatch(
+        system: String, user: String, route: Route, maxTokens: Int, includeReasoning: Bool, allowTruncated: Bool = false,
+        language: DictationLanguage, transport: HTTPTransport?, streamTransport: StreamTransport?, ttftTimeout: Double?,
+        requests: RequestLog, fallback: APIFallback?, requestTimeout: TimeInterval
+    ) async throws -> Reply {
         let effort = includeReasoning ? TextModelCatalog.reasoningEffort(api: route.api, model: route.model) : nil
         do {
-            return try await sendAttempt(system: system, user: user, route: route, maxTokens: maxTokens,
-                                         reasoningEffort: effort, allowTruncated: allowTruncated,
-                                         transport: transport, requests: requests, fallback: fallback, requestTimeout: requestTimeout)
+            if let streamTransport {
+                return try await sendStreamingAttempt(
+                    system: system, user: user, route: route, maxTokens: maxTokens, reasoningEffort: effort,
+                    allowTruncated: allowTruncated, language: language, streamTransport: streamTransport,
+                    ttftTimeout: ttftTimeout, requests: requests, fallback: fallback, requestTimeout: requestTimeout
+                )
+            }
+            return try await sendAttempt(
+                system: system, user: user, route: route, maxTokens: maxTokens, reasoningEffort: effort,
+                allowTruncated: allowTruncated, language: language, transport: transport ?? httpTransport,
+                requests: requests, fallback: fallback, requestTimeout: requestTimeout
+            )
         } catch ResponseError.status(400, let requestID) where effort != nil {
             // Compatibilité : un seul nouvel essai, uniquement si le paramètre envoyé peut être retiré.
             // Les deux tentatives gardent la même attribution de relais et leur propre usage.
-            return try await sendAttempt(system: system, user: user, route: route, maxTokens: maxTokens,
-                                         reasoningEffort: nil, allowTruncated: allowTruncated, transport: transport,
-                                         requests: requests, fallback: fallback, requestTimeout: requestTimeout, retryOf: requestID)
+            if let streamTransport {
+                return try await sendStreamingAttempt(
+                    system: system, user: user, route: route, maxTokens: maxTokens, reasoningEffort: nil,
+                    allowTruncated: allowTruncated, language: language, streamTransport: streamTransport,
+                    ttftTimeout: ttftTimeout, requests: requests, fallback: fallback, requestTimeout: requestTimeout, retryOf: requestID
+                )
+            }
+            return try await sendAttempt(
+                system: system, user: user, route: route, maxTokens: maxTokens, reasoningEffort: nil,
+                allowTruncated: allowTruncated, language: language, transport: transport ?? httpTransport,
+                requests: requests, fallback: fallback, requestTimeout: requestTimeout, retryOf: requestID
+            )
         }
     }
 
-    private static func sendAttempt(system: String, user: String, route: Route, maxTokens: Int, reasoningEffort: String?, allowTruncated: Bool,
-                                    transport: @escaping HTTPTransport, requests: RequestLog, fallback: APIFallback?,
-                                    requestTimeout: TimeInterval, retryOf: String? = nil) async throws -> Reply {
-        try Task.checkCancellation()
+    private static func buildChatRequest(
+        system: String, user: String, route: Route, maxTokens: Int, reasoningEffort: String?,
+        language: DictationLanguage, stream: Bool, requestTimeout: TimeInterval
+    ) throws -> URLRequest {
         var body: [String: Any] = [
             "model": route.model,
             "messages": [
@@ -1239,14 +1647,34 @@ public enum TextCleaner {
                 body["reasoning_effort"] = effort
             }
         }
+        if stream {
+            body["stream"] = true
+            if route.api != .localCleanup {
+                body["stream_options"] = ["include_usage": true]
+            }
+        }
         var http = URLRequest(url: route.url)
         http.httpMethod = "POST"
         if !route.key.isEmpty {
             http.setValue("Bearer \(route.key)", forHTTPHeaderField: "Authorization")
         }
+        if route.api == .xaiCleanup {
+            http.setValue(grokConversationID(api: route.api, model: route.model, language: language),
+                          forHTTPHeaderField: "x-grok-conv-id")
+        }
         http.setValue("application/json", forHTTPHeaderField: "Content-Type")
         http.httpBody = try JSONSerialization.data(withJSONObject: body)
         http.timeoutInterval = requestTimeout
+        return http
+    }
+
+    private static func sendAttempt(system: String, user: String, route: Route, maxTokens: Int, reasoningEffort: String?, allowTruncated: Bool,
+                                    language: DictationLanguage, transport: @escaping HTTPTransport, requests: RequestLog, fallback: APIFallback?,
+                                    requestTimeout: TimeInterval, retryOf: String? = nil) async throws -> Reply {
+        try Task.checkCancellation()
+        let http = try buildChatRequest(system: system, user: user, route: route, maxTokens: maxTokens,
+                                        reasoningEffort: reasoningEffort, language: language, stream: false,
+                                        requestTimeout: requestTimeout)
         try Task.checkCancellation()
         let id = requests.begin(route: route, fallback: fallback, retryOf: retryOf)
         var tokens: TokenUsage?
@@ -1272,6 +1700,102 @@ public enum TextCleaner {
             let cause: APIFailureCause
             if case ResponseError.status(let code, _) = error { cause = APIFailureCause.status(code) } else { cause = APIFailureCause.classify(error) }
             requests.finish(id: id, route: route, tokens: tokens, succeeded: false, cause: cause)
+            throw error
+        }
+    }
+
+    private static func sendStreamingAttempt(
+        system: String, user: String, route: Route, maxTokens: Int, reasoningEffort: String?, allowTruncated: Bool,
+        language: DictationLanguage, streamTransport: @escaping StreamTransport, ttftTimeout: Double?,
+        requests: RequestLog, fallback: APIFallback?, requestTimeout: TimeInterval, retryOf: String? = nil
+    ) async throws -> Reply {
+        try Task.checkCancellation()
+        let http = try buildChatRequest(system: system, user: user, route: route, maxTokens: maxTokens,
+                                        reasoningEffort: reasoningEffort, language: language, stream: true,
+                                        requestTimeout: requestTimeout)
+        try Task.checkCancellation()
+        let id = requests.begin(route: route, fallback: fallback, retryOf: retryOf)
+        let state = StreamAttemptState()
+        do {
+            let reply: Reply = try await withThrowingTaskGroup(of: Reply?.self) { group in
+                group.addTask {
+                    let (lines, response) = try await streamTransport(http)
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    guard (200..<300).contains(status) else {
+                        state.markArrived()
+                        var rawError = ""
+                        for try await line in lines {
+                            rawError += line
+                            if rawError.count > 65_536 { break }
+                        }
+                        if let obj = (try? JSONSerialization.jsonObject(with: Data(rawError.utf8))) as? [String: Any],
+                           let parsed = TokenUsage.parse(obj["usage"] as? [String: Any]) {
+                            state.setTokens(parsed)
+                        }
+                        throw ResponseError.status(status, requestID: id)
+                    }
+                    var assembled = ""
+                    var finishReason: String?
+                    var sawContent = false
+                    for try await rawLine in lines {
+                        try Task.checkCancellation()
+                        let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard trimmed.hasPrefix("data:") else { continue }
+                        let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                        if payload == "[DONE]" { break }
+                        guard let data = payload.data(using: .utf8),
+                              let chunk = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+                        if let parsed = TokenUsage.parse(chunk["usage"] as? [String: Any]) {
+                            state.setTokens(parsed)
+                        }
+                        if let choices = chunk["choices"] as? [[String: Any]], let first = choices.first {
+                            if let reason = first["finish_reason"] as? String, !reason.isEmpty {
+                                finishReason = reason
+                                state.markArrived()
+                            }
+                            let delta = first["delta"] as? [String: Any]
+                            let message = first["message"] as? [String: Any]
+                            if let piece = (delta?["content"] as? String) ?? (message?["content"] as? String) {
+                                if !piece.isEmpty {
+                                    state.markArrived()
+                                    assembled += piece
+                                }
+                                sawContent = true
+                            } else if let reasoning = delta?["reasoning_content"] as? String, !reasoning.isEmpty {
+                                state.markArrived()
+                            }
+                        }
+                    }
+                    let finalTokens = state.tokens
+                    guard sawContent else {
+                        throw SpeechError.failure(.badResponse, "Réponse de correction vide")
+                    }
+                    if !allowTruncated, finishReason == "length" {
+                        throw SpeechError.failure(.badResponse, "Correction tronquée")
+                    }
+                    return Reply(content: assembled, tokens: finalTokens)
+                }
+                if let ttftTimeout, ttftTimeout > 0 {
+                    group.addTask {
+                        try await Task.sleep(nanoseconds: UInt64(ttftTimeout * 1_000_000_000))
+                        guard !state.hasArrived else { return nil }
+                        throw SpeechError.failure(.timeout, "Délai du premier jeton dépassé")
+                    }
+                }
+                while let result = try await group.next() {
+                    if let completed = result {
+                        group.cancelAll()
+                        return completed
+                    }
+                }
+                throw SpeechError.failure(.badResponse, "Réponse de correction vide")
+            }
+            requests.finish(id: id, route: route, tokens: reply.tokens, succeeded: true)
+            return reply
+        } catch {
+            let cause: APIFailureCause
+            if case ResponseError.status(let code, _) = error { cause = APIFailureCause.status(code) } else { cause = APIFailureCause.classify(error) }
+            requests.finish(id: id, route: route, tokens: state.tokens, succeeded: false, cause: cause)
             throw error
         }
     }

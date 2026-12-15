@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 /// Garde seulement l'énergie récente du micro, jamais les échantillons ni les mots.
@@ -41,17 +42,44 @@ public struct VoiceTail: Sendable {
         return lastAudioAt - lastVoiceAt < Self.quietSeconds
     }
 
-    /// RMS du PCM16 mono déjà produit pour le fichier et le flux. Aucun tampon supplémentaire.
+    /// RMS du PCM16 mono déjà produit pour le fichier et le flux. Vectorisé via Accelerate.
     public static func rms(pcm16 data: Data) -> Double {
         let count = data.count / MemoryLayout<Int16>.size
         guard count > 0 else { return 0 }
-        return data.withUnsafeBytes { raw in
-            var sum = 0.0
-            for index in 0..<count {
-                let value = Double(raw.loadUnaligned(fromByteOffset: index * 2, as: Int16.self)) / 32_768
-                sum += value * value
+        let chunkCapacity = 1_024
+        var totalSquares = 0.0
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            let aligned = Int(bitPattern: base) & (MemoryLayout<Int16>.alignment - 1) == 0
+            withUnsafeTemporaryAllocation(of: Float.self, capacity: min(count, chunkCapacity)) { floatBuf in
+                guard let floatPtr = floatBuf.baseAddress else { return }
+                var offset = 0
+                if aligned {
+                    let samples = raw.bindMemory(to: Int16.self).baseAddress!
+                    while offset < count {
+                        let chunk = min(chunkCapacity, count - offset)
+                        vDSP_vflt16(samples.advanced(by: offset), 1, floatPtr, 1, vDSP_Length(chunk))
+                        var sum: Float = 0
+                        vDSP_svesq(floatPtr, 1, &sum, vDSP_Length(chunk))
+                        totalSquares += Double(sum)
+                        offset += chunk
+                    }
+                } else {
+                    withUnsafeTemporaryAllocation(of: Int16.self, capacity: min(count, chunkCapacity)) { int16Buf in
+                        guard let int16Ptr = int16Buf.baseAddress else { return }
+                        while offset < count {
+                            let chunk = min(chunkCapacity, count - offset)
+                            memcpy(int16Ptr, base.advanced(by: offset * 2), chunk * 2)
+                            vDSP_vflt16(int16Ptr, 1, floatPtr, 1, vDSP_Length(chunk))
+                            var sum: Float = 0
+                            vDSP_svesq(floatPtr, 1, &sum, vDSP_Length(chunk))
+                            totalSquares += Double(sum)
+                            offset += chunk
+                        }
+                    }
+                }
             }
-            return sqrt(sum / Double(count))
         }
+        return sqrt(totalSquares / Double(count)) / 32_768.0
     }
 }

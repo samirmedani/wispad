@@ -53,7 +53,7 @@ struct BilingualCorrectionTests {
     @Test func frenchStaysTheDefaultPrompt() {
         let system = CorrectionPrompt.system(for: CorrectionRequest(transcript: "j'ai push le fix"))
         #expect(system.hasPrefix("Tu corriges une dictée vocale."))
-        #expect(CorrectionPrompt.userText(CorrectionRequest(transcript: "x")).contains("Vocabulaire technique"))
+        #expect(system.contains("Vocabulaire technique"))
     }
 
     @Test(arguments: [

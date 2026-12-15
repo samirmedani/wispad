@@ -249,15 +249,22 @@ private struct DictationTraceCard: View {
 
     private var verificationLine: String? {
         guard let source = trace.transcriptSource, let reason = trace.transcriptChoice else { return nil }
-        let kept = source == .stream ? String(localized: "flux") : String(localized: "enregistrement")
+        let kept: String
+        switch source {
+        case .stream: kept = String(localized: "flux")
+        case .file: kept = String(localized: "enregistrement")
+        case .local: kept = String(localized: "seconde écoute")
+        }
         let because: String
         switch reason {
         case .equivalent: because = String(localized: "même sens que l'enregistrement")
         case .diverged: because = String(localized: "l'enregistrement diffère")
+        case .consensus: because = String(localized: "accord avec la seconde écoute")
         case .voted: because = String(localized: "la seconde écoute a donné raison au flux")
         case .fileTimeout: because = String(localized: "enregistrement trop lent")
         case .fileFailed: because = String(localized: "enregistrement indisponible")
         case .streamEmpty: because = String(localized: "flux vide")
+        case .localRescue: because = String(localized: "transcription cloud vide")
         case .settingOff: because = String(localized: "vérification coupée")
         }
         let delay = trace.fileLatencyMs.map { String(localized: " · fichier \(Self.duration($0))") } ?? ""
