@@ -7,6 +7,25 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.6 (15 décembre 2026)
+
+Wispad 0.9.6 accélère nettement la dictée et la correction, allège l'interface et réduit la consommation de jetons.
+
+**Nouveau**
+- **Grok 4.20 sans raisonnement** : `grok-4.20-0309-non-reasoning` devient le modèle de correction par défaut chez xAI.
+- **Correction reçue en direct** : la réponse du modèle s'écoute en flux continu (SSE) avec bascule rapide si le premier jeton tarde (1,35 s).
+
+**Amélioré**
+- **Réseau et envoi audio** : préchauffage des connexions au démarrage de l'écoute, et compression sans perte en FLAC pour la vérification sur fichier.
+- **Vérification hybride** : quand l'écoute locale sur Mac confirme déjà la transcription en direct, la requête fichier redondante est évitée.
+- **Invite et cache** : préfixe système invariant pour profiter du cache de prompt et réduire fortement les jetons hors cache envoyés à la correction.
+- **Fluidité et énergie** : capture audio et spectre vectorisés (`vDSP`), suppression de la scrutation d'écran en boucle, SQLite allégé et défilement fluide à 60 Hz dans l'historique.
+
+**Corrigé**
+- **Garde-fou de fidélité** : l'unité « To » n'entre plus en collision avec le mot anglais « to ».
+- **Vérification anglaise** : les tournures anglaises dictées à voix haute sont préservées sans reformulation forcée lors de la vérification sur fichier chez xAI.
+- **Coût indicatif des modèles** : l'estimation horaire dans Fournisseurs tient compte du cache de prompt.
+
 ## 0.9.5 (12 décembre 2026)
 
 Wispad 0.9.5 te permet de retrouver une réunion interrompue et de reprendre les dictées qui demandent ton attention.
