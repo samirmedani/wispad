@@ -36,7 +36,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Secrets dans tout l'historique (gitleaks)
-        run: docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh zricethezav/gitleaks:latest -c 'git config --global --add safe.directory /repo && gitleaks git /repo --no-banner --redact'
+        run: docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh ghcr.io/gitleaks/gitleaks:latest -c 'git config --global --add safe.directory /repo && gitleaks git /repo --no-banner --redact'
       - name: Types de fichiers interdits
         run: |
           bad=$(git ls-files | grep -Ei '\.(wav|m4a|mp3|aiff|caf|flac|sqlite|db|p8|p12|pfx|pem|key|cer|mobileprovision|provisionprofile|dmg|pkg|zip|ipa)$|(^|/)(review|PROJECT)\.md$|Signing\.local\.xcconfig|api-keys\.json|(^|/)\.env' || true)
