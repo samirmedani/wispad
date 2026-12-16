@@ -121,10 +121,14 @@ public enum FocusedField {
     /// `needsEditableCheck` le demande. Une page lisible qui annonce un curseur sans être modifiable n'est pas un champ :
     /// on n'y écrit pas. Pareil pour un lien, un bouton ou une liste de la page auquel Chrome prête un curseur.
     /// Une page sans curseur reste indécise : son arbre d'accessibilité n'est peut-être pas encore ouvert.
+    /// `web` : élément d'une page web (`isWebContainer`).
     public static func kind(role: String?, subrole: String? = nil, hasTextCursor: Bool, editable: Bool = false,
-                            bundleID: String?) -> FocusedFieldKind {
+                            web: Bool = false, bundleID: String?) -> FocusedFieldKind {
         if role == pageRole, !editable { return hasTextCursor ? .notText : .unknown }
         if hasTextCursor, let role, nonTextRoles.contains(role), !editable { return .notText }
+        if isWebContainer(role: role, subrole: subrole, hasTextCursor: hasTextCursor, editable: editable, web: web) {
+            return .unknown
+        }
         if hasTextCursor { return .text }
         if let role, textRoles.contains(role) { return .text }
         if let subrole, textRoles.contains(subrole) { return .text }
@@ -133,12 +137,25 @@ public enum FocusedField {
         return nonTextRoles.contains(role) ? .notText : .unknown
     }
 
-    /// Le curseur seul ne suffit pas à juger l'élément : la page elle-même, ou un lien, un bouton, une liste avec un
-    /// curseur de texte (Chrome en prête un au lien cliqué, mesuré sur X le 17 novembre 2026). Il faut alors lire
+    /// Le curseur seul ne suffit pas à juger l'élément : la page elle-même, ou tout ce qui n'a pas un rôle de texte
+    /// (lien, bouton, liste, conversation) et annonce un curseur, parce que Chrome en prête un à chaque élément de la
+    /// page (lien cliqué sur X le 17 novembre 2026, conversation de T3 Code le 16 décembre 2026). Il faut alors lire
     /// s'il se déclare modifiable.
     public static func needsEditableCheck(role: String?, hasTextCursor: Bool) -> Bool {
         guard let role else { return false }
-        return role == pageRole || (hasTextCursor && nonTextRoles.contains(role))
+        return role == pageRole || (hasTextCursor && !textRoles.contains(role))
+    }
+
+    /// Conteneur d'une page web (conversation, message, panneau) qui annonce un curseur sans être modifiable. Mesuré le
+    /// 16 décembre 2026 : dans T3 Code et dans Chrome, chaque élément de la page en annonce un. Ce n'est pas un champ,
+    /// mais la page peut encore traiter le collage elle-même (tableur, éditeur dessiné, message redirigé) : la nature
+    /// reste indécise, le champ probable est cherché avec une preuve forte, et sans lui ⌘V part comme avant.
+    /// Les apps natives ne sont pas concernées : un éditeur dessiné par l'app y annonce un curseur à bon droit.
+    public static func isWebContainer(role: String?, subrole: String? = nil, hasTextCursor: Bool, editable: Bool,
+                                      web: Bool) -> Bool {
+        guard web, hasTextCursor, !editable, let role, role != pageRole, !textRoles.contains(role),
+              !nonTextRoles.contains(role) else { return false }
+        return subrole.map { !textRoles.contains($0) } ?? true
     }
 
     /// Une lecture inchangée peut être un instantané AX en retard : elle ne prouve pas l'échec d'un envoi.

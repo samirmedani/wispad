@@ -7,6 +7,14 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.7 (16 décembre 2026)
+
+Wispad 0.9.7 retrouve la zone de message quand tu dictes après avoir cliqué dans une conversation.
+
+**Corrigé**
+- **Curseur hors d'un champ** : dans les apps web (T3 Code, Chrome…), une conversation cliquée passait pour un champ de saisie et la dictée pouvait se perdre. Wispad cherche maintenant la zone de message et y écrit, à la suite de ton brouillon s'il y en a un.
+- **Collage ignoré** : si l'app ne prend pas le texte, Wispad l'écrit une seule fois dans le champ le plus probable. S'il n'en trouve pas, la carte attend que tu cliques dans un champ, puis l'y écrit.
+
 ## 0.9.6 (15 décembre 2026)
 
 Wispad 0.9.6 accélère nettement la dictée et la correction, allège l'interface et réduit la consommation de jetons.

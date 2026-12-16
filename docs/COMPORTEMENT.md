@@ -1189,13 +1189,30 @@ fait et les résultats locaux ne constituent pas une mesure de la qualité de Je
   (même fenêtre au premier plan, même élément actif, aucune frappe) ; un texte déjà présent garde la dictée à sa fin.
   Puis le collage habituel part et se vérifie dans ce champ ; Maj pour envoyer n'y envoie jamais le message. Un champ
   natif vide qui refuse le focus reçoit sa valeur directement, sans presse-papiers. Sans choix net, rien ne change :
-  collage envoyé pour un focus illisible (Codex, apps Electron), carte « Clique dans un champ » sinon. Mesuré le
+  collage envoyé pour un focus illisible ou indécis (Codex, apps Electron, conversation d'une page web), carte « Clique
+  dans un champ » sinon. Mesuré le
   17 novembre 2026 : zone de message de Discord choisie devant sa recherche en 58 ms, zone « Quoi de neuf » de X dans
   Chrome devant la recherche du site en 95 ms.
 - **Habitudes de saisie** : après chaque dictée confirmée dans un champ (réglage actif), la forme du champ (rôle,
   identifiants techniques de la page, place dans la fenêtre) est gardée sur le Mac sous forme d'empreinte, avec l'app
   et le site eux aussi réduits à une empreinte : ni texte, ni adresse, ni libellé. Fichier champs-probables.json du
   dossier de Wispad, 300 lieux et 12 formes par lieu au plus, les plus anciens oubliés.
+- **Conversation d'une page web** : dans Chrome et les apps Electron, chaque élément de la page annonce un curseur de
+  texte, même une conversation, un message ou un panneau où rien ne s'écrit (mesuré dans T3 Code le 16 décembre 2026).
+  Jusqu'à la 0.9.6, un clic dans la conversation la faisait passer pour un champ : aucun champ n'était cherché, ⌘V
+  partait à l'aveugle et la dictée se perdait si l'app ne le redirigeait pas. Un tel élément (reconnu à ses attributs de
+  page, sans rôle de texte et non modifiable) est maintenant indécis : le champ probable est cherché avec une preuve
+  forte, et le texte y va, à la fin d'un brouillon déjà présent. Sans champ sûr, ou recherche coupée dans les Réglages,
+  ⌘V part comme avant, la page pouvant le traiter elle-même. Un élément modifiable (éditeur riche) et les éditeurs
+  dessinés par une app native restent des champs.
+- **Collage ignoré, second essai** : ⌘V envoyé sur un élément qui ne se déclare pas modifiable, et l'app n'a pas lu le
+  presse-papiers en 1,5 s. Rien n'a pu s'écrire et le curseur n'était dans aucun champ : si la recherche est active, le
+  champ probable est cherché une seconde fois, comme pour un focus hors d'un champ, et le texte y part une seule fois.
+  Jamais si l'app a lu le presse-papiers, si une écriture de secours a été tentée, si un champ probable avait déjà été
+  choisi, ni si l'utilisateur a tapé, cliqué ou changé d'app depuis ⌘V. Sans champ trouvé, aucun second ⌘V : la carte
+  « Clique dans un champ : le texte s'y écrira » s'affiche, et n'écrit qu'après un nouveau clic, puisque l'élément actif
+  vient d'ignorer le texte. Le journal note le rôle de l'élément, sa nature, si un champ a été choisi et si le
+  presse-papiers a été lu, jamais le texte.
 - Dictée finie sans champ trouvé : la carte dit « Clique dans un champ : le texte s'y écrira ». Tant qu'elle est
   affichée (12 s, en pause au survol), le curseur de l'app au premier plan est relu toutes les 0,25 s ; dès qu'il entre
   dans un champ de texte reconnu (ni sécurisé, ni dans Wispad), le texte s'y colle comme avec **Coller**. Un clic sur un
@@ -1222,8 +1239,8 @@ fait et les résultats locaux ne constituent pas une mesure de la qualité de Je
   la même app est au premier plan, que le focus est sur le même champ, toujours identique, et qu'aucune touche n'a
   été tapée depuis ⌘V. Champ qui contient maintenant la dictée : le collage est arrivé tard, rien n'est écrit en plus
   et aucune carte ne s'affiche ; champ qui a bougé autrement après un presse-papiers lu : collage envoyé, sans carte.
-  Sinon, ou si le champ ne se déclare pas modifiable, est sécurisé ou reste identique après
-  la frappe, la carte « Le texte n'est pas arrivé dans le champ » s'affiche comme avant, placée d'après le champ relu
+  Champ qui ne se déclare pas modifiable : second essai dans le champ probable (voir « Collage ignoré »). Sinon, ou si le
+  champ est sécurisé ou reste identique après la frappe, la carte « Le texte n'est pas arrivé dans le champ » s'affiche comme avant, placée d'après le champ relu
   à ce moment (il a pu grandir depuis ⌘V). Le journal note quel moyen a
   écrit et si l'app avait lu le presse-papiers, jamais le texte.
 - Faux échecs évités pendant la confirmation : si l'utilisateur change d'app avant la fin de la relecture, ou appuie
@@ -1240,7 +1257,7 @@ fait et les résultats locaux ne constituent pas une mesure de la qualité de Je
   dans un champ. Une page sans curseur reste indécise (arbre d'accessibilité pas encore ouvert) : le collage part.
 - Curseur sorti du champ pendant la dictée : elle a commencé dans un champ de texte reconnu (rôle de texte ou curseur
   de texte), et au moment de coller, le focus de la même app est sur un autre élément lisible qui n'en est pas un (la
-  page, la conversation, un groupe). L'app expose ses champs, puisque celui du début a été lu : ce n'est pas un
+  page, un groupe sans curseur). L'app expose ses champs, puisque celui du début a été lu : ce n'est pas un
   éditeur caché. Aucun ⌘V n'est envoyé (il partirait dans le vide sans que rien ne le prouve), la carte « Texte prêt
   à copier » dit « Le curseur a quitté le champ » ; **Coller** l'écrit là où le curseur est revenu. Un focus illisible
   (apps Electron qui n'exposent rien), une dictée commencée hors d'un champ ou le même élément qu'au début : le

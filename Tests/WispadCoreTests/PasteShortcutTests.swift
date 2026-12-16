@@ -315,6 +315,29 @@ struct PasteShortcutTests {
         #expect(FocusedField.needsEditableCheck(role: "AXWebArea", hasTextCursor: false))
     }
 
+    /// Chrome et les apps Electron prêtent un curseur à chaque élément de la page (mesuré le 16 décembre 2026 dans
+    /// T3 Code) : la conversation cliquée passait pour un champ. Elle est indécise ; une app native garde son curseur.
+    @Test func aWebContainerWithACursorIsNotProvenToBeAField() {
+        func kind(_ role: String, subrole: String? = nil, editable: Bool = false, web: Bool = true) -> FocusedFieldKind {
+            FocusedField.kind(role: role, subrole: subrole, hasTextCursor: true, editable: editable, web: web,
+                              bundleID: "com.example.electron")
+        }
+        #expect(kind("AXGroup") == .unknown)
+        #expect(kind("AXStaticText") == .unknown)
+        #expect(kind("AXGroup", editable: true) == .text)
+        #expect(kind("AXGroup", web: false) == .text)
+        // Un rôle ou un sous-rôle de texte reste un champ ; la page et ses liens, eux, n'en sont pas.
+        #expect(kind("AXTextArea") == .text)
+        #expect(kind("AXGroup", subrole: "AXSearchField") == .text)
+        #expect(kind("AXWebArea") == .notText)
+        #expect(kind("AXButton") == .notText)
+        #expect(FocusedField.needsEditableCheck(role: "AXGroup", hasTextCursor: true))
+        #expect(!FocusedField.needsEditableCheck(role: "AXGroup", hasTextCursor: false))
+        #expect(FocusedField.isWebContainer(role: "AXGroup", hasTextCursor: true, editable: false, web: true))
+        #expect(!FocusedField.isWebContainer(role: "AXWebArea", hasTextCursor: true, editable: false, web: true))
+        #expect(!FocusedField.isWebContainer(role: nil, hasTextCursor: true, editable: false, web: true))
+    }
+
     @Test func pasteStatusNeedsTextlessFocusBeforeAndAfter() {
         #expect(FocusedField.status(confirmed: true, kinds: [.notText]) == .inserted)
         #expect(FocusedField.status(confirmed: false, kinds: [.notText]) == .noTarget)

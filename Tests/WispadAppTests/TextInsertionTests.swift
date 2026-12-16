@@ -136,6 +136,124 @@ struct TextInsertionTests {
         #expect(f.context.usedProbableInput)
     }
 
+    /// Conversation d'une page web (T3 Code, 16 décembre 2026) : elle a le focus et annonce un curseur, sans être
+    /// modifiable.
+    private func conversation(value: String? = "") -> InsertionField {
+        InsertionField(element: AXUIElementCreateApplication(61_616), value: value, role: "AXGroup", hasTextCursor: true,
+                       web: true, selection: NSRange(location: 0, length: 0))
+    }
+
+    /// Conversation cliquée : la zone de message est cherchée, avec une preuve forte, et reçoit le texte.
+    @Test func aConversationWithACursorSendsTheTextToTheMessageField() async throws {
+        let f = InsertionFixture(); defer { f.dispose() }
+        let composer = try #require(f.field.element)
+        let textArea = f.field
+        f.field = conversation()
+        f.context.probableInputKeys = KeyboardTap.typingKeys
+        var requests: [ProbableInput.Request] = []
+        var system = f.system
+        system.findProbableInput = { request in requests.append(request); return self.target(composer) }
+        system.focusProbableInput = { _, _, _ in f.field = textArea; return true }
+        #expect(await f.insert(system: system) == .inserted)
+        #expect(requests.count == 1 && requests.first?.strict == true && requests.first?.outsideField == true)
+        #expect(f.keys == 1 && f.field.value == "Avant Bonjour.")
+        #expect(f.context.usedProbableInput && !f.context.pasteIgnored)
+    }
+
+    /// Aucun champ sûr, ou recherche coupée : ⌘V part comme avant, la page peut le rediriger vers sa zone de message.
+    /// Même si la dictée avait commencé dans cette zone.
+    @Test(arguments: [true, false])
+    func aConversationWithoutASureFieldStillGetsThePaste(searches: Bool) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.context.element = f.field.element
+        f.context.startedInTextField = true
+        f.field = conversation()
+        f.context.probableInputKeys = searches ? KeyboardTap.typingKeys : nil
+        var system = f.system
+        var pasted: String?
+        system.postPaste = { _ in f.keys += 1; pasted = f.board.string(forType: .string); return true }
+        #expect(await f.insert(system: system) != .noTarget)
+        #expect(f.keys == 1 && pasted == "Bonjour.")
+        // L'app a lu le texte : jamais de second essai ni de carte qui le recollerait.
+        #expect(!f.context.leftTextField && !f.context.pasteIgnored)
+    }
+
+    /// ⌘V jamais lu : l'élément actif n'était pas un champ. Le texte va une seule fois dans le champ probable, avec le
+    /// même niveau de preuve qu'un curseur hors de tout champ.
+    @Test(arguments: [true, false])
+    func anIgnoredPasteGoesOnceToTheProbableField(web: Bool) async throws {
+        let f = InsertionFixture(); defer { f.dispose() }
+        let composer = try #require(f.field.element)
+        let textArea = f.field
+        f.field = conversation()
+        f.field.web = web
+        f.editable = false
+        f.context.probableInputKeys = KeyboardTap.typingKeys
+        var strict: [Bool] = []
+        var system = f.system
+        system.findProbableInput = { request in
+            strict.append(request.strict)
+            return request.strict ? nil : self.target(composer)
+        }
+        system.focusProbableInput = { _, _, _ in f.field = textArea; return true }
+        system.postPaste = { _ in
+            f.keys += 1
+            if f.field.role == "AXTextArea" { f.field.value = "Avant " + (f.board.string(forType: .string) ?? "") }
+            return true
+        }
+        #expect(await f.insert(system: system) == .inserted)
+        // Élément web : cherché avant ⌘V avec une preuve forte, puis après. Élément natif : seulement après.
+        #expect(strict == (web ? [true, false] : [false]))
+        #expect(f.keys == 2 && f.sent == 1 && f.field.value == "Avant Bonjour.")
+        #expect(f.axWrites.isEmpty && f.typed.isEmpty && !f.context.pasteIgnored)
+        #expect(f.board.string(forType: .string) == "Copie conservée")
+    }
+
+    /// Rien de sûr non plus au second essai : un seul ⌘V, et la carte sait que rien n'a pu s'écrire.
+    @Test(arguments: ["", nil] as [String?])
+    func anIgnoredPasteWithoutAnyFieldIsNotSentAgain(value: String?) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.field = conversation(value: value)
+        f.deliver = false
+        f.context.probableInputKeys = KeyboardTap.typingKeys
+        var searches = 0
+        var system = f.system
+        system.findProbableInput = { _ in searches += 1; return nil }
+        #expect(await f.insert(system: system) == .failed)
+        #expect(f.keys == 1 && f.sent == 1 && searches == 2)
+        #expect(f.context.pasteIgnored && !f.context.usedProbableInput)
+    }
+
+    /// Une touche, un clic ou un changement d'app depuis ⌘V : l'utilisateur a repris la main, aucun second essai.
+    @Test(arguments: ["touche", "app", "recherche coupée"])
+    func noSecondTryOnceTheUserMovedOn(change: String) async throws {
+        let f = InsertionFixture(); defer { f.dispose() }
+        let composer = try #require(f.field.element)
+        f.field = conversation()
+        f.context.probableInputKeys = change == "recherche coupée" ? nil : KeyboardTap.typingKeys
+        var searches = 0
+        var system = f.system
+        system.findProbableInput = { _ in searches += 1; return searches == 1 ? nil : self.target(composer) }
+        system.focusProbableInput = { _, _, _ in Issue.record("Focus déplacé sous l'utilisateur"); return false }
+        system.postPaste = { _ in
+            f.keys += 1
+            if change == "touche" { f.keystrokeCount += 1 }
+            if change == "app" { f.pid = 51_515 }
+            return true
+        }
+        #expect(await f.insert(system: system) == (change == "app" ? .pasteSent : .failed))
+        #expect(f.keys == 1)
+    }
+
+    /// Carte « Texte prêt » qui attend : cliquer dans la conversation ne suffit pas, il faut un champ.
+    @Test func aConversationDoesNotEndTheWaitForAField() async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.field = conversation()
+        #expect(await !TextInserter.frontmostFocusTakesText(system: f.system))
+        f.field.editable = true
+        #expect(await TextInserter.frontmostFocusTakesText(system: f.system))
+    }
+
     /// Champ natif vide qui refuse le focus : sa valeur s'écrit directement, sans touche ni presse-papiers.
     @Test func aNativeFieldThatRefusesTheFocusGetsItsValueDirectly() async throws {
         let f = InsertionFixture(); defer { f.dispose() }
@@ -378,8 +496,9 @@ struct TextInsertionTests {
         f.deliver = false
         #expect(await f.insert() == .failed)
         #expect(f.keys == 1)
-        // Les deux écritures de secours ont été tentées, une fois chacune, sans effet.
+        // Les deux écritures de secours ont été tentées, une fois chacune, sans effet : rien ne repart tout seul.
         #expect(f.axWrites == ["Bonjour."] && f.typed == ["Bonjour."])
+        #expect(!f.context.pasteIgnored)
     }
 
     /// Champ de Chrome qui ignore ⌘V (5 novembre 2026, page NodeBot) : le texte s'écrit par l'accessibilité, une seule
@@ -477,6 +596,7 @@ struct TextInsertionTests {
         f.editable = false
         #expect(await f.insert() == .failed)
         #expect(f.axWrites.isEmpty && f.typed.isEmpty)
+        #expect(f.context.pasteIgnored)
 
         f.editable = true
         var system = f.system

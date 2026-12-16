@@ -33,6 +33,9 @@ final class DictationContext: @unchecked Sendable {
     /// probable est autorisée pour ce collage. Une frappe depuis l'arrêt l'empêche : l'utilisateur écrit quelque part.
     var probableInputKeys: Int?
     var usedProbableInput = false
+    /// ⌘V envoyé, mais l'app n'a jamais lu le presse-papiers : rien n'a pu s'écrire, et le texte peut encore aller dans
+    /// le champ où l'utilisateur clique. Noté par l'insertion.
+    var pasteIgnored = false
     /// La dictée réécrit la sélection sur consigne : elle reste liée à l'app et au champ du début.
     var rewritesSelection = false
     /// Début de la dictée (horloge de KeyboardTap.now()) : seuls les clics faits depuis comptent.
@@ -122,11 +125,10 @@ enum ContextProbe {
         let role = string(kAXRoleAttribute, element)
         let selection = selectedRange(element)
         let cursor = selection != nil
+        let checks = FocusedField.needsEditableCheck(role: role, hasTextCursor: cursor)
         field.isTextField = FocusedField.kind(role: role, subrole: string(kAXSubroleAttribute, element),
-                                              hasTextCursor: cursor,
-                                              editable: FocusedField.needsEditableCheck(role: role, hasTextCursor: cursor)
-                                                  && isEditable(element),
-                                              bundleID: nil) == .text
+                                              hasTextCursor: cursor, editable: checks && isEditable(element),
+                                              web: checks && isWebContent(element), bundleID: nil) == .text
         field.selectedText = string(kAXSelectedTextAttribute, element)
         let count = number(kAXNumberOfCharactersAttribute, element)
         let value = count.map { $0 <= 4_000 } == true ? string(kAXValueAttribute, element) : nil
@@ -258,6 +260,15 @@ enum ContextProbe {
         }
         var ancestor: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, "AXEditableAncestor" as CFString, &ancestor) == .success && ancestor != nil
+    }
+
+    /// Élément d'une page web (Chrome, Safari, apps Electron) : seuls ceux-là exposent leurs classes ou leur identifiant
+    /// de page. Aucun des deux n'est gardé ni journalisé.
+    static func isWebContent(_ element: AXUIElement) -> Bool {
+        ["AXDOMClassList", "AXDOMIdentifier"].contains { name in
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success && value != nil
+        }
     }
 
     /// L'élément expose un curseur ou une sélection de texte : on peut y écrire.

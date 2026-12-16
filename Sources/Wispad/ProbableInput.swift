@@ -127,6 +127,9 @@ enum ProbableInput {
         var pointer: CGPoint?
         /// Focus illisible ou indécis : un éditeur caché l'a peut-être ; il faut une preuve forte.
         var strict = false
+        /// Élément actif lu, et sûrement pas un champ (conversation d'une page web) : le curseur n'est nulle part, un
+        /// brouillon déjà présent garde la dictée à sa fin, même avec une preuve forte demandée.
+        var outsideField = false
         /// Carte « Texte prêt » qui attend : seul un champ sous le clic peut être choisi.
         var clickOnly = false
     }
@@ -142,6 +145,7 @@ enum ProbableInput {
         /// Champ d'une app native (hors page web) : sa valeur peut s'écrire directement si le focus ne s'y place pas.
         let native: Bool
         let empty: Bool
+        /// Le curseur est peut-être déjà dans ce champ, à la place voulue : il ne bouge pas.
         let strict: Bool
     }
 
@@ -249,9 +253,15 @@ enum ProbableInput {
         guard let window = element(kAXFocusedWindowAttribute, app) else { return nil }
         AXUIElementSetMessagingTimeout(window, 0.1)
         guard ContextProbe.string(kAXSubroleAttribute, window) == "AXStandardWindow",
-              let bounds = ContextProbe.frame(of: window), focusMatches(request.focus, in: app) else { return nil }
+              let bounds = ContextProbe.frame(of: window), focusMatches(request.focus, in: app) else {
+            log.notice("champ probable : fenêtre sans cadre standard ou focus changé, aucune recherche")
+            return nil
+        }
         // Focus déjà dans un éditeur (paragraphe d'un champ riche) : le collage habituel y va.
-        if let focus = request.focus, element("AXEditableAncestor", focus) != nil { return nil }
+        if let focus = request.focus, element("AXEditableAncestor", focus) != nil {
+            log.notice("champ probable : focus déjà dans un éditeur, aucune recherche")
+            return nil
+        }
         let click = request.click.flatMap { bounds.contains($0) ? $0 : nil }
         var found: [Found] = []
         var host: String?
@@ -295,7 +305,7 @@ enum ProbableInput {
         log.notice("champ probable : choisi score=\(String(format: "%.1f", choice.score), privacy: .public) avance=\(margin, privacy: .public) signaux=\(choice.signals.joined(separator: ","), privacy: .public) candidats=\(found.count, privacy: .public) strict=\(scene.strict, privacy: .public) nœuds=\(visited, privacy: .public) \(elapsed, privacy: .public) ms")
         return Target(app: app, window: window, element: chosen.element, focus: request.focus, length: chosen.length,
                       caretMovable: chosen.candidate.caretMovable, native: chosen.native,
-                      empty: chosen.candidate.length == 0, strict: scene.strict)
+                      empty: chosen.candidate.length == 0, strict: scene.strict && !request.outsideField)
     }
 
     /// Parcours en largeur de la fenêtre, borné en temps et en nœuds. Les branches hors de la zone visible ne sont pas
