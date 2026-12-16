@@ -1159,7 +1159,7 @@ fait et les résultats locaux ne constituent pas une mesure de la qualité de Je
 - Texte qui n'a pas pu être écrit : jamais en silence. La bulle le dit dans une carte « Texte prêt à copier »
   (titre de 14 points), avec sous le titre la seule raison (12 points) et des boutons de 30 points sur une ligne
   séparée, **Copier** en évidence et **Coller** : « Pas de champ où écrire » (focus sur une liste, un bouton, un
-  menu, une page web hors de ses champs, ou le bureau et les fenêtres du Finder, avant l'envoi), « Le texte n'est pas arrivé dans le champ » (champ
+  menu d'une app native, ou le bureau et les fenêtres du Finder, avant l'envoi), « Le texte n'est pas arrivé dans le champ » (champ
   lisible resté identique 1 s après ⌘V, 2,5 s si l'app a lu le presse-papiers), « Le curseur a quitté le champ » (voir ci-dessous), « Accessibilité non
   autorisée » (accessibilité retirée dans Réglages
   Système, ou jamais donnée : ni ⌘V ni lecture du champ), « Collage impossible » (app cible fermée ou qui a perdu le
@@ -1189,8 +1189,9 @@ fait et les résultats locaux ne constituent pas une mesure de la qualité de Je
   (même fenêtre au premier plan, même élément actif, aucune frappe) ; un texte déjà présent garde la dictée à sa fin.
   Puis le collage habituel part et se vérifie dans ce champ ; Maj pour envoyer n'y envoie jamais le message. Un champ
   natif vide qui refuse le focus reçoit sa valeur directement, sans presse-papiers. Sans choix net, rien ne change :
-  collage envoyé pour un focus illisible ou indécis (Codex, apps Electron, conversation d'une page web), carte « Clique
-  dans un champ » sinon. Mesuré le
+  collage envoyé pour un focus illisible ou indécis (Codex, apps Electron) ou dans une page web hors de ses champs (la
+  page, un lien, un bouton, une conversation), carte « Clique dans un champ » sinon. Une recherche sautée est notée
+  dans le journal avec sa raison (recherche coupée, frappe depuis l'arrêt, saisie sécurisée…). Mesuré le
   17 novembre 2026 : zone de message de Discord choisie devant sa recherche en 58 ms, zone « Quoi de neuf » de X dans
   Chrome devant la recherche du site en 95 ms.
 - **Habitudes de saisie** : après chaque dictée confirmée dans un champ (réglage actif), la forme du champ (rôle,
@@ -1205,6 +1206,13 @@ fait et les résultats locaux ne constituent pas une mesure de la qualité de Je
   forte, et le texte y va, à la fin d'un brouillon déjà présent. Sans champ sûr, ou recherche coupée dans les Réglages,
   ⌘V part comme avant, la page pouvant le traiter elle-même. Un élément modifiable (éditeur riche) et les éditeurs
   dessinés par une app native restent des champs.
+- **Page web hors de ses champs** : focus sur la page elle-même, un lien, un bouton ou une liste d'une page web
+  (reconnus au rôle de page ou aux attributs de page, sans rôle de texte et non modifiables). Le champ probable est
+  cherché d'abord ; sans lui, ⌘V part quand même, comme jusqu'à la 0.8.14 : beaucoup d'apps de discussion envoient
+  le collage vers leur zone de message. Collage lu par la page : « Collage envoyé », sans carte. Jamais lu : rien ne
+  s'est écrit, le second essai dans le champ probable a lieu (voir « Collage ignoré »), sinon la carte « Clique dans
+  un champ » attend un nouveau clic. Le 16 décembre 2026, deux dictées dans T3 Code et Chrome finissaient en carte
+  sans qu'aucun ⌘V soit envoyé. Une liste, un bouton ou une fenêtre d'une app native ne reçoit toujours rien.
 - **Collage ignoré, second essai** : ⌘V envoyé sur un élément qui ne se déclare pas modifiable, et l'app n'a pas lu le
   presse-papiers en 1,5 s. Rien n'a pu s'écrire et le curseur n'était dans aucun champ : si la recherche est active, le
   champ probable est cherché une seconde fois, comme pour un focus hors d'un champ, et le texte y part une seule fois.
@@ -1253,11 +1261,11 @@ fait et les résultats locaux ne constituent pas une mesure de la qualité de Je
   champ : il faut que la page se déclare modifiable (valeur modifiable ou ancêtre modifiable, comme un document en
   mode édition). Une dictée lancée en lisant une page commence donc hors d'un champ : le texte va dans le champ où
   l'utilisateur clique ensuite, même dans une autre app, au lieu de rester prêt avec « Collage impossible »
-  (4 dictées le 4 novembre 2026). Finie sur la page, elle n'envoie aucun ⌘V dans le vide : la carte attend un clic
-  dans un champ. Une page sans curseur reste indécise (arbre d'accessibilité pas encore ouvert) : le collage part.
+  (4 dictées le 4 novembre 2026). Finie sur la page, ⌘V part vers la page et, s'il n'est jamais lu, la carte attend
+  un clic dans un champ (voir « Page web hors de ses champs »).
 - Curseur sorti du champ pendant la dictée : elle a commencé dans un champ de texte reconnu (rôle de texte ou curseur
-  de texte), et au moment de coller, le focus de la même app est sur un autre élément lisible qui n'en est pas un (la
-  page, un groupe sans curseur). L'app expose ses champs, puisque celui du début a été lu : ce n'est pas un
+  de texte), et au moment de coller, le focus de la même app native est sur un autre élément lisible qui n'en est pas
+  un (un groupe sans curseur). Dans une page web, ⌘V part quand même (voir « Page web hors de ses champs »). L'app expose ses champs, puisque celui du début a été lu : ce n'est pas un
   éditeur caché. Aucun ⌘V n'est envoyé (il partirait dans le vide sans que rien ne le prouve), la carte « Texte prêt
   à copier » dit « Le curseur a quitté le champ » ; **Coller** l'écrit là où le curseur est revenu. Un focus illisible
   (apps Electron qui n'exposent rien), une dictée commencée hors d'un champ ou le même élément qu'au début : le

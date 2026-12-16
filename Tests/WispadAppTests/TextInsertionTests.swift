@@ -680,13 +680,14 @@ struct TextInsertionTests {
         #expect(f.keys == 1)
     }
 
-    /// Curseur sorti du champ pendant la dictée : elle avait commencé dans un champ de texte, le focus est maintenant
-    /// sur la page (lisible, sans texte). Aucun ⌘V dans le vide : le texte reste prêt, et la bulle dit pourquoi.
+    /// Curseur sorti du champ pendant la dictée, dans une app native : elle avait commencé dans un champ de texte, le
+    /// focus est maintenant sur un groupe lisible, sans texte. Aucun ⌘V dans le vide : le texte reste prêt, et la bulle
+    /// dit pourquoi.
     @Test func leavingTheFieldDuringTheDictationKeepsTheTextReady() async {
         let f = InsertionFixture(); defer { f.dispose() }
         f.context.element = AXUIElementCreateApplication(51_515)
         f.context.startedInTextField = true
-        f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXWebArea")
+        f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXGroup")
         #expect(await f.insert() == .noTarget)
         #expect(f.keys == 0 && f.sent == 0)
         #expect(f.context.leftTextField)
@@ -705,7 +706,7 @@ struct TextInsertionTests {
         #expect(await f.insert() == .pasteSent)
 
         f.context.startedInTextField = false
-        f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXWebArea")
+        f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXGroup")
         #expect(await f.insert() == .pasteSent)
 
         let page = AXUIElementCreateApplication(61_616)
@@ -717,20 +718,86 @@ struct TextInsertionTests {
         #expect(!f.context.leftTextField)
     }
 
-    /// Page Chrome hors de tout champ : elle annonce un curseur sans être modifiable. Aucun ⌘V dans la page, le texte
-    /// reste prêt et la carte attend un clic dans un champ. Une page qui se déclare modifiable reçoit le texte.
-    @Test func aWebPageWithOnlyACursorDoesNotTakeThePaste() async {
+    /// Page Chrome hors de tout champ (16 décembre 2026, T3 Code et Chrome) : elle annonce un curseur sans être
+    /// modifiable. ⌘V y part quand même, la page peut l'envoyer vers sa zone de message. Jamais lu : rien ne s'est écrit,
+    /// la carte attend un clic dans un champ. Une page qui se déclare modifiable reçoit le texte comme un champ.
+    @Test func aWebPageWithOnlyACursorStillGetsThePaste() async {
         let f = InsertionFixture(); defer { f.dispose() }
         f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXWebArea", hasTextCursor: true,
                                  selection: NSRange(location: 0, length: 0))
-        #expect(await f.insert() == .noTarget)
-        #expect(f.keys == 0 && f.sent == 0)
-        #expect(!f.context.leftTextField)
+        f.deliver = false
+        #expect(await f.insert() == .failed)
+        #expect(f.keys == 1 && f.sent == 1)
+        #expect(f.context.pasteIgnored && !f.context.leftTextField)
+        #expect(f.axWrites.isEmpty && f.typed.isEmpty)
+        #expect(f.board.string(forType: .string) == "Copie conservée")
+        #expect(DictationCoordinator.readyReason(for: .failed, waitsForField: true) == "Clique dans un champ : le texte s'y écrira")
 
         f.field.editable = true
-        f.deliver = false
         #expect(await f.insert() == .pasteSent)
+        #expect(f.keys == 2)
+    }
+
+    /// La page lit le presse-papiers : elle a pris le collage (zone de message de l'app), aucune carte ni second essai.
+    @Test(arguments: ["AXWebArea", "AXLink", "AXButton"])
+    func aWebPageThatReadsThePasteKeepsIt(role: String) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: role, hasTextCursor: role != "AXButton",
+                                 web: role != "AXWebArea", selection: role == "AXButton" ? nil : NSRange(location: 0, length: 0))
+        var pasted: String?
+        var system = f.system
+        system.postPaste = { _ in f.keys += 1; pasted = f.board.string(forType: .string); return true }
+        #expect(await f.insert(system: system) == .pasteSent)
+        #expect(f.keys == 1 && pasted == "Bonjour.")
+        #expect(!f.context.pasteIgnored)
+    }
+
+    /// Commencée dans la zone de message, finie avec le focus sur la page : ⌘V part vers la page au lieu de rester
+    /// « Le curseur a quitté le champ ». Un lien ou une liste d'une app native ne reçoit toujours rien.
+    @Test func leavingTheFieldForTheWebPageStillPastes() async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.context.element = AXUIElementCreateApplication(51_515)
+        f.context.startedInTextField = true
+        f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXWebArea")
+        f.deliver = false
+        #expect(await f.insert() == .failed)
+        #expect(f.keys == 1 && !f.context.leftTextField && f.context.pasteIgnored)
+
+        f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXLink", hasTextCursor: true,
+                                 selection: NSRange(location: 0, length: 0))
+        #expect(await f.insert() == .noTarget)
         #expect(f.keys == 1)
+    }
+
+    /// Le champ probable reste cherché d'abord depuis la page ; sans lui, ⌘V part, puis un second essai a lieu s'il est
+    /// ignoré. Une recherche sautée est journalisée avec sa raison.
+    @Test func aWebPageSearchesFirstThenPastes() async throws {
+        let f = InsertionFixture(); defer { f.dispose() }
+        // Une app à part : le collage confirmé ici ne doit pas servir de dictée précédente aux autres tests.
+        f.pid = 42_431
+        f.context.pid = 42_431
+        let composer = try #require(f.field.element)
+        let textArea = f.field
+        f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXWebArea", hasTextCursor: true,
+                                 selection: NSRange(location: 0, length: 0))
+        f.context.probableInputKeys = KeyboardTap.typingKeys
+        var searches = 0
+        var system = f.system
+        system.findProbableInput = { _ in searches += 1; return searches == 1 ? nil : self.target(composer) }
+        system.focusProbableInput = { _, _, _ in f.field = textArea; return true }
+        system.postPaste = { _ in
+            f.keys += 1
+            if f.field.role == "AXTextArea" { f.field.value = "Avant " + (f.board.string(forType: .string) ?? "") }
+            return true
+        }
+        #expect(await f.insert(system: system) == .inserted)
+        #expect(searches == 2 && f.keys == 2 && f.field.value == "Avant Bonjour.")
+        #expect(f.context.usedProbableInput && !f.context.pasteIgnored)
+        #expect(TextInserter.searchSkipReason(context: f.context, pid: 42_431, system: system) == nil)
+        f.context.probableInputKeys = KeyboardTap.typingKeys &- 1
+        #expect(TextInserter.searchSkipReason(context: f.context, pid: 42_431, system: system) == "frappe depuis l'arrêt")
+        f.context.probableInputKeys = nil
+        #expect(TextInserter.searchSkipReason(context: f.context, pid: 42_431, system: system) == "recherche coupée")
     }
 
     /// Carte « Texte prêt » qui attend un champ : la page seule ne déclenche rien, un vrai champ si.

@@ -158,6 +158,23 @@ public enum FocusedField {
         return subrole.map { !textRoles.contains($0) } ?? true
     }
 
+    /// Faut-il lire si l'élément appartient à une page web ? Seulement hors des rôles de texte : un champ reste un champ.
+    public static func needsWebCheck(role: String?) -> Bool {
+        guard let role else { return false }
+        return !textRoles.contains(role)
+    }
+
+    /// Focus dans une page web (Chrome, apps Electron) mais hors de tout champ : la page elle-même, ou un lien, un
+    /// bouton, une liste, une conversation de la page. La page peut encore prendre ⌘V et l'envoyer vers sa zone de
+    /// message (beaucoup d'apps de discussion le font) : ⌘V y part, et s'il n'est jamais lu, le texte attend un champ.
+    /// Mesuré le 16 décembre 2026 : deux dictées dans T3 Code et Chrome finissaient en « Clique dans un champ » en
+    /// 2 ms, sans qu'aucun ⌘V soit envoyé.
+    public static func isWebPageFocus(role: String?, subrole: String? = nil, editable: Bool, web: Bool) -> Bool {
+        guard let role, !editable, !textRoles.contains(role) else { return false }
+        if let subrole, textRoles.contains(subrole) { return false }
+        return role == pageRole || web
+    }
+
     /// Une lecture inchangée peut être un instantané AX en retard : elle ne prouve pas l'échec d'un envoi.
     /// Sans preuve d'insertion, conserver le statut incertain et l'accès au texte.
     public static func status(confirmed: Bool, kinds: [FocusedFieldKind]) -> InsertionStatus {
