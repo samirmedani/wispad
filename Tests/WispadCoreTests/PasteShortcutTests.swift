@@ -315,6 +315,24 @@ struct PasteShortcutTests {
         #expect(FocusedField.needsEditableCheck(role: "AXWebArea", hasTextCursor: false))
     }
 
+    /// Page web hors de tout champ (la page, un lien, un bouton, une conversation) : ⌘V peut encore y être pris par la
+    /// page. Un champ, un élément modifiable ou une app native n'en font pas partie.
+    @Test func aWebPageFocusIsRecognizedOutsideFields() {
+        #expect(FocusedField.isWebPageFocus(role: "AXWebArea", editable: false, web: false))
+        #expect(FocusedField.isWebPageFocus(role: "AXLink", editable: false, web: true))
+        #expect(FocusedField.isWebPageFocus(role: "AXButton", editable: false, web: true))
+        #expect(FocusedField.isWebPageFocus(role: "AXGroup", editable: false, web: true))
+        #expect(!FocusedField.isWebPageFocus(role: "AXWebArea", editable: true, web: true))
+        #expect(!FocusedField.isWebPageFocus(role: "AXTextArea", editable: false, web: true))
+        #expect(!FocusedField.isWebPageFocus(role: "AXGroup", subrole: "AXSearchField", editable: false, web: true))
+        #expect(!FocusedField.isWebPageFocus(role: "AXLink", editable: false, web: false))
+        #expect(!FocusedField.isWebPageFocus(role: "AXWindow", editable: false, web: false))
+        #expect(!FocusedField.isWebPageFocus(role: nil, editable: false, web: true))
+        #expect(FocusedField.needsWebCheck(role: "AXButton"))
+        #expect(!FocusedField.needsWebCheck(role: "AXTextField"))
+        #expect(!FocusedField.needsWebCheck(role: nil))
+    }
+
     /// Chrome et les apps Electron prêtent un curseur à chaque élément de la page (mesuré le 16 décembre 2026 dans
     /// T3 Code) : la conversation cliquée passait pour un champ. Elle est indécise ; une app native garde son curseur.
     @Test func aWebContainerWithACursorIsNotProvenToBeAField() {

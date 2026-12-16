@@ -7,6 +7,14 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.8 (16 décembre 2026)
+
+Wispad 0.9.8 recolle le texte quand le curseur est sur une page web plutôt que dans un champ.
+
+**Corrigé**
+- **« Clique dans un champ » trop souvent** : dans T3 Code, Chrome et les apps web, si le curseur était sur la page, un lien ou un bouton, Wispad abandonnait sans rien coller. Il colle de nouveau, comme avant : la plupart des apps envoient le texte dans leur zone de message. Si l'app ne le prend pas, Wispad cherche le champ le plus probable, puis attend ton clic.
+- **Journal plus précis** : quand Wispad ne cherche pas de champ, le journal dit pourquoi, jamais le texte.
+
 ## 0.9.7 (16 décembre 2026)
 
 Wispad 0.9.7 retrouve la zone de message quand tu dictes après avoir cliqué dans une conversation.

@@ -24,7 +24,8 @@ struct InsertionField: @unchecked Sendable {
     var hasTextCursor = false
     /// Page web (ou lien, bouton, liste avec un curseur) qui se déclare modifiable : son curseur est celui d'un champ.
     var editable = false
-    /// Élément d'une page web (Chrome, apps Electron) : son curseur ne prouve rien, chaque élément de la page en annonce un.
+    /// Élément d'une page web (Chrome, apps Electron), lu pour tout rôle hors texte : son curseur ne prouve rien, chaque
+    /// élément de la page en annonce un.
     var web = false
     var selection: NSRange?
     var characterCount: Int?
@@ -55,7 +56,7 @@ struct InsertionField: @unchecked Sendable {
             subrole: ContextProbe.string(kAXSubroleAttribute, element),
             hasTextCursor: selection != nil,
             editable: checks && ContextProbe.isEditable(element),
-            web: checks && ContextProbe.isWebContent(element),
+            web: FocusedField.needsWebCheck(role: role) && ContextProbe.isWebContent(element),
             selection: selection,
             characterCount: charCount
         )
@@ -107,6 +108,11 @@ struct InsertionField: @unchecked Sendable {
     var isWebContainer: Bool {
         !isSecure && FocusedField.isWebContainer(role: role, subrole: subrole, hasTextCursor: hasTextCursor,
                                                  editable: editable, web: web)
+    }
+
+    /// Page web hors de tout champ (la page, un lien, une conversation…) : ⌘V peut encore y être pris par la page.
+    var isWebPageFocus: Bool {
+        !isSecure && FocusedField.isWebPageFocus(role: role, subrole: subrole, editable: editable, web: web)
     }
 
     /// Un nouveau nœud AX n'est accepté que s'il contient l'édition attendue, typographie normalisée.
@@ -374,9 +380,12 @@ enum TextInserter {
         var choseField = false
         let initialKind = kind
         let webContainer = field.isWebContainer
-        if kind != .text || turn.retrying, let typing = context.probableInputKeys, typing == KeyboardTap.typingKeys,
-           !ContextProbe.isOwnProcess(pid), !context.isSecure, !context.rewritesSelection,
-           !Self.secureInputHeld(by: pid, system: system) {
+        let webPage = field.isWebPageFocus
+        let skipped = kind != .text || turn.retrying ? Self.searchSkipReason(context: context, pid: pid, system: system) : nil
+        if let skipped {
+            log.notice("champ probable : aucune recherche (\(skipped, privacy: .public)) rôle=\(field.role ?? "aucun", privacy: .public) nature=\(String(describing: kind), privacy: .public) page_web=\(webPage, privacy: .public)")
+        }
+        if kind != .text || turn.retrying, skipped == nil, let typing = context.probableInputKeys {
             let request = ProbableInput.Request(
                 pid: pid, bundleID: bundle, focus: field.element, start: originalPID == pid ? context.element : nil,
                 click: system.click(context.startedAt), pointer: system.pointer(),
@@ -412,9 +421,15 @@ enum TextInserter {
                 }
             }
         }
-        guard choseField || (kind != .notText && !turn.retrying) else { return .noTarget }
-        // Une page web peut traiter le collage elle-même (message redirigé vers sa zone de saisie) : ⌘V part quand même.
-        if !choseField, !webContainer, Self.leftTextField(context: context, field: field, kind: kind, pid: pid) {
+        // Une page web peut traiter le collage elle-même (message redirigé vers sa zone de saisie) : ⌘V part quand même,
+        // même depuis la page ou un lien. S'il n'est jamais lu, le texte attend un champ (voir `insert`).
+        guard choseField || (!turn.retrying && (kind != .notText || webPage)) else {
+            if !turn.retrying {
+                log.notice("collage retenu : aucun champ, rôle=\(field.role ?? "aucun", privacy: .public)")
+            }
+            return .noTarget
+        }
+        if !choseField, !webPage, Self.leftTextField(context: context, field: field, kind: kind, pid: pid) {
             log.notice("collage retenu : le curseur a quitté le champ du début de la dictée")
             context.leftTextField = true
             // Pas de ⌘V : la zone de saisie est quand même repérée, pour que la carte « Texte prêt » ne la couvre pas.
@@ -545,13 +560,13 @@ enum TextInserter {
         // Dans Codex, un champ opaque peut vraiment prendre ⌘V, et une page web traiter le collage elle-même. Attendre
         // toute la fenêtre de lecture avant d'afficher la carte ; ne jamais réessayer automatiquement un collage déjà
         // lu ou incertain.
-        if kind == .unknown, isCodex || (webContainer && !choseField), status == .pasteSent,
+        if (kind == .unknown && isCodex) || (webPage && !choseField && kind != .text), status == .pasteSent,
            await restoring.value, shouldProceed(), !Task.isCancelled,
            system.frontmostPID() == pid, system.keystrokes() == keystrokes {
             status = .failed
         }
         if !confirmed {
-            log.notice("collage non confirmé : champ_inchangé=\(unchangedTarget, privacy: .public) statut=\(status.rawValue, privacy: .public) rôle=\(field.role ?? "aucun", privacy: .public) nature=\(String(describing: initialKind), privacy: .public) page_web=\(webContainer, privacy: .public) champ_choisi=\(choseField, privacy: .public) presse-papiers_lu=\(transaction.wasRead, privacy: .public)")
+            log.notice("collage non confirmé : champ_inchangé=\(unchangedTarget, privacy: .public) statut=\(status.rawValue, privacy: .public) rôle=\(field.role ?? "aucun", privacy: .public) nature=\(String(describing: initialKind), privacy: .public) conteneur_web=\(webContainer, privacy: .public) page_web=\(webPage, privacy: .public) champ_choisi=\(choseField, privacy: .public) presse-papiers_lu=\(transaction.wasRead, privacy: .public)")
         }
         // Rien n'a été écrit autrement que par ⌘V : s'il n'est jamais lu, le texte peut encore partir sans doublon.
         var onlyPasted = true
@@ -822,6 +837,17 @@ enum TextInserter {
     /// Chrome) finissaient en « Texte prêt » parce qu'une touche tapée pendant l'écoute liait le texte à l'app du début.
     static func followsFocus(_ context: DictationContext) -> Bool {
         !context.rewritesSelection
+    }
+
+    /// Pourquoi le champ probable n'est pas cherché, nil s'il peut l'être. Journalisé : jamais le texte ni les touches.
+    static func searchSkipReason(context: DictationContext, pid: pid_t, system: InsertionSystem) -> String? {
+        guard let typing = context.probableInputKeys else { return "recherche coupée" }
+        if typing != KeyboardTap.typingKeys { return "frappe depuis l'arrêt" }
+        if ContextProbe.isOwnProcess(pid) { return "Wispad au premier plan" }
+        if context.isSecure { return "mot de passe au début" }
+        if context.rewritesSelection { return "sélection réécrite" }
+        if Self.secureInputHeld(by: pid, system: system) { return "saisie sécurisée" }
+        return nil
     }
 
     /// Saisie sécurisée tenue par l'app visée, ou par une app que macOS ne nomme pas : aucun champ n'est cherché.
