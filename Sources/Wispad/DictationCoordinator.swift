@@ -1203,8 +1203,10 @@ final class DictationCoordinator {
             if let note = job.announcement { pendingAnnouncement = note.message }
         } else {
             // Dictée finie hors d'un champ (commencée sans champ, ou curseur sorti du champ sans rien taper depuis) : la
-            // carte attend que l'utilisateur clique dans un champ, et le texte s'y écrit.
-            let waitsForField = status == .noTarget && !context.accessibilityRefused && TextInserter.followsFocus(context)
+            // carte attend que l'utilisateur clique dans un champ, et le texte s'y écrit. Pareil quand l'app n'a jamais lu
+            // le collage : rien n'a pu s'écrire.
+            let waitsForField = (status == .noTarget || (status == .failed && context.pasteIgnored))
+                && !context.accessibilityRefused && TextInserter.followsFocus(context)
             offerReadyText(finalText, status: status, recordID: record.id, accessibilityRefused: context.accessibilityRefused,
                            heldModifiers: context.heldModifiers, leftTextField: context.leftTextField,
                            waitsForField: waitsForField)
@@ -1265,7 +1267,7 @@ final class DictationCoordinator {
     static func readyReason(for status: InsertionStatus, accessibilityRefused: Bool = false, heldModifiers: UInt64 = 0,
                             leftTextField: Bool = false, waitsForField: Bool = false) -> String {
         if accessibilityRefused { return String(localized: "Accessibilité non autorisée") }
-        if status == .noTarget, waitsForField { return String(localized: "Clique dans un champ : le texte s'y écrira") }
+        if waitsForField { return String(localized: "Clique dans un champ : le texte s'y écrira") }
         if status == .noTarget, leftTextField { return String(localized: "Le curseur a quitté le champ") }
         if status == .failed, heldModifiers != 0 {
             let keys = TextInserter.modifierNames(heldModifiers)
@@ -1304,14 +1306,15 @@ final class DictationCoordinator {
                                       leftTextField: leftTextField, waitsForField: waitsForField)
         model.statusBanner = message
         showFailure(message, text: text, recordID: recordID, detail: reason)
-        if waitsForField, let shown = shownFailure { awaitField(for: shown.id) }
+        if waitsForField, let shown = shownFailure { awaitField(for: shown.id, afterClick: status == .failed) }
     }
 
     /// Carte « Texte prêt » d'une dictée finie sans champ : tant qu'elle est là (12 s, en pause au survol), le
     /// curseur est relu toutes les 0,25 s ; dès qu'il entre dans un champ de texte reconnu, le texte s'y colle comme
     /// avec Coller. Un clic sur un champ qui n'annonce pas son focus (éditeur riche, app Electron) y place le curseur.
     /// Fermée, copiée, remplacée ou une nouvelle dictée lancée : l'attente s'arrête.
-    private func awaitField(for failure: UUID) {
+    /// `afterClick` : l'élément actif vient d'ignorer le collage, rien ne repart avant un nouveau clic.
+    private func awaitField(for failure: UUID, afterClick: Bool) {
         fieldWatch?.cancel()
         let firstClick = model?.dependencies.clickSerial() ?? 0
         fieldWatch = Task { @MainActor [weak self] in
@@ -1320,6 +1323,7 @@ final class DictationCoordinator {
                 try? await Task.sleep(nanoseconds: Self.fieldWatchNanoseconds)
                 guard let self, self.awaitsField(failure) else { return }
                 guard let model = self.model else { return }
+                if afterClick, model.dependencies.clickSerial() == firstClick { continue }
                 var ready = await model.dependencies.focusTakesText()
                 let click = model.dependencies.clickSerial()
                 if !ready, click != seenClick {

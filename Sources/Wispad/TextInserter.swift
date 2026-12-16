@@ -24,6 +24,8 @@ struct InsertionField: @unchecked Sendable {
     var hasTextCursor = false
     /// Page web (ou lien, bouton, liste avec un curseur) qui se déclare modifiable : son curseur est celui d'un champ.
     var editable = false
+    /// Élément d'une page web (Chrome, apps Electron) : son curseur ne prouve rien, chaque élément de la page en annonce un.
+    var web = false
     var selection: NSRange?
     var characterCount: Int?
 
@@ -46,13 +48,14 @@ struct InsertionField: @unchecked Sendable {
             before = ContextProbe.textBeforeCursor(element)
         }
         let role = ContextProbe.string(kAXRoleAttribute, element)
+        let checks = FocusedField.needsEditableCheck(role: role, hasTextCursor: selection != nil)
         return InsertionField(
             element: element, value: value, before: before, after: after,
             role: role,
             subrole: ContextProbe.string(kAXSubroleAttribute, element),
             hasTextCursor: selection != nil,
-            editable: FocusedField.needsEditableCheck(role: role, hasTextCursor: selection != nil)
-                && ContextProbe.isEditable(element),
+            editable: checks && ContextProbe.isEditable(element),
+            web: checks && ContextProbe.isWebContent(element),
             selection: selection,
             characterCount: charCount
         )
@@ -97,7 +100,13 @@ struct InsertionField: @unchecked Sendable {
     func kind(bundleID: String?) -> FocusedFieldKind {
         if isSecure { return .text }
         return FocusedField.kind(role: role, subrole: subrole, hasTextCursor: hasTextCursor, editable: editable,
-                                 bundleID: bundleID)
+                                 web: web, bundleID: bundleID)
+    }
+
+    /// Conversation, message ou panneau d'une page web : lisible, mais pas un champ.
+    var isWebContainer: Bool {
+        !isSecure && FocusedField.isWebContainer(role: role, subrole: subrole, hasTextCursor: hasTextCursor,
+                                                 editable: editable, web: web)
     }
 
     /// Un nouveau nœud AX n'est accepté que s'il contient l'édition attendue, typographie normalisée.
@@ -259,8 +268,56 @@ enum TextInserter {
         let done = AsyncResult<Void>()
         tail = done
         try? await previous?.value()
-        var releasesLater = false
-        defer { if !releasesLater { finishTurn(done) } }
+        let turn = Turn()
+        defer {
+            if let restoring = turn.restoring {
+                // Le statut part tout de suite ; le tour suivant attend la restauration du presse-papiers.
+                Task { @MainActor in
+                    _ = await restoring.value
+                    finishTurn(done)
+                }
+            } else {
+                finishTurn(done)
+            }
+        }
+        let status = await attempt(text, context: context, turn: turn, shouldProceed: shouldProceed,
+                                   didSendPaste: didSendPaste, system: system)
+        // ⌘V jamais lu, sur un élément qui n'est pas modifiable : rien n'a pu s'écrire, et le curseur n'est dans aucun
+        // champ. Le texte va une seule fois dans le champ probable, si l'utilisateur n'a touché à rien depuis.
+        guard context.pasteIgnored, !turn.choseField, let typing = context.probableInputKeys, typing == KeyboardTap.typingKeys,
+              turn.keystrokes == system.keystrokes(), system.frontmostPID() == context.pid,
+              shouldProceed(), !Task.isCancelled else { return status }
+        turn.retrying = true
+        let second = await attempt(text, context: context, turn: turn, shouldProceed: shouldProceed,
+                                   didSendPaste: {}, system: system)
+        guard turn.choseField || second == .cancelled else {
+            context.pasteIgnored = true
+            return status
+        }
+        log.notice("collage ignoré, second essai dans le champ probable : \(second.rawValue, privacy: .public)")
+        return second
+    }
+
+    /// Un tour d'insertion : au plus deux essais, le second seulement dans un autre champ.
+    @MainActor private final class Turn {
+        /// Restauration du presse-papiers encore en cours ; vrai si l'app ne l'a jamais lu.
+        var restoring: Task<Bool, Never>?
+        /// Frappes et clics comptés à l'envoi de ⌘V.
+        var keystrokes: Int?
+        /// Second essai : le champ probable, ou rien.
+        var retrying = false
+        /// Le texte est parti vers un champ probable.
+        var choseField = false
+    }
+
+    private static func attempt(
+        _ text: String, context: DictationContext, turn: Turn,
+        shouldProceed: @escaping @MainActor () -> Bool,
+        didSendPaste: @escaping @MainActor () -> Void,
+        system: InsertionSystem
+    ) async -> InsertionStatus {
+        turn.restoring = nil
+        context.pasteIgnored = false
         guard shouldProceed(), !Task.isCancelled else { return .cancelled }
         // Champ de mot de passe : jugé plus bas, sur le champ lu au moment du collage (le curseur a pu le quitter).
         guard system.trusted() else {
@@ -313,13 +370,17 @@ enum TextInserter {
         // Curseur hors d'un champ : le champ le plus probable de la fenêtre (zone de message, champ du début, dernier
         // champ utilisé, sous le dernier clic). Focus illisible ou indécis : un éditeur caché l'a peut-être, il faut une
         // preuve forte. Jamais si l'utilisateur tape depuis l'arrêt, ni pour une sélection, ni vers un mot de passe.
+        // Second essai : le ⌘V ignoré a prouvé que l'élément actif n'est pas un champ, quoi qu'il annonce.
         var choseField = false
-        if kind != .text, let typing = context.probableInputKeys, typing == KeyboardTap.typingKeys,
+        let initialKind = kind
+        let webContainer = field.isWebContainer
+        if kind != .text || turn.retrying, let typing = context.probableInputKeys, typing == KeyboardTap.typingKeys,
            !ContextProbe.isOwnProcess(pid), !context.isSecure, !context.rewritesSelection,
            !Self.secureInputHeld(by: pid, system: system) {
             let request = ProbableInput.Request(
                 pid: pid, bundleID: bundle, focus: field.element, start: originalPID == pid ? context.element : nil,
-                click: system.click(context.startedAt), pointer: system.pointer(), strict: kind == .unknown
+                click: system.click(context.startedAt), pointer: system.pointer(),
+                strict: kind == .unknown && !turn.retrying, outsideField: webContainer || turn.retrying
             )
             let candidate = await system.findProbableInput(request)
             guard shouldProceed(), !Task.isCancelled else { return .cancelled }
@@ -327,6 +388,7 @@ enum TextInserter {
             if let candidate {
                 if await system.focusProbableInput(candidate, pid, typing) {
                     choseField = true
+                    turn.choseField = true
                     context.usedProbableInput = true
                     field = await system.read(pid)
                     guard shouldProceed(), !Task.isCancelled else { return .cancelled }
@@ -339,6 +401,7 @@ enum TextInserter {
                 } else if candidate.native, candidate.empty {
                     // Champ natif où le focus ne se place pas : sa valeur s'écrit directement, sans touche.
                     let status = await system.fillProbableInput(candidate, text, pid, typing)
+                    if status != .noTarget { turn.choseField = true }
                     if status.delivered {
                         context.usedProbableInput = true
                         last = nil
@@ -349,8 +412,9 @@ enum TextInserter {
                 }
             }
         }
-        guard kind != .notText || choseField else { return .noTarget }
-        if !choseField, Self.leftTextField(context: context, field: field, kind: kind, pid: pid) {
+        guard choseField || (kind != .notText && !turn.retrying) else { return .noTarget }
+        // Une page web peut traiter le collage elle-même (message redirigé vers sa zone de saisie) : ⌘V part quand même.
+        if !choseField, !webContainer, Self.leftTextField(context: context, field: field, kind: kind, pid: pid) {
             log.notice("collage retenu : le curseur a quitté le champ du début de la dictée")
             context.leftTextField = true
             // Pas de ⌘V : la zone de saisie est quand même repérée, pour que la carte « Texte prêt » ne la couvre pas.
@@ -367,6 +431,7 @@ enum TextInserter {
         }
         let joined = SmartJoin.adjust(SmartJoin.fit(text, before: before, after: field.after), before: before)
         let keystrokes = system.keystrokes()
+        turn.keystrokes = keystrokes
         guard let transaction = PasteboardTransaction(text: joined, pasteboard: system.pasteboard) else {
             log.notice("collage impossible : presse-papiers non modifiable")
             return .failed
@@ -477,29 +542,38 @@ enum TextInserter {
         // Presse-papiers lu par l'app : l'attente va jusqu'à lateConfirmationLimit, son champ peut se mettre à jour tard.
         // Un champ illisible (apps Electron, éditeurs dessinés) ne prouve rien : collage envoyé, sans alerte.
         var status: InsertionStatus = confirmed ? .inserted : unchangedTarget ? .failed : .pasteSent
-        // Dans Codex, un champ opaque peut vraiment prendre ⌘V. Attendre toute la fenêtre de lecture avant
-        // d'afficher la carte ; ne jamais réessayer automatiquement un collage déjà lu ou incertain.
-        if isCodex, kind == .unknown, status == .pasteSent,
+        // Dans Codex, un champ opaque peut vraiment prendre ⌘V, et une page web traiter le collage elle-même. Attendre
+        // toute la fenêtre de lecture avant d'afficher la carte ; ne jamais réessayer automatiquement un collage déjà
+        // lu ou incertain.
+        if kind == .unknown, isCodex || (webContainer && !choseField), status == .pasteSent,
            await restoring.value, shouldProceed(), !Task.isCancelled,
            system.frontmostPID() == pid, system.keystrokes() == keystrokes {
             status = .failed
         }
         if !confirmed {
-            log.notice("collage non confirmé : champ_inchangé=\(unchangedTarget, privacy: .public) statut=\(status.rawValue, privacy: .public)")
+            log.notice("collage non confirmé : champ_inchangé=\(unchangedTarget, privacy: .public) statut=\(status.rawValue, privacy: .public) rôle=\(field.role ?? "aucun", privacy: .public) nature=\(String(describing: initialKind), privacy: .public) page_web=\(webContainer, privacy: .public) champ_choisi=\(choseField, privacy: .public) presse-papiers_lu=\(transaction.wasRead, privacy: .public)")
         }
+        // Rien n'a été écrit autrement que par ⌘V : s'il n'est jamais lu, le texte peut encore partir sans doublon.
+        var onlyPasted = true
         if !confirmed, unchangedTarget, kind == .text, shouldProceed(), !Task.isCancelled {
             switch await writeDirectly(joined, into: field, pid: pid, keystrokes: keystrokes, pasteRead: transaction.wasRead,
                                        shouldProceed: shouldProceed, system: system) {
             case .written, .arrivedLate:
                 confirmed = true
                 status = .inserted
+            case .notEditable:
+                break
             case .changedLate:
+                onlyPasted = false
                 // L'app a lu la dictée et son champ a bougé, sans que le texte s'y reconnaisse tel quel (mise en forme
                 // de l'éditeur) : rien ne prouve un échec. Sans lecture du presse-papiers, l'échec reste signalé.
                 if transaction.wasRead { status = .pasteSent }
             case .notWritten:
-                break
+                onlyPasted = false
             }
+        }
+        if status == .failed, onlyPasted, await restoring.value, shouldProceed(), !Task.isCancelled {
+            context.pasteIgnored = true
         }
         if status == .failed {
             // La carte « Texte prêt » s'écarte du champ tel qu'il est maintenant : il a pu grandir depuis ⌘V.
@@ -512,12 +586,7 @@ enum TextInserter {
         if confirmed {
             transaction.restoreIfUnchanged()
         } else {
-            // Le statut part tout de suite ; le tour suivant attend la restauration du presse-papiers.
-            releasesLater = true
-            Task { @MainActor in
-                _ = await restoring.value
-                finishTurn(done)
-            }
+            turn.restoring = restoring
         }
         return status
     }
@@ -535,7 +604,9 @@ enum TextInserter {
         case arrivedLate
         /// Le champ a changé depuis ⌘V sans que le texte s'y reconnaisse : rien n'a été écrit.
         case changedLate
-        /// Rien n'a été écrit (champ non modifiable, focus ou app changés, frappe, écriture sans effet).
+        /// Rien n'a été tenté : l'élément ne se déclare pas modifiable.
+        case notEditable
+        /// Rien n'a été écrit (focus ou app changés, frappe, écriture sans effet).
         case notWritten
     }
 
@@ -548,7 +619,7 @@ enum TextInserter {
     static func writeDirectly(_ text: String, into field: InsertionField, pid: pid_t, keystrokes: Int, pasteRead: Bool,
                               shouldProceed: @MainActor () -> Bool, system: InsertionSystem) async -> BackupWrite {
         guard let element = field.element, !field.isSecure, !text.isEmpty else { return .notWritten }
-        guard await system.editable(element) else { return .notWritten }
+        guard await system.editable(element) else { return .notEditable }
         // Dernière vérification juste avant d'écrire : même app, même champ, toujours identique, aucune frappe.
         // Le champ a changé : le collage est peut-être arrivé tard, et rien ne doit s'écrire en double.
         func untouched() async -> BackupWrite? {

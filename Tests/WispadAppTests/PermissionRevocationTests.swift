@@ -368,6 +368,8 @@ private final class DictationFixture {
     /// Le curseur est dans un champ de texte au premier plan ; `startsInField` : la dictée commence dans un champ.
     var focusText = false
     var startsInField = false
+    /// L'app n'a jamais lu le collage.
+    var pasteIgnored = false
     /// Clics dans une autre app (numéro du dernier) ; `clickFocuses` : le clic a placé le curseur dans un champ.
     var clicks = 0
     var clickFocuses = false
@@ -412,6 +414,7 @@ private final class DictationFixture {
                 return .failed
             }
             self.inserted.append(text)
+            context.pasteIgnored = self.pasteIgnored
             return self.status
         }
         model = try AppModel(supportDirectory: directory, settings: AppSettings(), dependencies: deps)
@@ -606,6 +609,49 @@ struct DictationPermissionTests {
         f.clicks += 1
         let pasted = await waitFor { f.inserted.count == 2 }
         #expect(pasted)
+    }
+
+    /// Collage jamais lu par l'app : la carte attend un clic dans un champ. L'élément actif, qui vient de l'ignorer, ne
+    /// reçoit rien tant que l'utilisateur n'a pas cliqué, et un nouvel échec ne relance pas l'attente.
+    @Test func anIgnoredPasteWaitsForANewClickInAField() async throws {
+        let f = try DictationFixture()
+        defer { f.dispose() }
+        DictationCoordinator.fieldWatchNanoseconds = 20_000_000
+        defer { DictationCoordinator.fieldWatchNanoseconds = 250_000_000 }
+        f.status = .failed
+        f.pasteIgnored = true
+        f.focusText = true
+        let coordinator = f.model.coordinator
+        await coordinator.begin(.toggle)
+        await coordinator.end()
+        #expect(coordinator.failureDetail == "Clique dans un champ : le texte s'y écrira")
+        #expect(f.copied == ["Phrase de test."])
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(f.inserted.count == 1)
+        f.clicks += 1
+        let retried = await waitFor { f.inserted.count == 2 && coordinator.failureText != nil }
+        #expect(retried)
+        #expect(coordinator.failureDetail == "Le texte n'est pas arrivé dans le champ")
+        f.clicks += 1
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(f.inserted.count == 2)
+    }
+
+    /// Collage lu par l'app, ou champ qui a refusé aussi les écritures de secours : aucun collage automatique ensuite.
+    @Test func anUncertainFailureNeverPastesAgainByItself() async throws {
+        let f = try DictationFixture()
+        defer { f.dispose() }
+        DictationCoordinator.fieldWatchNanoseconds = 20_000_000
+        defer { DictationCoordinator.fieldWatchNanoseconds = 250_000_000 }
+        f.status = .failed
+        f.focusText = true
+        let coordinator = f.model.coordinator
+        await coordinator.begin(.toggle)
+        await coordinator.end()
+        #expect(coordinator.failureDetail == "Le texte n'est pas arrivé dans le champ")
+        f.clicks += 1
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(f.inserted.count == 1)
     }
 
     @Test func accessibilityRefusedAtThePasteSaysWhyAndKeepsTheText() async throws {
