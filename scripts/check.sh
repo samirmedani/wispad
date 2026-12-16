@@ -10,7 +10,13 @@ step() { print -P "%B== $1%b" }
 step "Tests locaux"
 test_log=$(mktemp -t wispad-tests)
 trap 'rm -f "$test_log"' EXIT
-if ! scripts/test.sh > "$test_log" 2>&1; then
+# Ces suites mesurent des durées réelles. Lancées avec les 1 500 autres sur une machine GitHub, elles attendaient leur
+# tour et dépassaient leurs limites sans aucun défaut (15 et 16 décembre 2026) : elles passent seules, l'une après l'autre.
+timed='SpeechNetworkAndConsensusTests|OnboardingPollTests|CorrectionBudgetTests'
+run_tests() {
+  scripts/test.sh --skip "$timed" && scripts/test.sh --no-parallel --filter "$timed"
+}
+if ! run_tests > "$test_log" 2>&1; then
   grep -E "Test run with|tests skipped|error:|✘" "$test_log" | sort -u
   # Plantage du compilateur : sa trace (« While … », « Stack dump ») nomme le fichier et la déclaration en cause.
   grep -E "Stack dump|While |Please submit|^[0-9]+\.[[:space:]]" "$test_log" | head -40 || true
