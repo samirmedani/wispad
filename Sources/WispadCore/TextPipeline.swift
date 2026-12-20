@@ -408,7 +408,7 @@ public enum CorrectionPrompt {
             dictionary: "Dictionnaire",
             vocabulary: "Vocabulaire technique (seulement pour orthographier un terme anglais effectivement prononcé, jamais pour remplacer un mot français qui a un sens dans la phrase)",
             alternative: "Autre écoute du même audio (transcription en direct, moins fiable ; la Transcription ci-dessous fait foi : n'en reprends un mot que s'il y est manifestement mal entendu, par exemple un terme technique, un nom, un nombre ou un mot qui rend la phrase illogique, et n'y prends jamais un passage absent de la Transcription)",
-            local: "Passages entendus autrement par une seconde écoute du même audio, sur le Mac (fiable sur les mots courants et les tournures orales, jamais sur les noms, marques, termes techniques ni nombres). Pour chaque passage : si celui de la Transcription n'a pas de sens dans la phrase et que la seconde écoute en donne un sensé, écris celui de la seconde écoute ; sinon garde la Transcription. Une ligne par passage : « Transcription » / « seconde écoute »",
+            local: "Passages entendus autrement par une seconde écoute du même audio, sur le Mac (fiable sur les mots courants et les tournures orales, jamais sur les noms, marques, termes techniques ni nombres). Pour chaque passage : si celui de la Transcription n'a pas de sens dans la phrase et que la seconde écoute en donne un sensé, écris celui de la seconde écoute ; sinon garde la Transcription. Chaque ligne ci-dessous donne « Transcription » / « seconde écoute » ; ces lignes ne se recopient jamais dans la réponse",
             transcript: "Transcription"
         )
 
@@ -424,7 +424,7 @@ public enum CorrectionPrompt {
             dictionary: "Dictionary",
             vocabulary: "Technical vocabulary (only to spell a term that was actually spoken, never to replace another word)",
             alternative: "Other hearing of the same audio (live transcription, less reliable; the Transcription below is authoritative: only take a word from it when the Transcription clearly misheard it, for example a technical term, a name, a number or a word that makes the sentence illogical, and never take a passage that is absent from the Transcription)",
-            local: "Passages heard differently by a second hearing of the same audio, on the Mac (reliable on common words and spoken phrasing, never on names, brands, technical terms or numbers). For each passage: if the Transcription's passage makes no sense in the sentence and the second hearing gives a sensible one, write the second hearing's version; otherwise keep the Transcription. One line per passage: “Transcription” / “second hearing”",
+            local: "Passages heard differently by a second hearing of the same audio, on the Mac (reliable on common words and spoken phrasing, never on names, brands, technical terms or numbers). For each passage: if the Transcription's passage makes no sense in the sentence and the second hearing gives a sensible one, write the second hearing's version; otherwise keep the Transcription. Each line below reads “Transcription” / “second hearing”; never copy these lines into the reply",
             transcript: "Transcription"
         )
     }
@@ -539,6 +539,76 @@ public enum CorrectionPrompt {
             if !after.isEmpty { return after }
         }
         return text
+    }
+
+    /// Le modèle recopie parfois, après le texte corrigé, les indices de la seconde écoute (« Transcription / seconde
+    /// écoute : » puis « « … » / « … » ») : ces lignes de fin sont retirées. Une dictée qui parle elle-même de seconde
+    /// écoute garde son texte ; une réponse faite seulement de ces lignes rend `fallback`.
+    public static func dropEchoedHearings(_ text: String, hearings: [LocalDivergence], fallback: String) -> String {
+        let lines = text.components(separatedBy: "\n")
+        var index = lines.count - 1
+        var passages: [Int] = []
+        while index >= 0 {
+            let line = lines[index].trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                index -= 1
+            } else if !isHearingHeader(line), isHearingPassage(line) {
+                passages.append(index)
+                index -= 1
+            } else {
+                break
+            }
+        }
+        let cut: Int
+        if index >= 0, isHearingHeader(lines[index]), !mentionsHearings(fallback) {
+            cut = index
+        } else if let first = passages.last,
+                  !hearings.isEmpty,
+                  passages.allSatisfy({ echoes(lines[$0], hearings) }) {
+            cut = first
+        } else {
+            return text
+        }
+        let kept = lines[..<cut].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return kept.isEmpty ? fallback : kept
+    }
+
+    /// « « mot entendu » / « autre mot » », avec ou sans puce.
+    private static func isHearingPassage(_ line: String) -> Bool {
+        var body = Substring(line)
+        if let first = body.first, "-•*".contains(first) { body = body.dropFirst().drop(while: \.isWhitespace) }
+        let closing = body.trimmingCharacters(in: CharacterSet(charactersIn: " .,;"))
+        guard let first = body.unicodeScalars.first, let last = closing.unicodeScalars.last,
+              "«“\"".unicodeScalars.contains(first), "»”\"".unicodeScalars.contains(last) else { return false }
+        return body.contains("/")
+    }
+
+    /// Titre de la section des indices : « Transcription / seconde écoute », ou le libellé complet de la consigne.
+    private static func isHearingHeader(_ line: String) -> Bool {
+        let plain = hearingKey(line)
+        return (plain.hasPrefix("transcription") && mentionsHearings(plain))
+            || plain.hasPrefix("passages entendus autrement")
+            || plain.hasPrefix("passages heard differently")
+    }
+
+    private static func mentionsHearings(_ text: String) -> Bool {
+        let plain = hearingKey(text)
+        return plain.contains("seconde écoute") || plain.contains("second hearing")
+    }
+
+    /// La ligne reprend un passage donné en indice, mot pour mot à la ponctuation près.
+    private static func echoes(_ line: String, _ hearings: [LocalDivergence]) -> Bool {
+        let plain = hearingKey(line)
+        return hearings.contains { hearing in
+            let heard = hearingKey(hearing.heard), local = hearingKey(hearing.local)
+            return (!heard.isEmpty && plain.contains(heard)) || (!local.isEmpty && plain.contains(local))
+        }
+    }
+
+    /// Minuscules, lettres, chiffres, apostrophes et espaces simples seulement.
+    private static func hearingKey(_ text: String) -> String {
+        let kept = text.lowercased().map { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "’" ? $0 : " " }
+        return String(kept).split(separator: " ").joined(separator: " ")
     }
 
     /// Les guillemets du début ne se referment qu'à la fin : ils enveloppent toute la réponse. Une dictée qui commence

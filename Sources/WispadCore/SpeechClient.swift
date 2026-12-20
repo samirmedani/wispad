@@ -1529,7 +1529,11 @@ public enum TextCleaner {
                     )
                 }
                 let fallback = index > 0 || route.isFallback ? route.provider : nil
-                let corrected = CorrectionPrompt.cleanModelOutput(reply.content, fallback: original)
+                let corrected = CorrectionPrompt.dropEchoedHearings(
+                    CorrectionPrompt.cleanModelOutput(reply.content, fallback: original),
+                    hearings: request.localDivergences,
+                    fallback: original
+                )
                 let faithful = FidelityGuard.check(
                     transcript: original,
                     corrected: corrected,

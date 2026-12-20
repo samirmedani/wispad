@@ -7,6 +7,13 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.11 (20 décembre 2026)
+
+Wispad 0.9.11 ne colle plus, à la fin de ta dictée, les indices que le modèle de correction a reçus.
+
+**Corrigé**
+- **« Transcription / seconde écoute » collé en fin de texte** : le modèle de correction (Claude notamment) recopiait parfois, après ta dictée, les passages que la seconde écoute du Mac lui donne en indice. La consigne interdit maintenant de les recopier, et s'ils reviennent quand même, ils sont retirés avant le collage.
+
 ## 0.9.10 (20 décembre 2026)
 
 Wispad 0.9.10 empêche le modèle de correction de coller une réponse à ta dictée à la place de ce que tu as dit.
