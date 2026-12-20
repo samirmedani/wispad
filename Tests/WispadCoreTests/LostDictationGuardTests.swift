@@ -24,6 +24,27 @@ struct LostDictationGuardTests {
         #expect(FidelityGuard.check(transcript: long, corrected: "?") == long)
     }
 
+    /// Une longue question dictée dans une page de chat est devenue une réponse d'une phrase, faite de petits mots
+    /// que la dictée contenait aussi : la transcription est collée, pas la réponse.
+    @Test func aShortAnswerMadeOfCommonWordsKeepsTheTranscript() {
+        let question = "Alors tu vois là je prépare une petite vidéo pour le lancement de la boutique et je voudrais "
+            + "que ce soit drôle genre un truc court qu'on comprend sans contexte tu penses que ça pourrait être quoi "
+            + "le scénario rapidement je ne veux pas un gros texte juste une idée"
+        let answer = "Une idée courte : le lancement de la boutique, un gros truc drôle sans contexte que tu comprends juste."
+        #expect(FidelityGuard.check(transcript: question, corrected: answer) == question)
+        let corrected = "Alors, tu vois, je prépare une petite vidéo pour le lancement de la boutique et je voudrais "
+            + "que ce soit drôle, genre un truc court qu'on comprend sans contexte. Tu penses que ça pourrait être quoi, "
+            + "le scénario, rapidement ? Je ne veux pas un gros texte, juste une idée."
+        #expect(FidelityGuard.check(transcript: question, corrected: corrected) == corrected)
+    }
+
+    @Test func aLongScratchedSentenceStillKeepsItsLastWords() {
+        let scratched = "euh alors je voulais te dire que la réunion de demain est déplacée à jeudi parce que "
+            + "non attends oublie tout ça écris juste que je serai en retard demain matin"
+        let kept = "Je serai en retard demain matin."
+        #expect(FidelityGuard.check(transcript: scratched, corrected: kept) == kept)
+    }
+
     @Test func faithfulButShortCorrectionsStay() {
         // Phrase annulée à l'oral : peu de mots restent, tous dits.
         let scratched = "euh alors je voulais dire que non en fait oublie tout ça écris juste merci beaucoup"

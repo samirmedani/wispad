@@ -7,6 +7,13 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.10 (20 décembre 2026)
+
+Wispad 0.9.10 empêche le modèle de correction de coller une réponse à ta dictée à la place de ce que tu as dit.
+
+**Corrigé**
+- **Réponse collée au lieu de la dictée** : quand une longue dictée posait une question, le modèle de correction pouvait y répondre en une phrase, et c'est cette phrase qui était collée. Une correction bien plus courte que la dictée, dont les mots ne suivent pas ce qui a été dit, est maintenant écartée : la transcription est collée à la place.
+
 ## 0.9.9 (20 décembre 2026)
 
 Wispad 0.9.9 ajoute Claude (Anthropic) aux modèles de correction que tu peux choisir.

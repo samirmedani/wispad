@@ -532,11 +532,40 @@ public enum FidelityGuard {
         let writtenKeys = written.map { CorrectionLearner.key(strip($0)) }.filter { !$0.isEmpty }
         // Plus aucun mot, une ponctuation seule : rien de ce qui a été dit ne reste.
         guard !writtenKeys.isEmpty else { return true }
+        if answersInstead(said: said, written: writtenKeys) { return true }
         let kept = Set(writtenKeys)
         guard said.filter(kept.contains).count * 4 < said.count else { return false }
         let known = Set(said).union(alsoHeard.map { CorrectionLearner.key(strip($0)) })
         let words = writtenKeys.filter { !$0.contains(where: \.isNumber) }
         return words.filter { !known.contains($0) }.count * 2 > words.count
+    }
+
+    /// À partir de ce nombre de mots dits (hésitations à part), une correction deux fois plus courte est jugée.
+    static let answerJudgedWords = 15
+
+    /// Le modèle a répondu à la dictée au lieu de la corriger : le texte rendu fait moins de la moitié des mots dits
+    /// (hésitations à part) et moins de 80 % de ses mots suivent la dictée dans l'ordre. Les petits mots d'une
+    /// réponse (« un », « de », « ta ») se retrouvent toujours dans une longue dictée : seul l'ordre les départage.
+    /// Le 20 décembre 2026, une question de 121 mots dictée dans une page de chat est devenue une réponse d'une phrase.
+    /// Une phrase annulée à l'oral (« … oublie tout, écris juste merci beaucoup ») garde des mots dits, dans l'ordre.
+    static func answersInstead(said: [String], written: [String]) -> Bool {
+        let spoken = said.filter { !TranscriptEquivalence.fillers.contains($0) && !$0.contains(where: \.isNumber) }
+        let words = written.filter { !$0.contains(where: \.isNumber) }
+        guard spoken.count >= answerJudgedWords, !words.isEmpty, words.count * 2 < spoken.count else { return false }
+        return commonSubsequence(words, spoken) * 5 < words.count * 4
+    }
+
+    /// Longueur de la plus longue suite de mots communs aux deux textes, dans le même ordre.
+    static func commonSubsequence(_ first: [String], _ second: [String]) -> Int {
+        var previous = [Int](repeating: 0, count: second.count + 1)
+        for word in first {
+            var current = [Int](repeating: 0, count: second.count + 1)
+            for (index, other) in second.enumerated() {
+                current[index + 1] = word == other ? previous[index] + 1 : max(previous[index + 1], current[index])
+            }
+            previous = current
+        }
+        return previous[second.count]
     }
 
     /// Sur une dictée courte, seules restent la ponctuation, les majuscules, les hésitations retirées, un « ne »

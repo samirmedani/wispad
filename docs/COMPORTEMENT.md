@@ -806,6 +806,10 @@ Après la correction, `FidelityGuard` rejette ou répare :
   surtout de mots que personne n'a dits (texte de la fenêtre, réponse à la question dictée, traduction), ou d'aucun
   mot. La transcription est collée. Une correction courte faite de mots dits (« … non, oublie tout, écris juste
   merci » → « Merci. ») et des nombres mis en forme (« vingt-quatre octobre » → « 24/10 ») restent ;
+- une réponse à la dictée au lieu de sa correction : sur quinze mots dits ou plus (hésitations à part), elle fait
+  moins de la moitié des mots dits et moins de 80 % de ses mots suivent la dictée dans l'ordre, même si ce sont des
+  mots dits (« un », « de », « la boutique »). La transcription est collée. Une phrase annulée à l'oral garde ses
+  derniers mots dans l'ordre et reste ;
 - un mot traduit (« outils » → « tools ») : le mot entendu est remis ;
 - un groupe de un à trois mots porteurs de sens supprimé à l'intérieur de la phrase (négation, nuance,
   complément : « vraiment », « assez franchement », « dans ce cas », « pas ») : ces mots reprennent leur place dans
