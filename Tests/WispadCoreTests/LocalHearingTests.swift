@@ -62,6 +62,46 @@ struct LocalHearingTests {
         #expect(!CorrectionPrompt.userText(CorrectionRequest(transcript: "Bonjour.")).contains("seconde écoute"))
     }
 
+    @Test func thePromptForbidsCopyingThePassages() {
+        var request = CorrectionRequest(transcript: "Il fait voir le matin.")
+        request.localDivergences = [LocalDivergence(heard: "fait voir le", local: "fait noir le")]
+        #expect(CorrectionPrompt.userText(request).contains("ces lignes ne se recopient jamais dans la réponse"))
+    }
+
+    /// Le modèle recopie à la fin les passages donnés en indice : ces lignes ne sont jamais collées.
+    @Test(arguments: [
+        "Il fait noir le matin.\n\nTranscription / seconde écoute :\n« fait voir le » / « fait noir le »",
+        "Il fait noir le matin.\nTranscription / seconde écoute : « fait voir le » / « fait noir le »",
+        "Il fait noir le matin.\n« Transcription » / « seconde écoute »\n- « fait voir le » / « fait noir le »",
+        "Il fait noir le matin.\n\n- « fait voir le » / « fait noir le, »",
+        "Il fait noir le matin.\nPassages entendus autrement par une seconde écoute du même audio :\n- « fait voir le » / « fait noir le »",
+    ])
+    func echoedPassagesAreDropped(reply: String) {
+        let hearings = [LocalDivergence(heard: "fait voir le", local: "fait noir le")]
+        #expect(CorrectionPrompt.dropEchoedHearings(reply, hearings: hearings, fallback: "Il fait voir le matin.")
+                == "Il fait noir le matin.")
+    }
+
+    @Test func dictatedTextAboutHearingsIsKept() {
+        let hearings = [LocalDivergence(heard: "fait voir le", local: "fait noir le")]
+        // Sans passage donné en indice, une ligne entre guillemets reste.
+        #expect(CorrectionPrompt.dropEchoedHearings("Choisis :\n« oui » / « non »", hearings: [], fallback: "choisis oui non")
+                == "Choisis :\n« oui » / « non »")
+        // Une ligne qui ne reprend aucun passage reste.
+        #expect(CorrectionPrompt.dropEchoedHearings("Choisis :\n« oui » / « non »", hearings: hearings, fallback: "choisis")
+                == "Choisis :\n« oui » / « non »")
+        // Une dictée qui parle elle-même de la seconde écoute garde sa dernière ligne.
+        let spoken = "Le bloc s'appelle\nTranscription / seconde écoute"
+        #expect(CorrectionPrompt.dropEchoedHearings(spoken, hearings: hearings,
+                                                    fallback: "le bloc s'appelle transcription seconde écoute") == spoken)
+        // Un texte ordinaire ne bouge pas, et une réponse faite seulement de l'écho rend la transcription.
+        #expect(CorrectionPrompt.dropEchoedHearings("Il fait noir le matin.", hearings: hearings, fallback: "x")
+                == "Il fait noir le matin.")
+        #expect(CorrectionPrompt.dropEchoedHearings("Transcription / seconde écoute :\n« fait voir le » / « fait noir le »",
+                                                    hearings: hearings, fallback: "Il fait voir le matin.")
+                == "Il fait voir le matin.")
+    }
+
     @Test func aWordTakenFromTheSecondHearingIsNotAnInvention() {
         let corrected = FidelityGuard.check(transcript: "Il fait voir le matin, c'est un souci, tu vois.",
                                             corrected: "Il fait noir le matin, si tu as un souci, tu vois.",

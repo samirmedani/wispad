@@ -596,6 +596,10 @@ active et le modèle d'Apple déjà installé pour cette langue ; sinon Wispad d
   chaque côté, et la consigne de ne prendre la version de la seconde écoute que si celle de la transcription n'a pas de
   sens. Si flux et fichier cloud ont tous deux abouti et concordent sur un passage, la seconde écoute locale n'est plus
   proposée contre ce passage.
+- La consigne dit que ces lignes ne se recopient jamais. Si le modèle les recopie quand même à la fin de sa réponse
+  (titre « Transcription / seconde écoute » ou « Passages entendus autrement… », puis lignes « « … » / « … » »), elles
+  sont retirées avant le collage. Sans titre, une ligne « « … » / « … » » de fin n'est retirée que si elle reprend un
+  passage donné ; une dictée qui parle elle-même de seconde écoute garde son texte.
 - Ne deviennent jamais un passage : un nom propre, une marque ou un terme technique de la transcription (capitale
   hors début de phrase, capitale intérieure, chiffre, mot du dictionnaire ou du vocabulaire technique, mot anglais
   inconnu en français comme « repo »), un nombre ou une unité, un simple accord (« fonctionne » / « fonctionnent »),
