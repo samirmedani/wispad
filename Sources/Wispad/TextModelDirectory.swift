@@ -24,6 +24,7 @@ final class TextModelDirectory {
     var fetch: @Sendable (_ url: URL, _ key: String) async -> [String]? = { url, key in
         var request = URLRequest(url: url)
         if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        AnthropicAPI.prepare(&request)
         request.timeoutInterval = 10
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }

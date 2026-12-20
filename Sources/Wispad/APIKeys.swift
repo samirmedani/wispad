@@ -42,7 +42,8 @@ enum KeyStoreKind: Equatable {
 enum APIKeys {
     static let xaiManagement = "xai-management"
     static let typesafe = "typesafe"
-    static let accounts = [ProviderID.xai.rawValue, ProviderID.openAI.rawValue, CleanupModel.deepSeekAccount, xaiManagement, typesafe]
+    static let accounts = [ProviderID.xai.rawValue, ProviderID.openAI.rawValue, CleanupModel.deepSeekAccount,
+                           CleanupModel.anthropicAccount, xaiManagement, typesafe]
 
     /// Nom d'un compte de clé dans Fournisseurs.
     static func title(_ account: String) -> String {
@@ -50,6 +51,7 @@ enum APIKeys {
         case ProviderID.xai.rawValue: return "xAI"
         case ProviderID.openAI.rawValue: return "OpenAI"
         case CleanupModel.deepSeekAccount: return "DeepSeek"
+        case CleanupModel.anthropicAccount: return "Anthropic"
         case xaiManagement: return String(localized: "xAI (gestion)")
         case typesafe: return "TypeSafe"
         default: return account
@@ -62,6 +64,7 @@ enum APIKeys {
         case ProviderID.xai.rawValue: return String(localized: "Voix recommandée, correction Grok")
         case ProviderID.openAI.rawValue: return String(localized: "Voix, relais et correction")
         case CleanupModel.deepSeekAccount: return String(localized: "Correction la moins chère")
+        case CleanupModel.anthropicAccount: return String(localized: "Correction Claude")
         case xaiManagement: return String(localized: "Affiche le solde prépayé xAI")
         case typesafe: return String(localized: "Jev, premier avis sur les mots à apprendre ; sans lui, le service de correction juge")
         default: return ""
@@ -165,6 +168,7 @@ enum APIKeys {
             case ProviderID.xai.rawValue: return ["WISPAD_XAI_API_KEY"]
             case ProviderID.openAI.rawValue: return ["WISPAD_OPENAI_API_KEY"]
             case CleanupModel.deepSeekAccount: return ["WISPAD_DEEPSEEK_API_KEY"]
+            case CleanupModel.anthropicAccount: return ["WISPAD_ANTHROPIC_API_KEY"]
             case APIKeys.xaiManagement: return ["WISPAD_XAI_MANAGEMENT_KEY"]
             case APIKeys.typesafe: return ["TYPESAFE_API_KEY"]
             default: return []

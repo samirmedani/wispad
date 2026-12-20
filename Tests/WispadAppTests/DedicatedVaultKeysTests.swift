@@ -8,6 +8,12 @@ struct DedicatedVaultKeysTests {
         #expect(APIKeys.Vault.names(for: ProviderID.xai.rawValue) == ["WISPAD_XAI_API_KEY"])
         #expect(APIKeys.Vault.names(for: ProviderID.openAI.rawValue) == ["WISPAD_OPENAI_API_KEY"])
         #expect(APIKeys.Vault.names(for: CleanupModel.deepSeekAccount) == ["WISPAD_DEEPSEEK_API_KEY"])
+        #expect(APIKeys.Vault.names(for: CleanupModel.anthropicAccount) == ["WISPAD_ANTHROPIC_API_KEY"])
+        #expect(APIKeys.accounts.contains(CleanupModel.anthropicAccount))
+    }
+
+    @MainActor @Test func anthropicKeysAreCheckedOnTheFreeModelList() {
+        #expect(AppModel.validationURL(for: CleanupModel.anthropicAccount) == AnthropicAPI.modelsURL)
     }
 
     @Test func vaultCommandIsOnlyUsedWhenConfigured() throws {

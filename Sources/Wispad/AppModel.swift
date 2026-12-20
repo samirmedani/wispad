@@ -1337,6 +1337,7 @@ final class AppModel {
         case ProviderID.xai.rawValue: return ProviderID.xai.keyValidationURL
         case ProviderID.openAI.rawValue: return ProviderID.openAI.keyValidationURL
         case CleanupModel.deepSeekAccount: return URL(string: "https://api.deepseek.com/models")
+        case CleanupModel.anthropicAccount: return AnthropicAPI.modelsURL
         case APIKeys.typesafe: return URL(string: "https://api.typesafe.ai/v1/models")
         case APIKeys.xaiManagement: return URL(string: "https://management-api.x.ai/auth/management-keys/validation")
         default: return nil
@@ -1352,6 +1353,7 @@ final class AppModel {
         guard let url = Self.validationURL(for: account) else { return .valid }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        AnthropicAPI.prepare(&request)
         request.timeoutInterval = 15
         do {
             return KeyCheck.from(httpStatus: try await dependencies.validateKey(request))

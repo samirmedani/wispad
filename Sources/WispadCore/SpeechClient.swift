@@ -919,6 +919,9 @@ public enum CleanupModel {
     public static let deepSeekAccount = "deepseek"
     /// Relais OpenAI quand DeepSeek ne répond pas : moins d'une seconde par correction.
     public static let openAIFallback = "gpt-5.4-mini"
+    /// Claude (Anthropic), par l'API Messages : Haiku 5.5, le plus rapide, sans réflexion pour une correction.
+    public static let anthropicAccount = "anthropic"
+    public static let claudeHaiku = "claude-haiku-5-5"
     /// Serveur de modèles sur ce Mac, compatible OpenAI (Ollama, LM Studio, llama.cpp…) : sa « clé » est son adresse.
     public static let localAccount = "local"
     public static let ollamaURL = "http://localhost:11434/v1"
@@ -939,13 +942,15 @@ public struct CleanupChoice: RawRepresentable, Hashable, Codable, Sendable {
     public static let openAILuna = CleanupChoice(uncheckedRawValue: "gpt-5.6-luna")
     public static let grokNonReasoning = CleanupChoice(uncheckedRawValue: "grok-4.20-0309-non-reasoning")
     public static let grok = CleanupChoice(uncheckedRawValue: "grok-4.7")
+    public static let claudeHaiku = CleanupChoice(uncheckedRawValue: CleanupModel.claudeHaiku)
 
     /// Les modèles d'origine, recommandés, sans « automatique » ni « aucun ».
-    public static let models: [CleanupChoice] = [.deepSeekFlash, .openAIMini, .openAILuna, .grokNonReasoning, .grok]
+    public static let models: [CleanupChoice] = [.deepSeekFlash, .openAIMini, .openAILuna, .grokNonReasoning, .grok,
+                                                 .claudeHaiku]
 
     /// Comptes dont un modèle de texte peut corriger.
     public static let accounts = [CleanupModel.deepSeekAccount, ProviderID.openAI.rawValue, ProviderID.xai.rawValue,
-                                  CleanupModel.localAccount]
+                                  CleanupModel.anthropicAccount, CleanupModel.localAccount]
 
     private init(uncheckedRawValue: String) {
         rawValue = uncheckedRawValue
@@ -998,6 +1003,7 @@ public struct CleanupChoice: RawRepresentable, Hashable, Codable, Sendable {
         case "deepseek-flash": return CleanupModel.deepSeekAccount
         case "gpt-5.4-mini", "gpt-5.6-luna": return ProviderID.openAI.rawValue
         case "grok-4.7", "grok-4.20-0309-non-reasoning": return ProviderID.xai.rawValue
+        case CleanupModel.claudeHaiku: return CleanupModel.anthropicAccount
         default: return rawValue.split(separator: "/", maxSplits: 1).first.map(String.init)
         }
     }
@@ -1019,9 +1025,115 @@ public struct CleanupChoice: RawRepresentable, Hashable, Codable, Sendable {
         case CleanupModel.deepSeekAccount: return "DeepSeek"
         case ProviderID.openAI.rawValue: return ProviderID.openAI.displayName
         case ProviderID.xai.rawValue: return ProviderID.xai.displayName
+        case CleanupModel.anthropicAccount: return "Anthropic"
         case CleanupModel.localAccount: return "Local"
         default: return nil
         }
+    }
+}
+
+/// Ce qui distingue l'API Messages d'Anthropic des API compatibles OpenAI : version demandée en en-tête, sans
+/// laquelle chaque appel est refusé (liste des modèles et vérification de la clé comprises).
+public enum AnthropicAPI {
+    public static let host = "api.anthropic.com"
+    public static let version = "2026-10-21"
+    public static let messagesURL = URL(string: "https://api.anthropic.com/v1/messages")!
+    public static let modelsURL = URL(string: "https://api.anthropic.com/v1/models")!
+
+    /// Ajoute la version de l'API à une requête vers Anthropic ; les autres ne changent pas.
+    public static func prepare(_ request: inout URLRequest) {
+        guard request.url?.host == host else { return }
+        request.setValue(version, forHTTPHeaderField: "anthropic-version")
+    }
+
+    /// Réglage de réflexion d'une correction rapide : coupée quand le modèle l'accepte, sinon réduite au plus bas.
+    /// Opus 5.5 et Fable ne la coupent pas (« low » : effort minimal) ; Sonnet 5.5 refuse « disabled » mais accepte
+    /// « between_tools », qui n'en fait aucune sans outil.
+    static func thinking(model: String) -> String? {
+        let lower = model.lowercased()
+        if lower.hasPrefix("claude-opus-5-5") || lower.hasPrefix("claude-fable") || lower.hasPrefix("claude-mythos") {
+            return "low"
+        }
+        if lower.hasPrefix("claude-sonnet-5-5") { return "between_tools" }
+        // Modèles plus anciens (Haiku 4.5, 3.x…) : pas de réflexion sans la demander.
+        if lower.hasPrefix("claude-haiku-4") || lower.hasPrefix("claude-3") { return nil }
+        return "disabled"
+    }
+
+    /// Corps de la requête Messages : la consigne en cache (elle se répète d'une dictée à l'autre), la dictée en
+    /// message utilisateur. Aucun réglage d'échantillonnage : refusé sur la version 2026-10-21.
+    static func body(system: String, user: String, model: String, maxTokens: Int, thinking: String?,
+                     stream: Bool) -> [String: Any] {
+        var body: [String: Any] = [
+            "model": model,
+            "max_tokens": maxTokens,
+            "system": [["type": "text", "text": system, "cache_control": ["type": "ephemeral"]]],
+            "messages": [["role": "user", "content": user]]
+        ]
+        switch thinking {
+        case "low": body["output_config"] = ["effort": "low"]
+        case let type?: body["thinking"] = ["type": type]
+        case nil: break
+        }
+        if stream { body["stream"] = true }
+        return body
+    }
+
+    /// Texte, raison d'arrêt et usage d'une réponse Messages complète (sans flux).
+    static func reply(_ object: [String: Any]?) -> (text: String?, stopReason: String?, tokens: TokenUsage?) {
+        let blocks = object?["content"] as? [[String: Any]]
+        let text = blocks.map { list in
+            list.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
+        }
+        return (text, object?["stop_reason"] as? String, TokenUsage.parseAnthropic(object?["usage"] as? [String: Any]))
+    }
+
+    /// Un événement du flux Messages, lu depuis sa ligne « data: ».
+    enum StreamEvent: Equatable {
+        /// Morceau du texte corrigé.
+        case text(String)
+        /// Réflexion en cours : le modèle répond, sans texte encore.
+        case thinking
+        /// Fin du message : raison d'arrêt (« end_turn », « max_tokens », « refusal »…).
+        case stop(String)
+        /// Compteurs mis à jour (le début du message donne l'entrée, la fin la sortie).
+        case usage(input: Int?, cacheRead: Int?, cacheWrite: Int?, output: Int?)
+        /// Erreur annoncée dans le flux (« overloaded_error »…).
+        case error(String)
+        case done
+    }
+
+    static func event(_ chunk: [String: Any]) -> [StreamEvent] {
+        switch chunk["type"] as? String {
+        case "message_start":
+            guard let usage = (chunk["message"] as? [String: Any])?["usage"] as? [String: Any] else { return [] }
+            return [usageEvent(usage)]
+        case "content_block_delta":
+            let delta = chunk["delta"] as? [String: Any]
+            switch delta?["type"] as? String {
+            case "text_delta": return [.text(delta?["text"] as? String ?? "")]
+            case "thinking_delta", "signature_delta": return [.thinking]
+            default: return []
+            }
+        case "message_delta":
+            var events: [StreamEvent] = []
+            if let usage = chunk["usage"] as? [String: Any] { events.append(usageEvent(usage)) }
+            if let reason = (chunk["delta"] as? [String: Any])?["stop_reason"] as? String { events.append(.stop(reason)) }
+            return events
+        case "message_stop":
+            return [.done]
+        case "error":
+            return [.error((chunk["error"] as? [String: Any])?["type"] as? String ?? "error")]
+        default:
+            return []
+        }
+    }
+
+    private static func usageEvent(_ usage: [String: Any]) -> StreamEvent {
+        .usage(input: TokenUsage.nonnegativeInteger(usage["input_tokens"]),
+               cacheRead: TokenUsage.nonnegativeInteger(usage["cache_read_input_tokens"]),
+               cacheWrite: TokenUsage.nonnegativeInteger(usage["cache_creation_input_tokens"]),
+               output: TokenUsage.nonnegativeInteger(usage["output_tokens"]))
     }
 }
 
@@ -1277,6 +1389,9 @@ public enum TextCleaner {
             return Route(api: .openAICleanup, model: model, url: openAIURL, key: key, provider: provider, isFallback: false)
         case ProviderID.xai.rawValue:
             return Route(api: .xaiCleanup, model: model, url: xaiURL, key: key, provider: provider, isFallback: false)
+        case CleanupModel.anthropicAccount:
+            return Route(api: .anthropicCleanup, model: model, url: AnthropicAPI.messagesURL, key: key, provider: provider,
+                         isFallback: false)
         case CleanupModel.localAccount:
             // La « clé » du modèle local est l'adresse de son serveur ; il n'a pas de clé.
             guard let base = localBase(key) else { return nil }
@@ -1584,7 +1699,10 @@ public enum TextCleaner {
         language: DictationLanguage, transport: HTTPTransport?, streamTransport: StreamTransport?, ttftTimeout: Double?,
         requests: RequestLog, fallback: APIFallback?, requestTimeout: TimeInterval
     ) async throws -> Reply {
-        let effort = includeReasoning ? TextModelCatalog.reasoningEffort(api: route.api, model: route.model) : nil
+        // Chez Claude, la réflexion se paie sur `max_tokens` : sans son réglage, un compte-rendu de réunion
+        // pourrait sortir tronqué. Il part donc toujours ; le nouvel essai sans lui reste possible sur un refus.
+        let effort = includeReasoning || route.api == .anthropicCleanup
+            ? TextModelCatalog.reasoningEffort(api: route.api, model: route.model) : nil
         do {
             if let streamTransport {
                 return try await sendStreamingAttempt(
@@ -1620,6 +1738,18 @@ public enum TextCleaner {
         system: String, user: String, route: Route, maxTokens: Int, reasoningEffort: String?,
         language: DictationLanguage, stream: Bool, requestTimeout: TimeInterval
     ) throws -> URLRequest {
+        if route.api == .anthropicCleanup {
+            var http = URLRequest(url: route.url)
+            http.httpMethod = "POST"
+            http.setValue("Bearer \(route.key)", forHTTPHeaderField: "Authorization")
+            http.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            AnthropicAPI.prepare(&http)
+            http.httpBody = try JSONSerialization.data(withJSONObject: AnthropicAPI.body(
+                system: system, user: user, model: route.model, maxTokens: maxTokens, thinking: reasoningEffort, stream: stream
+            ))
+            http.timeoutInterval = requestTimeout
+            return http
+        }
         var body: [String: Any] = [
             "model": route.model,
             "messages": [
@@ -1681,6 +1811,21 @@ public enum TextCleaner {
         do {
             let (data, response) = try await transport(http)
             let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            if route.api == .anthropicCleanup {
+                let reply = AnthropicAPI.reply(object)
+                tokens = reply.tokens
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard (200..<300).contains(status) else { throw ResponseError.status(status, requestID: id) }
+                // Refus du modèle : rien à coller, le relais prend la dictée.
+                guard let content = reply.text, reply.stopReason != "refusal" else {
+                    throw SpeechError.failure(.badResponse, "Réponse de correction vide")
+                }
+                if !allowTruncated, reply.stopReason == "max_tokens" {
+                    throw SpeechError.failure(.badResponse, "Correction tronquée")
+                }
+                requests.finish(id: id, route: route, tokens: tokens, succeeded: true)
+                return Reply(content: content, tokens: tokens)
+            }
             // L'usage est valide même quand le texte est tronqué, invalide ou refusé.
             tokens = TokenUsage.parse(object?["usage"] as? [String: Any])
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -1733,6 +1878,9 @@ public enum TextCleaner {
                             state.setTokens(parsed)
                         }
                         throw ResponseError.status(status, requestID: id)
+                    }
+                    if route.api == .anthropicCleanup {
+                        return try await readAnthropicStream(lines, state: state, allowTruncated: allowTruncated)
                     }
                     var assembled = ""
                     var finishReason: String?
@@ -1798,6 +1946,68 @@ public enum TextCleaner {
             requests.finish(id: id, route: route, tokens: state.tokens, succeeded: false, cause: cause)
             throw error
         }
+    }
+
+    /// Flux de l'API Messages : le texte arrive en « text_delta », l'entrée dans « message_start », la sortie et la
+    /// raison d'arrêt dans « message_delta ». Une réflexion compte comme un premier jeton : le modèle répond.
+    private static func readAnthropicStream<Lines: AsyncSequence>(
+        _ lines: Lines, state: StreamAttemptState, allowTruncated: Bool
+    ) async throws -> Reply where Lines.Element == String {
+        var assembled = ""
+        var stopReason: String?
+        var sawText = false
+        var input: Int?, cacheRead = 0, cacheWrite = 0, output = 0
+        for try await rawLine in lines {
+            try Task.checkCancellation()
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("data:") else { continue }
+            let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            guard let data = payload.data(using: .utf8),
+                  let chunk = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            var finished = false
+            for event in AnthropicAPI.event(chunk) {
+                switch event {
+                case .text(let piece):
+                    state.markArrived()
+                    assembled += piece
+                    sawText = true
+                case .thinking:
+                    state.markArrived()
+                case .stop(let reason):
+                    state.markArrived()
+                    stopReason = reason
+                case .usage(let newInput, let read, let write, let out):
+                    if let newInput { input = newInput }
+                    if let read { cacheRead = read }
+                    if let write { cacheWrite = write }
+                    if let out { output = out }
+                    if let input {
+                        // Écriture en cache comptée au tarif d'entrée, comme dans `TokenUsage.parseAnthropic`.
+                        state.setTokens(TokenUsage(input: input, cachedInput: cacheRead, output: output)
+                            .adding(TokenUsage(input: cacheWrite)))
+                    }
+                case .error(let type):
+                    let cause: APIFailureCause
+                    switch type {
+                    case "overloaded_error", "api_error": cause = .serverError
+                    case "rate_limit_error": cause = .rateLimited
+                    default: cause = .refused
+                    }
+                    throw SpeechError.failure(cause, "Erreur du flux Anthropic : \(type)")
+                case .done:
+                    finished = true
+                }
+            }
+            if finished { break }
+        }
+        if stopReason == "refusal" {
+            throw SpeechError.failure(.badResponse, "Correction refusée par le modèle")
+        }
+        guard sawText else { throw SpeechError.failure(.badResponse, "Réponse de correction vide") }
+        if !allowTruncated, stopReason == "max_tokens" {
+            throw SpeechError.failure(.badResponse, "Correction tronquée")
+        }
+        return Reply(content: assembled, tokens: state.tokens)
     }
 
     static func withTimeout<T: Sendable>(

@@ -7,6 +7,14 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 > iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
 > ont été retirées en attendant d'être propres et au niveau de la version Mac.
 
+## 0.9.9 (20 décembre 2026)
+
+Wispad 0.9.9 ajoute Claude (Anthropic) aux modèles de correction que tu peux choisir.
+
+**Nouveau**
+- **Claude au choix pour la correction** : ajoute ta clé Anthropic dans Fournisseurs, puis choisis Claude Haiku 5.5 (ou un autre modèle Claude) comme correction ou comme relais. Il répond sans réflexion préalable, le mode le plus rapide. Sans ce choix, rien ne change : la correction automatique reste la même.
+- **Clé Anthropic reconnue** : une clé « sk-ant- » collée est vérifiée chez Anthropic, et se lit aussi dans un coffre de secrets sous `WISPAD_ANTHROPIC_API_KEY`.
+
 ## 0.9.8 (16 décembre 2026)
 
 Wispad 0.9.8 recolle le texte quand le curseur est sur une page web plutôt que dans un champ.

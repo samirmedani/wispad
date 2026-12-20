@@ -26,12 +26,14 @@ public enum APIKeyFormat {
         return key.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// xAI : « xai- ». DeepSeek : « sk- » suivi de 32 caractères hexadécimaux. OpenAI : toute autre clé « sk- »
-    /// (« sk-proj- », « sk-svcacct- », anciennes clés). Quelques services courants non pris en charge sont nommés.
+    /// xAI : « xai- ». Anthropic : « sk-ant- ». DeepSeek : « sk- » suivi de 32 caractères hexadécimaux. OpenAI :
+    /// toute autre clé « sk- » (« sk-proj- », « sk-svcacct- », anciennes clés). Quelques services courants non pris
+    /// en charge sont nommés.
     public static func guess(_ raw: String) -> Guess {
         let key = normalize(raw)
         guard key.count >= 16, !key.contains(where: \.isWhitespace) else { return .unknown }
         if key.lowercased().hasPrefix("xai-") { return .xai }
+        if key.hasPrefix("sk-ant-") { return .account(CleanupModel.anthropicAccount) }
         if let service = unsupported.first(where: { key.hasPrefix($0.prefix) })?.service { return .unsupported(service) }
         guard key.hasPrefix("sk-") else { return .unknown }
         let body = key.dropFirst(3)
@@ -40,7 +42,7 @@ public enum APIKeyFormat {
     }
 
     static let unsupported: [(prefix: String, service: String)] = [
-        ("sk-ant-", "Anthropic"), ("sk-or-", "OpenRouter"), ("gsk_", "Groq"), ("AIza", "Google"), ("hf_", "Hugging Face"),
+        ("sk-or-", "OpenRouter"), ("gsk_", "Groq"), ("AIza", "Google"), ("hf_", "Hugging Face"),
     ]
 
     /// « xai-••••3f9a » : le début connu, qui n'a rien de secret, et les quatre derniers caractères. Une clé très
@@ -52,5 +54,5 @@ public enum APIKeyFormat {
         return prefix + "••••" + key.suffix(4)
     }
 
-    static let visiblePrefixes = ["sk-proj-", "sk-svcacct-", "sk-admin-", "xai-", "sk-"]
+    static let visiblePrefixes = ["sk-proj-", "sk-svcacct-", "sk-admin-", "sk-ant-", "xai-", "sk-"]
 }
