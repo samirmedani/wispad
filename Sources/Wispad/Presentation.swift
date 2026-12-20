@@ -15,6 +15,7 @@ extension UsageAPI {
         case .xaiCleanup: return String(localized: "xAI · correction")
         case .openAICleanup: return String(localized: "OpenAI · correction")
         case .localCleanup: return String(localized: "Modèle local · correction")
+        case .anthropicCleanup: return String(localized: "Anthropic · correction")
         case .typesafeJudge: return String(localized: "TypeSafe · Jev (dictionnaire)")
         }
     }

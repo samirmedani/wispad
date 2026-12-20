@@ -13,6 +13,8 @@ public enum UsageAPI: String, CaseIterable, Sendable, Codable {
     case typesafeJudge = "typesafe.judge"
     /// Serveur de modèles sur ce Mac (Ollama, LM Studio…) : gratuit.
     case localCleanup = "local.cleanup"
+    /// Claude, par l'API Messages d'Anthropic.
+    case anthropicCleanup = "anthropic.cleanup"
 
     public var title: String {
         switch self {
@@ -25,6 +27,7 @@ public enum UsageAPI: String, CaseIterable, Sendable, Codable {
         case .openAICleanup: return "OpenAI · correction"
         case .typesafeJudge: return "TypeSafe · Jev (dictionnaire)"
         case .localCleanup: return "Modèle local · correction"
+        case .anthropicCleanup: return "Anthropic · correction"
         }
     }
 
@@ -35,13 +38,14 @@ public enum UsageAPI: String, CaseIterable, Sendable, Codable {
         case .deepSeekCleanup: return "DeepSeek"
         case .typesafeJudge: return "TypeSafe"
         case .localCleanup: return "Local"
+        case .anthropicCleanup: return "Anthropic"
         }
     }
 
     public var isAudio: Bool {
         switch self {
         case .xaiStreaming, .xaiFile, .openAIStreaming, .openAIFile: return true
-        case .deepSeekCleanup, .xaiCleanup, .openAICleanup, .typesafeJudge, .localCleanup: return false
+        case .deepSeekCleanup, .xaiCleanup, .openAICleanup, .typesafeJudge, .localCleanup, .anthropicCleanup: return false
         }
     }
 
@@ -79,6 +83,17 @@ public struct TokenUsage: Equatable, Sendable {
             cached = 0
         }
         return TokenUsage(input: prompt - cached, cachedInput: cached, output: output)
+    }
+
+    /// Lit le bloc `usage` de l'API Messages d'Anthropic. L'écriture en cache (facturée 1,25 fois l'entrée, une
+    /// fois par consigne toutes les cinq minutes au plus) est comptée au tarif d'entrée.
+    public static func parseAnthropic(_ object: [String: Any]?) -> TokenUsage? {
+        guard let object,
+              let input = nonnegativeInteger(object["input_tokens"]),
+              let output = nonnegativeInteger(object["output_tokens"]) else { return nil }
+        let written = nonnegativeInteger(object["cache_creation_input_tokens"]) ?? 0
+        let read = nonnegativeInteger(object["cache_read_input_tokens"]) ?? 0
+        return TokenUsage(input: capped(input, written), cachedInput: read, output: output)
     }
 
     static func nonnegativeInteger(_ value: Any?) -> Int? {
@@ -179,7 +194,7 @@ public struct UsageEvent: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Tarifs publiés dans les documentations xAI, DeepSeek et OpenAI.
+/// Tarifs publiés dans les documentations xAI, DeepSeek, OpenAI et Anthropic.
 /// Ce sont des estimations : la facture du fournisseur fait foi.
 public enum Pricing {
     public struct TokenRate: Equatable, Sendable {
@@ -236,7 +251,17 @@ public enum Pricing {
         "gpt-4o-mini": TokenRate(input: 0.15, cachedInput: 0.075, output: 0.60),
         "o4-mini": TokenRate(input: 1.10, cachedInput: 0.275, output: 4.40),
         "o3": TokenRate(input: 2.00, cachedInput: 0.50, output: 8.00),
-        "gpt-3.5-turbo": TokenRate(input: 0.50, cachedInput: 0.50, output: 1.50)
+        "gpt-3.5-turbo": TokenRate(input: 0.50, cachedInput: 0.50, output: 1.50),
+        // https://platform.claude.com/docs/en/about-claude/pricing
+        "claude-haiku-5-5": TokenRate(input: 0.10, cachedInput: 0.01, output: 0.50),
+        "claude-sonnet-5-5": TokenRate(input: 2.00, cachedInput: 0.10, output: 10.00),
+        "claude-sonnet-5": TokenRate(input: 2.00, cachedInput: 0.20, output: 10.00),
+        "claude-opus-5-5": TokenRate(input: 4.00, cachedInput: 0.20, output: 20.00),
+        "claude-fable-5-2": TokenRate(input: 8.00, cachedInput: 0.20, output: 40.00),
+        "claude-opus-5": TokenRate(input: 5.00, cachedInput: 0.50, output: 25.00),
+        "claude-opus-4-8": TokenRate(input: 5.00, cachedInput: 0.50, output: 25.00),
+        "claude-sonnet-4-6": TokenRate(input: 3.00, cachedInput: 0.30, output: 15.00),
+        "claude-haiku-4-5": TokenRate(input: 1.00, cachedInput: 0.10, output: 5.00)
     ]
 
     /// Tarif d'un modèle, en clair, pour l'aide au survol de l'écran Consommation.
@@ -277,6 +302,10 @@ public enum Pricing {
         case "gpt-5.6-luna" where totalInput > 272_000:
             inputFactor = 2
             outputFactor = 1.5
+        case "claude-haiku-5-5" where totalInput > 100_000:
+            // Au-delà de 100 000 jetons d'entrée : 0,50 $ / 2,50 $.
+            inputFactor = 5
+            outputFactor = 5
         default:
             inputFactor = 1
             outputFactor = 1

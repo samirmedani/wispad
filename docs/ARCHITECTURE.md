@@ -322,7 +322,9 @@ sur le disque.
 `Pricing.tokenRate`, son libellé dans `Presentation.swift`, une clé dans `APIKeys.accounts`. Pour qu'il se
 choisisse dans le sélecteur de Fournisseurs : un compte dans `CleanupChoice.accounts` (route dans
 `TextCleaner.modelRoute`), sa pastille dans `ProviderTile` (son logo officiel en SVG dans les Assets, `Logo…`, en modèle teinté) et la page de ses clés dans `ProviderLinks`
-(`ProvidersViews.swift`) ; un modèle d'origine a son nom lisible dans `CleanupModelText.name`.
+(`ProvidersViews.swift`) ; un modèle d'origine a son nom lisible dans `CleanupModelText.name`. Une API qui n'a pas
+le format OpenAI garde le sien dans un type à part, branché dans `buildChatRequest`, `sendAttempt` et le flux de
+`sendStreamingAttempt` : `AnthropicAPI` (en-tête de version, corps Messages, réponse, événements du flux) pour Claude.
 
 **Un fournisseur de voix** : un cas `ProviderID` (catalogue et modèles dans `Catalog.swift`), le flux dans
 `LiveSpeechSession`, le fichier dans `BatchTranscriber`, les coûts dans `UsageAPI` et `ProviderCatalog`.

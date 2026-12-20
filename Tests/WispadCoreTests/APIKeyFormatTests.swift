@@ -14,6 +14,7 @@ struct APIKeyFormatTests {
         #expect(APIKeyFormat.guess(Self.key("sk-", "0f", count: 16)) == .account(CleanupModel.deepSeekAccount))
         #expect(APIKeyFormat.guess(Self.key("sk-proj-", "b", count: 60)) == .account(ProviderID.openAI.rawValue))
         #expect(APIKeyFormat.guess(Self.key("sk-svcacct-", "c", count: 60)) == .account(ProviderID.openAI.rawValue))
+        #expect(APIKeyFormat.guess(Self.key("sk-ant-api03-", "d", count: 90)) == .account(CleanupModel.anthropicAccount))
         // Ancienne clé OpenAI : « sk- » puis 48 caractères, pas seulement hexadécimaux.
         #expect(APIKeyFormat.guess(Self.key("sk-", "z", count: 48)) == .account(ProviderID.openAI.rawValue))
         // 32 caractères qui ne sont pas tous hexadécimaux : pas DeepSeek.
@@ -28,7 +29,6 @@ struct APIKeyFormatTests {
     }
 
     @Test func otherServicesAndUnknownShapesAreNotGuessed() {
-        #expect(APIKeyFormat.guess(Self.key("sk-ant-", "d", count: 60)) == .unsupported("Anthropic"))
         #expect(APIKeyFormat.guess(Self.key("sk-or-", "d", count: 60)) == .unsupported("OpenRouter"))
         #expect(APIKeyFormat.guess(Self.key("gsk_", "d", count: 50)) == .unsupported("Groq"))
         // TypeSafe n'a pas de forme connue : le fournisseur se choisit.
@@ -41,6 +41,7 @@ struct APIKeyFormatTests {
     @Test func maskedKeysShowOnlyThePrefixAndTheLastFourCharacters() {
         #expect(APIKeyFormat.masked(Self.key("xai-", "a", count: 76) + "3f9a") == "xai-••••3f9a")
         #expect(APIKeyFormat.masked(Self.key("sk-proj-", "b", count: 56) + "WXYZ") == "sk-proj-••••WXYZ")
+        #expect(APIKeyFormat.masked(Self.key("sk-ant-", "d", count: 90) + "QRST") == "sk-ant-••••QRST")
         #expect(APIKeyFormat.masked(Self.key("sk-", "0f", count: 14) + "beef") == "sk-••••beef")
         #expect(APIKeyFormat.masked(Self.key("ts", "e", count: 30) + "1234") == "••••1234")
         #expect(APIKeyFormat.masked("court") == "••••")

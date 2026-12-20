@@ -619,10 +619,10 @@ plus élevé sur les seules dictées concernées.
   pour un service seul, plus 1 s par 800 caractères dictés. Au-delà, le texte transcrit est inséré tel quel (avec les
   seules commandes explicites de mise en page).
 - Modèle au choix (Fournisseurs › Modèles › Correction) : « Automatique » par défaut (sa carte dit le modèle qu'il
-  prend maintenant), ou n'importe quel modèle de texte d'une clé active DeepSeek, OpenAI ou xAI. Le sélecteur a un
-  groupe par fournisseur : ses modèles recommandés en cartes (`deepseek-flash`, `gpt-5.4-mini`, `gpt-5.6-luna`,
-  `grok-4.20-0309-non-reasoning`, `grok-4.7`, sous un nom lisible : DeepSeek Flash, GPT-5.4 mini, GPT-5.6 Luna,
-  Grok 4.20, Grok 4.7), puis « Tous les modèles …
+  prend maintenant), ou n'importe quel modèle de texte d'une clé active DeepSeek, OpenAI, xAI ou Anthropic. Le
+  sélecteur a un groupe par fournisseur : ses modèles recommandés en cartes (`deepseek-flash`, `gpt-5.4-mini`,
+  `gpt-5.6-luna`, `grok-4.20-0309-non-reasoning`, `grok-4.7`, `claude-haiku-5-5`, sous un nom lisible : DeepSeek Flash,
+  GPT-5.4 mini, GPT-5.6 Luna, Grok 4.20, Grok 4.7, Claude Haiku 5.5), puis « Tous les modèles …
   (N) », une liste dépliable rangée en Rapides, Équilibrés et Lents ; « Chercher un modèle » filtre tous les groupes
   par nom. La liste vient du fournisseur (« /models »), lue quand la clé est active et relue au plus une fois par
   jour, celle du modèle local à chaque ouverture du sélecteur ; sans réponse, les modèles recommandés restent
@@ -632,7 +632,7 @@ plus élevé sur les seules dictées concernées.
   de ce modèle, sinon « Rapide », « Moyen » ou « Lent » devinés sur son nom) et son coût estimé pour 100 corrections
   typiques (1 800 jetons en entrée, 150 en sortie), ou « Prix inconnu » ; dans la liste dépliée, la rapidité devinée
   est le titre du groupe. Ordre : recommandés, puis du plus rapide au plus lent, du moins cher au plus cher. Un modèle
-  hors des quatre recommandés s'enregistre « compte/modèle » (« openai/gpt-4.1-mini »). Le réglage de raisonnement
+  hors des recommandés s'enregistre « compte/modèle » (« openai/gpt-4.1-mini »). Le réglage de raisonnement
   n'est envoyé qu'aux modèles qui l'acceptent (« none » pour GPT-5.1 et suivants, « minimal » pour GPT-5, « low » pour
   la série o et Grok hors « non-reasoning ») : un autre modèle n'a pas de requête refusée puis refaite. Le modèle
   choisi passe en premier avec la clé de son fournisseur. Choisir comme modèle le relais en cours remet le relais sur
@@ -645,6 +645,14 @@ plus élevé sur les seules dictées concernées.
   clés le permettent, à la lecture des clés ou quand une clé est ajoutée ou rallumée. Ensuite, seul un choix à la
   main le change : relais dont la clé est coupée, pas de relais, et la vue d'ensemble de Fournisseurs le dit. Le juge
   des mots appris suit le même ordre.
+- Claude (clé Anthropic) passe par l'API Messages (`/v1/messages`, version `2026-10-21` en en-tête), pas par le
+  format OpenAI : la consigne part en bloc mis en cache, la dictée en message, sans réglage d'échantillonnage.
+  Réflexion coupée (`disabled`) pour Claude Haiku 5.5 et les modèles qui l'acceptent, `between_tools` pour Sonnet 5.5,
+  effort `low` pour Opus 5.5 et Fable qui ne la coupent pas, rien pour Haiku 4.5 et plus anciens ; ce réglage part à
+  chaque appel, réunions comprises, car la réflexion de Claude se paie sur `max_tokens`. Refusé (HTTP 400), l'appel est
+  refait une fois sans lui. Une réponse refusée par le modèle (`refusal`), tronquée (`max_tokens`) ou une erreur
+  annoncée dans le flux (`overloaded_error`…) passe la dictée au relais. Une réflexion en cours compte comme premier
+  jeton. Jetons : l'écriture en cache est comptée au tarif d'entrée, la lecture au tarif du cache.
 - Pas d'autre service de correction : le serveur compatible OpenAI choisi par l'utilisateur (fonction retirée)
   repasse sur la correction automatique au lancement ; son adresse et son modèle sont effacés, ses anciens appels
   sortent de Consommation. Sa clé reste dans le fichier de clés, comme celle de tout fournisseur retiré.
@@ -1502,7 +1510,7 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
 - Où sont tes clés ? (Fournisseurs › Réglages avancés › Source des clés) : « Sur ce Mac » (fichier de l'app) ou « Serveur ou
   gestionnaire » : une commande lancée dans un shell de connexion de l'utilisateur (son PATH : Homebrew, op…), où
   « {name} » devient le nom de la clé (WISPAD_XAI_API_KEY, WISPAD_OPENAI_API_KEY, WISPAD_DEEPSEEK_API_KEY,
-  WISPAD_XAI_MANAGEMENT_KEY, TYPESAFE_API_KEY). « Modèles » propose SSH vers un serveur, 1Password, Doppler, Infisical,
+  WISPAD_ANTHROPIC_API_KEY, WISPAD_XAI_MANAGEMENT_KEY, TYPESAFE_API_KEY). « Modèles » propose SSH vers un serveur, 1Password, Doppler, Infisical,
   Bitwarden et une adresse web (curl). « Tester » lit chaque clé sans la choisir et dit lesquelles sont trouvées (« 3
   clés trouvées : xAI, OpenAI, DeepSeek »), jamais leur valeur ; « Utiliser cette source » n'est possible qu'après un
   test réussi de cette commande exacte. La source s'applique tout de suite, sans relance, et les clés sont relues à
@@ -1527,15 +1535,16 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
   coffre de secrets, pas de corbeille : une clé se supprime avec l'outil du coffre. Le choix coupé ou non est gardé
   dans les réglages (`disabledKeys`), jamais avec la clé ; supprimer une clé l'oublie.
 - « Ajouter une clé » : on colle la clé, son fournisseur s'affiche aussitôt d'après sa forme, sans réseau. « xai- » :
-  xAI ; « sk- » suivi de 32 caractères hexadécimaux : DeepSeek ; toute autre clé « sk- » (« sk-proj- »,
-  « sk-svcacct- », anciennes clés) : OpenAI. « Bearer », guillemets et espaces autour sont retirés. Une clé
-  Anthropic, OpenRouter, Groq, Google ou Hugging Face est nommée et refusée (Wispad ne s'en sert pas). Une clé sans
+  xAI ; « sk-ant- » : Anthropic ; « sk- » suivi de 32 caractères hexadécimaux : DeepSeek ; toute autre clé « sk- »
+  (« sk-proj- », « sk-svcacct- », anciennes clés) : OpenAI. « Bearer », guillemets et espaces autour sont retirés. Une
+  clé OpenRouter, Groq, Google ou Hugging Face est nommée et refusée (Wispad ne s'en sert pas). Une clé sans
   forme reconnue (TypeSafe) demande seulement de choisir son fournisseur. La clé est vérifiée chez ce fournisseur
   seul, jamais envoyée à un autre pour essayer ; une clé xAI refusée comme clé d'API est essayée comme clé de gestion,
   toujours chez xAI. Vérifiée, elle est enregistrée, remplace l'ancienne clé de ce compte et devient active. La même
   saisie s'ouvre sur place depuis la vue d'ensemble, depuis le groupe d'un fournisseur sans clé dans le sélecteur de
   modèle et depuis les mots appris (clé TypeSafe), avec un lien « Créer une clé » vers la page du fournisseur (xAI,
-  OpenAI, DeepSeek). Avec une source de clés en lecture seule, l'écran dit d'ajouter la clé dans la source, puis de
+  OpenAI, DeepSeek, Anthropic). Une clé Anthropic se vérifie sur sa liste de modèles, gratuite, et se lit dans le
+  coffre sous `WISPAD_ANTHROPIC_API_KEY`. Avec une source de clés en lecture seule, l'écran dit d'ajouter la clé dans la source, puis de
   recharger.
 - Fournisseurs commence par une vue d'ensemble : ce qui marche, ce qui manque et le bouton qui règle. Les alertes de
   même cause n'en font qu'une. Coffre injoignable ou fichier illisible : ce seul message, avec « Recharger ». Aucune
@@ -1577,7 +1586,7 @@ Wispad ; les cas ordinaires gardent exactement leur résultat.
   en mémoire, rien d'écrit sur le Mac. Chaque lecture dure 5 s au plus ; une clé que le coffre ne rend pas (connexion
   ratée ou restée sans réponse) est redemandée cinq fois (après 0,5, 1, 1,5, 2 puis 3 s) ; une clé absente ne l'est
   pas. Noms : `WISPAD_XAI_API_KEY`, `WISPAD_OPENAI_API_KEY`,
-  `WISPAD_DEEPSEEK_API_KEY`, `WISPAD_XAI_MANAGEMENT_KEY`, `TYPESAFE_API_KEY`.
+  `WISPAD_DEEPSEEK_API_KEY`, `WISPAD_ANTHROPIC_API_KEY`, `WISPAD_XAI_MANAGEMENT_KEY`, `TYPESAFE_API_KEY`.
 - Une dictée sans clé en mémoire relit les clés, ou rejoint la relecture déjà en cours (lancement, appui précédent),
   10 s au plus : un coffre qui ne répond plus est dit injoignable, sans ouvrir le micro, et le raccourci reste libre.
   La relecture continue seule ; l'appui suivant la rejoint au lieu d'en lancer une autre.

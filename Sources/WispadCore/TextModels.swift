@@ -46,6 +46,7 @@ public enum TextModelCatalog {
         case CleanupModel.deepSeekAccount: return URL(string: "https://api.deepseek.com/models")
         case ProviderID.openAI.rawValue: return URL(string: "https://api.openai.com/v1/models")
         case ProviderID.xai.rawValue: return URL(string: "https://api.x.ai/v1/models")
+        case CleanupModel.anthropicAccount: return AnthropicAPI.modelsURL
         default: return nil
         }
     }
@@ -94,12 +95,12 @@ public enum TextModelCatalog {
             return measured < 1_300 ? .fast : measured < 2_800 ? .balanced : .slow
         }
         let lower = model.lowercased()
-        if ["pro", "max", "astra", "opus"].contains(where: { lower.hasSuffix("-" + $0) || lower.contains("-" + $0 + "-") })
+        if ["pro", "max", "astra", "opus", "fable", "mythos"].contains(where: { lower.hasSuffix("-" + $0) || lower.contains("-" + $0 + "-") })
             || lower.range(of: #"^o[13](-|$)"#, options: .regularExpression) != nil
             || (lower.contains("reasoning") && !lower.contains("non-reasoning")) {
             return .slow
         }
-        if ["nano", "mini", "flash", "luna", "lite", "fast", "non-reasoning", "turbo"].contains(where: lower.contains) {
+        if ["nano", "mini", "flash", "luna", "lite", "fast", "non-reasoning", "turbo", "haiku"].contains(where: lower.contains) {
             return .fast
         }
         return .balanced
@@ -136,7 +137,7 @@ public enum TextModelCatalog {
 
     /// Latence médiane des corrections réussies, par modèle, en millisecondes.
     public static func medianLatencies(_ events: [UsageEvent]) -> [String: Int] {
-        let cleanup: Set<UsageAPI> = [.deepSeekCleanup, .openAICleanup, .xaiCleanup]
+        let cleanup: Set<UsageAPI> = [.deepSeekCleanup, .openAICleanup, .xaiCleanup, .anthropicCleanup]
         var byModel: [String: [Int]] = [:]
         for event in events where cleanup.contains(event.api) && event.succeeded && event.latencyMs > 0 {
             byModel[event.model, default: []].append(event.latencyMs)
@@ -154,6 +155,8 @@ public enum TextModelCatalog {
         switch api {
         case .deepSeekCleanup, .localCleanup:
             return nil
+        case .anthropicCleanup:
+            return AnthropicAPI.thinking(model: model)
         case .xaiCleanup:
             if lower.contains("non-reasoning") { return nil }
             if lower.hasPrefix("grok-4.3") { return "none" }

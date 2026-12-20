@@ -473,6 +473,7 @@ enum ProviderLinks {
         case ProviderID.xai.rawValue: return URL(string: "https://console.x.ai")
         case ProviderID.openAI.rawValue: return URL(string: "https://platform.openai.com/api-keys")
         case CleanupModel.deepSeekAccount: return URL(string: "https://platform.deepseek.com/api_keys")
+        case CleanupModel.anthropicAccount: return URL(string: "https://platform.claude.com/settings/keys")
         default: return nil
         }
     }

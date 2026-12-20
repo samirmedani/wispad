@@ -2197,7 +2197,13 @@ struct AppRegressionTests {
         checked = []
         f.model.newKeyDraft = "sk-ant-" + String(repeating: "a", count: 60)
         #expect(await !f.model.addKey())
-        #expect(f.model.keysMessage == "Clé Anthropic : Wispad ne s'en sert pas.")
+        #expect(f.model.keysMessage == "Clé refusée par Anthropic (HTTP 401).")
+        #expect(checked == ["https://api.anthropic.com/v1/models"])
+
+        checked = []
+        f.model.newKeyDraft = "sk-or-" + String(repeating: "a", count: 60)
+        #expect(await !f.model.addKey())
+        #expect(f.model.keysMessage == "Clé OpenRouter : Wispad ne s'en sert pas.")
 
         f.model.newKeyDraft = "ts" + String(repeating: "t", count: 40)
         #expect(await !f.model.addKey())

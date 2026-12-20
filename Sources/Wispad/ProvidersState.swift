@@ -94,6 +94,7 @@ enum CleanupModelText {
         case "gpt-5.6-luna": return "GPT-5.6 Luna"
         case "grok-4.20-0309-non-reasoning": return "Grok 4.20"
         case "grok-4.7": return "Grok 4.7"
+        case CleanupModel.claudeHaiku: return "Claude Haiku 5.5"
         default: return model
         }
     }

@@ -5669,6 +5669,16 @@
         }
       }
     },
+    "Correction Claude": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude correction"
+          }
+        }
+      }
+    },
     "Correction la moins chère": {
       "localizations": {
         "en": {
@@ -6058,6 +6068,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "DeepSeek paused: text inserted without correction"
+          }
+        }
+      }
+    },
+    "Anthropic · correction": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anthropic · correction"
           }
         }
       }
