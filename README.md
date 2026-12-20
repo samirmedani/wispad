@@ -209,7 +209,7 @@ fournisseur**, à l'usage, et l'écran Consommation estime le coût de chaque ap
 | Étape | Qui s'en charge | À savoir |
 | :--- | :--- | :--- |
 | **Transcription** (ta voix) | **xAI** Grok Voice Transcribe 2.0 *(recommandé)* ou **OpenAI** GPT Live Transcribe | En direct pendant l'écoute ; chez xAI, 0,20 $ de l'heure en direct. |
-| **Correction** (le texte) | N'importe quel modèle de texte de tes clés **DeepSeek**, **OpenAI** ou **xAI**, choisi dans Fournisseurs › Modèles (rangés par vitesse, avec leur coût), ou automatique : **DeepSeek** d'abord s'il a une clé, puis **OpenAI**, puis le modèle du fournisseur de voix (**xAI** ou **OpenAI**) | Seul le texte part à la correction, jamais l'audio. |
+| **Correction** (le texte) | N'importe quel modèle de texte de tes clés **DeepSeek**, **OpenAI**, **xAI** ou **Anthropic** (Claude), choisi dans Fournisseurs › Modèles (rangés par vitesse, avec leur coût), ou automatique : **DeepSeek** d'abord s'il a une clé, puis **OpenAI**, puis le modèle du fournisseur de voix (**xAI** ou **OpenAI**) | Seul le texte part à la correction, jamais l'audio. |
 | **Modèle local** *(facultatif)* | **Ollama**, **LM Studio** ou tout serveur compatible OpenAI sur ton Mac | Gratuit, rien ne quitte ton Mac ; plus lent qu'un modèle en ligne. |
 | **Relais** | Au choix dans Fournisseurs › Réglages avancés, pour la voix et pour la correction, ou aucun | Un service en panne est mis de côté, puis repris dès qu'il répond. |
 
