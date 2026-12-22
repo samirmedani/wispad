@@ -262,6 +262,8 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Elles passent toujours, avec ou sans relecture. Les repasser sur un texte fini ne change rien.
 - Sans relecture : hésitations et répétitions retirées, adresses épelées réunies, ponctuation dictée, reprises, mots du
   dictionnaire, dates, nombres, listes évidentes.
+- Sans relecture, un mot familier mal entendu d'une voyelle est rétabli (« géga » → « giga »), s'il n'existe ni en français ni
+  en anglais. Un nom, une adresse ou un mot du dictionnaire ne change pas.
 - Après une relecture, seuls les formats, la grammaire et les redites sont repris.
 - Au ton Détendu, un « il » ou un « ne » ajouté par la relecture repart : « y a », « faut », « je vais pas », « c'est pas »
   restent comme ils ont été entendus.

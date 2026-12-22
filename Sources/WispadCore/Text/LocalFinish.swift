@@ -37,6 +37,7 @@ public enum LocalFinish {
         if !english { text = WrittenGrammar.removeRepeatedWords(Hesitations.elide(text)) }
         text = DictatedAddress.apply(text, english: english)
         text = PersonalTerms.apply(text, glossary: glossary, english: english)
+        if !english { text = FamiliarWords.apply(text, dictionary: request.dictionary) }
         text = DictatedPunctuation.apply(text, english: english, lines: request.structureDictation)
         text = SpokenRepair.apply(text, dictionary: request.dictionary, english: english)
         return DictatedNumbers.apply(text, numbers: request.numberFormat, dates: request.dateFormat, english: english)
