@@ -244,6 +244,7 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Une dictée de trois mots ou moins n'accepte aucun mot qui ne ressemble pas à ce qui a été dit.
 - Au-delà d'un tiers du texte à réparer, la transcription est collée à la place.
 - Une reprise orale est respectée : « mardi, non, mercredi » donne « mercredi ».
+- Une question suivie de la même phrase affirmée garde les deux : « On ferme ? On ferme. »
 - Un texte vide n'est jamais collé.
 
 ### Garde-fou des douze autres langues
@@ -259,7 +260,9 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Elles passent toujours, avec ou sans relecture. Les repasser sur un texte fini ne change rien.
 - Sans relecture : hésitations et répétitions retirées, adresses épelées réunies, ponctuation dictée, reprises, mots du
   dictionnaire, dates, nombres, listes évidentes.
-- Après une relecture, seuls les formats et la grammaire sont repris.
+- Après une relecture, seuls les formats, la grammaire et les redites sont repris.
+- Quatre mots ou plus redits aussitôt, d'un trait ou après « et », ne s'écrivent qu'une fois. Une redite après une virgule
+  ou un point, ou qui contient un nombre, reste.
 - Les douze autres langues : espaces, hésitations propres à la langue, mots du dictionnaire, majuscule de début. Ni nombre,
   ni date, ni liste.
 - Une dictée faite d'une seule hésitation est gardée : c'était peut-être un vrai mot.

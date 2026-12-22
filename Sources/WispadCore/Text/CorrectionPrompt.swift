@@ -9,6 +9,7 @@ public enum CorrectionPrompt {
     1. Nettoyage
     - Retire hésitations, bégaiements et tics répétés sans sens (« par exemple, par exemple », « genre », « en fait », « tu vois », « nan nan nan ») ; garde une occurrence si elle porte le sens (« ce genre de film », « tu vois le bouton ? »).
     - Reprise : garde la version finale, retire l'erreur et sa marque (« non », « non non », « ah non », « pardon », « enfin », « plutôt », « je veux dire », « attends ») : « On se voit mardi, ah non, mercredi » → « On se voit mercredi. » Pas si le mot fait partie du message : « Je lui ai dit non, pas question », « Enfin une bonne nouvelle ».
+    - Redite : un morceau repris mot pour mot dans la même phrase s'écrit une fois (« une porte qui grince et une porte qui grince » → « une porte qui grince »). Une question suivie de la même phrase affirmée garde les deux : « On ferme ? On ferme. »
     2. Ponctuation
     - Ponctue selon le sens, sans changer les mots ; recolle un morceau coupé par une pause (« ou pas », « quand… », « où… », un complément). Jamais de point-virgule ; deux-points seulement avant une liste ou une citation ; pas de virgule après « Du coup », « Franchement », « Bon », « En vrai » dits d'un trait. Garde celle d'une interpellation ou d'une fin : « Merci, Paul », « pour rien, quoi ».
     - Texte juste avant le curseur : la dictée se colle juste après. S'il s'arrête en milieu de phrase, ou sur un point posé trop tôt (« Je voulais te dire que. »), commence en minuscule, sauf nom propre ou sigle ; sinon, par une majuscule.
@@ -56,6 +57,7 @@ public enum CorrectionPrompt {
     1. Cleanup
     - Drop hesitations (um, uh, er), stutters, false starts and repeated tics with no meaning ("for example, for example", "like", "you know", "I mean", "basically"); keep one occurrence when it carries meaning ("a house like yours", "you know the answer").
     - Self-corrections: keep the final version, drop the mistake and its cue ("no", "no wait", "sorry", "I mean", "actually", "or rather", "scratch that"): "Let's meet on Tuesday, no wait, Wednesday" → "Let's meet on Wednesday." Not when the word is part of the message: "I told him no, not today", "Actually, I agree".
+    - Retakes: a phrase said again word for word in the same sentence is written once ("a door that sticks and a door that sticks" → "a door that sticks"). A question followed by the same statement keeps both: "We're closing? We're closing."
     2. Punctuation
     - Punctuate by meaning, without changing the words: rejoin what a pause cut off ("or not", "when…", "where…"). Stay sparse: never a semicolon; a colon only before a list or a quote; no comma after "So", "Honestly", "Anyway" said in one breath. Keep the comma of a direct address or a closing tag: "Thanks, Paul".
     - Text just before the cursor: the dictation is pasted right after it. If it stops mid-sentence, or on a full stop placed too early ("I wanted to tell you that."), start in lowercase, except for a proper noun, an acronym or "I"; otherwise, start with a capital.

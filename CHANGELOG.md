@@ -11,6 +11,8 @@ Wispad garde mieux tes mots.
 - **Un mot remplacé par un autre** : la relecture pouvait mettre un mot de ton dictionnaire à la place d'un mot qui ne lui ressemble pas, comme « MAJ » pour « update ». Le mot dit revient.
 - **« Three.js »** : il s'écrivait « FreeJS », « Free.js » ou « Three Jews ».
 - **Grand dictionnaire** : au-delà de 100 mots, les mots envoyés sont ceux que tu dis le plus, les plus récents et ceux qui ressemblent à ta dictée. Avant, c'étaient les premiers de l'alphabet.
+- **Phrase reprise** : quand tu redis un morceau pour te reprendre, il ne s'écrit plus deux fois.
+- **Question et réponse** : « On ferme ? On ferme. » garde ses deux phrases.
 
 **Mieux**
 - **Ton Détendu** : la relecture a pour consigne de garder tes tournures, même « du coup » ou « tu vois ».

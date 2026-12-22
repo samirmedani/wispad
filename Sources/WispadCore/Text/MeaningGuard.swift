@@ -81,7 +81,7 @@ struct MeaningGuard {
                     let edge = gap.said.lowerBound == 0 || gap.said.upperBound == said.tokens.count
                     // Un à trois mots retirés à l'intérieur : `restoringShortInternalWords` les juge déjà, sauf un nombre.
                     let number = lost.contains { said.tokens[$0].isNumber }
-                    guard edge || gap.rewritten || gap.said.count >= 4 || number || touchesRewriting(gap) else { continue }
+                    guard edge || gap.rewritten || gap.said.count >= 4 || number || touchesRewriting(gap) || answersQuestion(gap) else { continue }
                     if isRetaken(gap, lost: lost, gaps: gaps) { continue }
                     // Un code ou un numéro amputé ne se recolle pas morceau par morceau.
                     if lost.contains(where: isInCode) { return nil }
@@ -186,7 +186,16 @@ struct MeaningGuard {
             func cost(_ offset: Int) -> Int {
                 form.opensSentence(range.lowerBound + offset) ? (form.opensSentence(range.upperBound + offset) ? 0 : 1) : 2
             }
-            guard let best = offsets.min(by: { (cost($0), $0) < (cost($1), $1) }), best != 0 else { continue }
+            /// « On ferme ? On ferme. » écrit « On ferme ? » a perdu la seconde phrase : la ponctuation gardée le dit.
+            func misplaced(_ offset: Int) -> Int {
+                guard removal, answersQuestion(Gap(said: (range.lowerBound + offset)..<(range.upperBound + offset), wrote: 0..<0)) else { return 0 }
+                let written = gaps[index].wrote.lowerBound + offset
+                return [(range.lowerBound + offset, written), (range.upperBound + offset + range.count, written + range.count)].contains { heard, kept in
+                    (1...said.tokens.count).contains(heard) && (1...max(1, wrote.tokens.count)).contains(kept) && !wrote.tokens.isEmpty
+                        && asks(before: heard, in: said, saidText) != asks(before: kept, in: wrote, wroteText)
+                } ? 1 : 0
+            }
+            guard let best = offsets.min(by: { (cost($0), misplaced($0), $0) < (cost($1), misplaced($1), $1) }), best != 0 else { continue }
             func moved(_ range: Range<Int>) -> Range<Int> { (range.lowerBound + best)..<(range.upperBound + best) }
             gaps[index].said = moved(gaps[index].said)
             gaps[index].wrote = moved(gaps[index].wrote)
@@ -637,6 +646,7 @@ struct MeaningGuard {
     /// Redite ou faux départ : ce qui manque est écrit juste à côté, ou la phrase recommence par les mêmes mots (« je voulais
     /// te dire, je voulais te demander »).
     private func isRepeated(_ gap: Gap, lost: [Int]) -> Bool {
+        if answersQuestion(gap) { return false }
         let tokens = said.tokens
         if !said.opensSentence(gap.said.upperBound) {
             let restart = zip(gap.said, gap.said.upperBound..<tokens.count).prefix { tokens[$0].key == tokens[$1].key }.count
@@ -646,6 +656,24 @@ struct MeaningGuard {
         let reach = gap.said.count + 3
         let window = max(0, gap.wrote.lowerBound - reach)..<min(wrote.tokens.count, gap.wrote.upperBound + reach)
         return lost.allSatisfy { index in window.contains { WordKinship.sameFamily(tokens[index].key, wrote.tokens[$0].key) } }
+    }
+
+    /// « On ferme ? On ferme. » : la même phrase, une fois demandée, une fois affirmée. Ce n'est pas une redite.
+    private func answersQuestion(_ gap: Gap) -> Bool {
+        let count = gap.said.count, start = gap.said.lowerBound, end = gap.said.upperBound
+        guard count > 0, said.opensSentence(start), end == said.tokens.count || said.opensSentence(end) else { return false }
+        return [start - count, end].contains { twin in
+            twin >= 0 && twin + count <= said.tokens.count && said.opensSentence(twin)
+                && (0..<count).allSatisfy { said.tokens[twin + $0].key == said.tokens[start + $0].key }
+                && asks(before: twin + count, in: said, saidText) != asks(before: end, in: said, saidText)
+        }
+    }
+
+    /// Un point d'interrogation suit le mot qui précède `index`.
+    private func asks(before index: Int, in form: SpokenForm, _ text: NSString) -> Bool {
+        let from = NSMaxRange(form.tokens[index - 1].range)
+        let to = index < form.tokens.count ? form.tokens[index].range.location : text.length
+        return to > from && text.substring(with: NSRange(location: from, length: to - from)).contains("?")
     }
 
     // MARK: Nombres

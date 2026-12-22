@@ -54,6 +54,7 @@ public enum LocalFinish {
             if source == .transcript { text = ObviousLists.format(text, english: english) }
         }
         text = DictationStructure.collapseLoneItem(text, transcript: request.transcript)
+        text = WrittenGrammar.removeRetakenPhrases(text)
         text = TextCleaner.completeWrittenGrammar(text, language: english ? .english : .french, tone: request.tone)
         if !english, request.tone != .casual { text = WrittenNegation.complete(text) }
         switch request.tone {
