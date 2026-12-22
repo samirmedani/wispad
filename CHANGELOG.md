@@ -15,7 +15,7 @@ Wispad garde mieux tes mots.
 - **Question et réponse** : « On ferme ? On ferme. » garde ses deux phrases.
 
 **Mieux**
-- **Ton Détendu** : la relecture a pour consigne de garder tes tournures, même « du coup » ou « tu vois ».
+- **Ton Détendu** : « y a », « faut » ou « je vais pas » restent comme tu les dis. La relecture a aussi pour consigne de garder tes tournures, même « du coup » ou « tu vois ».
 
 ## 1.0.0 (22 décembre 2026)
 

@@ -261,6 +261,9 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Sans relecture : hésitations et répétitions retirées, adresses épelées réunies, ponctuation dictée, reprises, mots du
   dictionnaire, dates, nombres, listes évidentes.
 - Après une relecture, seuls les formats, la grammaire et les redites sont repris.
+- Au ton Détendu, un « il » ou un « ne » ajouté par la relecture repart : « y a », « faut », « je vais pas », « c'est pas »
+  restent comme ils ont été entendus.
+- « Deux ou trois » reste en lettres devant un mot courant, si les petits nombres s'écrivent en lettres.
 - Quatre mots ou plus redits aussitôt, d'un trait ou après « et », ne s'écrivent qu'une fois. Une redite après une virgule
   ou un point, ou qui contient un nombre, reste.
 - Les douze autres langues : espaces, hésitations propres à la langue, mots du dictionnaire, majuscule de début. Ni nombre,
