@@ -29,7 +29,12 @@ trap 'rm -f "$test_log"' EXIT
 # Les images des écrans, elles, retiennent le fil principal et feraient attendre les autres.
 timed='SpeechNetworkAndConsensusTests|WelcomePollTests|CorrectionBudgetTests|SnapshotTests'
 run_tests() {
-  scripts/test.sh --skip "$timed" && scripts/test.sh --no-parallel --filter "$timed"
+  # Les trois cœurs d'une machine GitHub ne suivent pas : là-bas, tout passe l'un après l'autre (22 décembre 2026).
+  if [[ -n "${CI:-}" ]]; then
+    scripts/test.sh --no-parallel
+  else
+    scripts/test.sh --skip "$timed" && scripts/test.sh --no-parallel --filter "$timed"
+  fi
 }
 if ! run_tests > "$test_log" 2>&1; then
   grep -E "Test run with|tests skipped|error:|✘" "$test_log" | sort -u

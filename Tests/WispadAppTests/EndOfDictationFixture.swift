@@ -144,6 +144,8 @@ final class EndFixture {
         }
         adjust(&dependencies)
         var settings = AppSettings()
+        // Les phrases de ces essais sont françaises, sur un Mac anglais aussi.
+        settings.language = .french
         settings.learnCorrections = false
         settings.soundsEnabled = false
         settings.muteWhileDictating = false

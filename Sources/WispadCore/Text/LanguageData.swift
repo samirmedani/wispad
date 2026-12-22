@@ -6,8 +6,8 @@ import os
 /// quand on les demande, en une vingtaine de secondes.
 ///
 /// Un programme qui pose la moindre question sur une langue absente garde « inconnu » jusqu'à sa fin, même une fois la
-/// langue arrivée (mesuré sur macOS 26.7). L'app ne pose donc aucune question elle-même : un court programme séparé
-/// (`request`) regarde et demande, puis `arrived` ouvre la langue. Sans `load`, dans les tests, la lecture est directe.
+/// langue arrivée (mesuré sur macOS 26.7). L'app ne pose donc aucune question elle-même : des programmes séparés
+/// demandent (`request`) et regardent (`present`), puis `arrived` ouvre la langue. Sans `load`, dans les tests, la lecture est directe.
 public enum LanguageData {
     /// Les langues dont Apple donne les formes de base.
     public static let supported: Set<DictationLanguage> = [.french, .english, .german, .spanish, .italian, .portuguese]
@@ -50,15 +50,16 @@ public enum LanguageData {
         return false
     }
 
-    /// Dans le programme séparé seulement : demande à macOS les langues absentes, et rend celles qui sont là.
-    public static func request(_ languages: Set<DictationLanguage>) -> Set<DictationLanguage> {
-        let missing = languages.intersection(supported).filter { !isThere($0) }
-        if !missing.isEmpty {
-            for language in missing { NLTagger.requestAssets(for: NLLanguage(language.rawValue), tagScheme: .lemma) { _, _ in } }
-            // La demande part pendant ce temps : quitter aussitôt l'annulerait.
-            Thread.sleep(forTimeInterval: 4)
+    /// Dans un programme séparé seulement : celles de ces langues qui sont là.
+    public static func present(among languages: Set<DictationLanguage>) -> Set<DictationLanguage> {
+        languages.intersection(supported).filter(isThere)
+    }
+
+    /// Dans un autre programme séparé, qui doit rester ouvert : le fermer annule le téléchargement.
+    public static func request(_ languages: Set<DictationLanguage>) {
+        for language in languages.intersection(supported) {
+            NLTagger.requestAssets(for: NLLanguage(language.rawValue), tagScheme: .lemma) { _, _ in }
         }
-        return languages.intersection(supported).subtracting(missing)
     }
 
     private static func isThere(_ language: DictationLanguage) -> Bool {
