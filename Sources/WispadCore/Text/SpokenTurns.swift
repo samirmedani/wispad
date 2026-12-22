@@ -55,7 +55,8 @@ enum SpokenTurns {
     private static let maximumWords = 1_500
     private static let negations: Set<String> = ["ne", "n'"]
     private static let elided = ["je": "j'", "tu": "t'", "ce": "c'"]
-    private static let impersonal: Set<String> = ["y", "faut", "fallait", "faudra", "faudrait", "suffit", "vaut"]
+    /// Verbes dont le « il » impersonnel ne s'entend souvent pas.
+    static let impersonal: Set<String> = ["y", "faut", "fallait", "faudra", "faudrait", "suffit", "vaut"]
     private static let words = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix"]
     private static let wordPattern = try! NSRegularExpression(pattern: #"[\p{L}\p{N}]+['’]?"#)
     /// Suivie d'un mot courant : ni « 2 ou 3 Go », ni « 2 ou 3 % », ni « 2 ou 3,5 ».

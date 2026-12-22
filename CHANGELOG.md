@@ -12,6 +12,7 @@ Wispad garde mieux tes mots.
 - **« Three.js »** : il s'écrivait « FreeJS », « Free.js » ou « Three Jews ».
 - **Grand dictionnaire** : au-delà de 100 mots, les mots envoyés sont ceux que tu dis le plus, les plus récents et ceux qui ressemblent à ta dictée. Avant, c'étaient les premiers de l'alphabet.
 - **Phrase reprise** : quand tu redis un morceau pour te reprendre, il ne s'écrit plus deux fois.
+- **Virgule mal placée** : un petit mot remis par Wispad pouvait tomber avant la virgule (« Bon je, vais »).
 - **Question et réponse** : « On ferme ? On ferme. » garde ses deux phrases.
 
 **Mieux**

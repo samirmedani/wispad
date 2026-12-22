@@ -13,6 +13,11 @@ struct ShortDeletionGuardTests {
          "The plan is genuinely useful for tomorrow."),
         ("Le plan reste clair et sera prêt lundi.", "Le plan reste clair sera prêt lundi.",
          "Le plan reste clair et sera prêt lundi."),
+        ("Bon je vais au marché avec Claire.", "Bon, vais au marché avec Claire.", "Bon, je vais au marché avec Claire."),
+        ("On rentre tôt je prépare la soupe de Claire.", "On rentre tôt. Prépare la soupe de Claire.",
+         "On rentre tôt. Je prépare la soupe de Claire."),
+        ("Ce matin vraiment il pleut sur la ville.", "Ce matin, il pleut sur la ville.", "Ce matin vraiment, il pleut sur la ville."),
+        ("Ce matin, vraiment il pleut sur la ville.", "Ce matin, il pleut sur la ville.", "Ce matin, vraiment il pleut sur la ville."),
     ])
     func anInternalMeaningfulDeletionIsRestored(transcript: String, corrected: String, expected: String) {
         #expect(FidelityGuard.check(transcript: transcript, corrected: corrected) == expected)

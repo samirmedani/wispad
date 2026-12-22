@@ -29,6 +29,14 @@ import Testing
         #expect(finish(text, text) == text)
     }
 
+    /// « Il y a » entendu, « y a » écrit par la relecture : le Détendu l'accepte, les autres tons écrivent la forme pleine.
+    @Test(arguments: ["Bon il y a encore du monde au marché. On rentre.", "Bon, il y a encore du monde au marché. On rentre."])
+    func aDroppedImpersonalSubjectNeverLandsBeforeTheComma(_ said: String) {
+        let kept = FidelityGuard.check(transcript: said, corrected: "Bon, y a encore du monde au marché. On rentre.")
+        #expect(finish(said, kept) == "Bon, y a encore du monde au marché. On rentre.")
+        #expect(finish(said, kept, .natural) == "Bon, il y a encore du monde au marché. On rentre.")
+    }
+
     @Test func theOtherTonesStillWriteTheFullForm() {
         #expect(finish("y a du monde. Je vais pas courir.", "Il y a du monde. Je ne vais pas courir.", .natural) == "Il y a du monde. Je ne vais pas courir.")
     }

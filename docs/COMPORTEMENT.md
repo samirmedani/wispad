@@ -245,6 +245,8 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Au-delà d'un tiers du texte à réparer, la transcription est collée à la place.
 - Une reprise orale est respectée : « mardi, non, mercredi » donne « mercredi ».
 - Une question suivie de la même phrase affirmée garde les deux : « On ferme ? On ferme. »
+- Un petit mot remis (« je », « le ») se place après la virgule, contre le mot qu'il annonce.
+- « Il y a » écrit « y a » par la relecture est accepté : le ton remet le « il », sauf en Détendu.
 - Un texte vide n'est jamais collé.
 
 ### Garde-fou des douze autres langues
