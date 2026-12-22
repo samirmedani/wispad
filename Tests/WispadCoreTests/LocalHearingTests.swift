@@ -57,15 +57,15 @@ struct LocalHearingTests {
         var request = CorrectionRequest(transcript: "Il fait voir le matin.")
         request.localDivergences = [LocalDivergence(heard: "Il fait voir le matin.", local: "Il fait noir le matin.")]
         let text = CorrectionPrompt.userText(request)
-        #expect(text.contains("seconde écoute du même audio"))
+        #expect(text.contains("Passages entendus autrement (« Transcription » / « seconde écoute »):"))
         #expect(text.contains("- « Il fait voir le matin. » / « Il fait noir le matin. »"))
-        #expect(!CorrectionPrompt.userText(CorrectionRequest(transcript: "Bonjour.")).contains("seconde écoute"))
+        #expect(!CorrectionPrompt.userText(CorrectionRequest(transcript: "Bonjour.")).contains("Passages entendus autrement"))
     }
 
     @Test func thePromptForbidsCopyingThePassages() {
-        var request = CorrectionRequest(transcript: "Il fait voir le matin.")
-        request.localDivergences = [LocalDivergence(heard: "fait voir le", local: "fait noir le")]
-        #expect(CorrectionPrompt.userText(request).contains("ces lignes ne se recopient jamais dans la réponse"))
+        #expect(sentPrompt().contains("« Passages entendus autrement » : fiable sur les mots courants, jamais sur un nom, une marque, un terme technique ou un nombre."))
+        #expect(sentPrompt().contains("Ne recopie jamais ces lignes."))
+        #expect(sentPrompt(.english).contains("Never copy these lines."))
     }
 
     /// Le modèle recopie à la fin les passages donnés en indice : ces lignes ne sont jamais collées.

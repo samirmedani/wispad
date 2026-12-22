@@ -172,11 +172,14 @@ struct ProviderRequestTests {
         #expect(result.fallback == nil)
     }
 
-    /// Un service qui ne répond pas est coupé à son délai, puis le relais répond : jamais d'attente sans fin.
+    /// Un service qui ne répond pas est coupé à son délai, puis le relais répond : jamais d'attente sans fin. C'est le cas d'une
+    /// correction préparée à une pause ; quand quelqu'un attend, le relais part plus tôt (`CleanupRelayTests`).
     @Test(.timeLimit(.minutes(1))) func silentCorrectionIsCutAtItsBudgetThenTheRelayAnswers() async throws {
         let stub = ProviderHTTPStub([.silence, .status(200)], body: Self.correctionReply)
+        var speech = Self.speech()
+        speech.overlapsSlowCleanup = false
         let clock = Date()
-        let result = await Self.clean(stub)
+        let result = await Self.clean(stub, speech: speech)
         let elapsed = Date().timeIntervalSince(clock)
         #expect(await stub.hosts == ["api.deepseek.com", "api.openai.com"])
         #expect(result.usage?.api == .openAICleanup)
@@ -207,22 +210,6 @@ struct ProviderRequestTests {
                 #expect(!body.contains(secret))
             }
         }
-    }
-
-    // MARK: - Juge du dictionnaire
-
-    /// Jev refuse (429) : une requête bornée, un échec compté, aucune nouvelle tentative.
-    @Test func jevRefusalIsOneBoundedRequest() async throws {
-        let stub = ProviderHTTPStub([.status(429), .status(200)], body: "{}")
-        let candidates = [CorrectionLearner.Candidate(heard: "Openaille", corrected: "OpenAI")]
-        let (scores, usage) = await JevJudge.scores(candidates, dictated: "Openaille", key: "fixture-jev-key",
-                                                    transport: { try await stub.request($0) })
-        #expect(scores == nil)
-        #expect(!usage.succeeded)
-        let requests = await stub.requests
-        #expect(requests.count == 1)
-        #expect(requests.first?.timeoutInterval == 5)
-        #expect(requests.first?.url?.absoluteString.contains("fixture-jev-key") == false)
     }
 
     // MARK: - Flux en direct

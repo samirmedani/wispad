@@ -14,8 +14,7 @@ if [[ -z "$xai$deepseek$openai" ]]; then
   print -u2 "Aucune clé de test (WISPAD_TEST_*) : test arrêté."
   exit 1
 fi
-env -u WISPAD_LIVE_TYPESAFE_KEY \
-  WISPAD_LIVE_TESTS=1 \
+WISPAD_LIVE_TESTS=1 \
   WISPAD_LIVE_XAI_KEY="$xai" \
   WISPAD_LIVE_DEEPSEEK_KEY="$deepseek" \
   WISPAD_LIVE_OPENAI_KEY="$openai" \

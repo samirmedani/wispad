@@ -28,11 +28,13 @@ FIELDS = ["releve", "total", "etoiles", "versions"]
 MAX_BARS = 20
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"
 
+# Papier, encre et vermillons de la marque (design/marque.py, et Palette dans l'app) : la couleur reste aux tracés, le
+# texte est en encre.
 THEMES = {
-    "light": {"bg": "#ffffff", "panel": "#f6f8fa", "border": "#d1d9e0", "text": "#1f2328", "muted": "#59636e",
-              "grid": "#d1d9e0", "brand": "#ff3b36"},
-    "dark": {"bg": "#0d1117", "panel": "#151b23", "border": "#3d444d", "text": "#f0f6fc", "muted": "#9198a1",
-             "grid": "#3d444d", "brand": "#ff4d48"},
+    "light": {"bg": "#f5f6f4", "panel": "#ffffff", "border": "#dadbd9", "text": "#141211", "muted": "#60605e",
+              "grid": "#dadbd9", "brand": "#f0381b", "caution": "#ce7100"},
+    "dark": {"bg": "#141211", "panel": "#201e1d", "border": "#343231", "text": "#f5f6f4", "muted": "#a9a8a7",
+             "grid": "#343231", "brand": "#ff4a28", "caution": "#ffb911"},
 }
 
 try:
@@ -278,8 +280,6 @@ def render(theme, versions, history, stars):
 ACTIVE_DAYS = 60
 RHYTHM_WEEKS = 16
 HISTORY_ROWS = 6
-GREEN = {"light": "#1a7f37", "dark": "#3fb950"}
-AMBER = {"light": "#9a6700", "dark": "#d29922"}
 
 
 def headline(notes, limit=78):
@@ -336,7 +336,6 @@ def rhythm(versions, now):
 
 def render_releases(theme, versions, now):
     c = THEMES[theme]
-    active_color = GREEN[theme]
     width, height = 960, 724
     parts = []
     add = parts.append
@@ -356,21 +355,21 @@ def render_releases(theme, versions, now):
         add(text(30, 114, latest["tag"], 54, c["text"], 700))
         add(text(32, 142, f"Publiée le {published_label(latest['published'])}, heure de Paris", 13, c["muted"]))
     pills = [
-        ("État", "Maintenu" if active else "En pause", active_color if active else AMBER[theme]),
-        ("30 derniers jours", f"{recent} version{'s' if recent > 1 else ''}", c["text"]),
-        ("Versions publiées", num(len(versions)), c["text"]),
+        ("État", "Maintenu" if active else "En pause"),
+        ("30 derniers jours", f"{recent} version{'s' if recent > 1 else ''}"),
+        ("Versions publiées", num(len(versions))),
     ]
     pill_width, gap, top = 170, 10, 36
     left = width - 32 - len(pills) * pill_width - (len(pills) - 1) * gap
-    for index, (label, value, color) in enumerate(pills):
+    for index, (label, value) in enumerate(pills):
         x = left + index * (pill_width + gap)
         add(f'<rect x="{x}" y="{top}" width="{pill_width}" height="70" rx="12" fill="{c["panel"]}" stroke="{c["border"]}"/>')
         add(text(x + 16, top + 26, label, 12, c["muted"], 500))
         if index == 0:
-            add(f'<circle cx="{x + 22}" cy="{top + 48}" r="5" fill="{color}"/>')
-            add(text(x + 34, top + 54, value, 16, color, 700))
+            add(f'<circle cx="{x + 22}" cy="{top + 48}" r="5" fill="{c["text"] if active else c["caution"]}"/>')
+            add(text(x + 34, top + 54, value, 16, c["text"], 700))
         else:
-            add(text(x + 16, top + 55, value, 23, color, 700))
+            add(text(x + 16, top + 55, value, 23, c["text"], 700))
 
     # Rythme : versions publiées par semaine, la semaine en cours en couleur pleine.
     chart_left, chart_right, chart_top, chart_bottom = 72, 928, 222, 340
@@ -416,7 +415,7 @@ def render_releases(theme, versions, now):
         newest = index == 0
         add(f'<rect x="32" y="{y + 9:.1f}" width="74" height="24" rx="12" fill="{c["brand"] if newest else c["panel"]}" '
             f'stroke="{c["brand"] if newest else c["border"]}"/>')
-        add(text(69, y + 26, version["tag"], 12.5, "#ffffff" if newest else c["text"], 700, "middle"))
+        add(text(69, y + 26, version["tag"], 12.5, THEMES["light"]["text"] if newest else c["text"], 700, "middle"))
         add(text(122, y + 26, published_label(version["published"]), 13, c["muted"], 500))
         add(text(292, y + 26, headline(version.get("notes", ""), 84), 13, c["text"], 400))
 
@@ -430,7 +429,8 @@ def render_banner(theme, versions, now):
     """Bandeau du haut du README : état de maintenance, dernière version, sa date et son heure."""
     c = THEMES[theme]
     active, state = maintenance(versions, now)
-    color = GREEN[theme] if active else AMBER[theme]
+    # Pas de vermillon ici : une pastille rouge à côté d'un état se lit comme une panne.
+    color = c["text"] if active else c["caution"]
     latest = versions[-1] if versions else None
     width, height = 720, 52
     detail = (f"Dernière version {latest['tag']} · {published_label(latest['published'])}" if latest else "")
@@ -442,7 +442,7 @@ def render_banner(theme, versions, now):
              f'<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="26" fill="{c["panel"]}" stroke="{c["border"]}"/>',
              f'<circle cx="30" cy="26" r="6" fill="{color}"/>',
              f'<circle cx="30" cy="26" r="10" fill="none" stroke="{color}" stroke-opacity="0.35" stroke-width="2"/>',
-             text(48, 31.5, state, 15, color, 700)]
+             text(48, 31.5, state, 15, c["text"], 700)]
     x = 48 + 8.0 * len(state) + 12
     if detail:
         parts.append(text(x, 31.5, "·  " + detail, 15, c["text"], 500))

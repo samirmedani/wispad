@@ -163,13 +163,14 @@ struct CorrectionPromptPropertyTests {
     // MARK: Consigne
 
     /// Chaque réglage de Mise en forme reste dans le préfixe système invariant (cache de préfixe),
-    /// tandis que le ton, les listes et les paragraphes passent dans `userText`.
+    /// tandis que le ton, les listes et les paragraphes passent dans `userText`. Français et anglais : les autres langues
+    /// n'envoient aucun format (`WorldLanguageTests`).
     @Test func everySettingShapesTheSystemPrompt() {
         // Chaque format de date une fois, avec un format de nombres, un accord, un ton et une langue tirés au hasard.
         var next = 0
         forAll(DateTimeWriterPropertyTests.formats.count, seed: 0x5359_5331, { g -> CorrectionRequest in
             var request = CorrectionRequest(transcript: g.pick(["on se voit demain", "see you tomorrow", "ok"]),
-                                            structureDictation: g.chance(50), language: g.pick(DictationLanguage.allCases))
+                                            structureDictation: g.chance(50), language: g.pick([.french, .english, .auto]))
             request.dateFormat = DateTimeWriterPropertyTests.formats[next]
             next += 1
             request.numberFormat = g.pick(NumberWriterPropertyTests.formats)
@@ -180,10 +181,10 @@ struct CorrectionPromptPropertyTests {
         }) { request in
             let english = CorrectionPrompt.language(for: request) == .english
             let system = CorrectionPrompt.system(for: request)
-            guard system.hasPrefix(english ? CorrectionPrompt.englishSystem : CorrectionPrompt.system) else { return "début de la consigne" }
-            guard system.contains(request.dateFormat.compactInstructions(english: english)) else { return "dates absentes : \(request.dateFormat)" }
-            guard system.contains(request.numberFormat.compactInstructions(english: english)) else { return "nombres absents : \(request.numberFormat)" }
-            let agreement = request.speakerAgreement.compactInstructions(english: english)
+            guard system.hasPrefix(english ? "You clean up a voice dictation." : "Tu corriges une dictée vocale.") else { return "début de la consigne" }
+            guard system.contains(request.dateFormat.instructions(english: english)) else { return "dates absentes : \(request.dateFormat)" }
+            guard system.contains(request.numberFormat.instructions(english: english)) else { return "nombres absents : \(request.numberFormat)" }
+            let agreement = request.speakerAgreement.instructions(english: english)
             if !agreement.isEmpty, !system.contains(agreement) { return "accord absent : \(request.speakerAgreement)" }
 
             var variant = request

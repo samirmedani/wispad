@@ -18,6 +18,20 @@ struct ShortcutKeysTests {
         #expect(keys[0].systemImage == "globe")
     }
 
+    /// Un modificateur de droite seul : une touche, dont le nom dit le côté. ⌃ droite n'existe que sur un clavier
+    /// externe : elle n'a pas de place sur le schéma du MacBook.
+    @Test func aRightModifierAloneIsOneKeyNamedWithItsSide() {
+        let codes = Set(MacKeyboardLayout.american.map(\.code))
+        for (key, symbol) in [(LoneModifier.rightOption, "⌥"), (.rightCommand, "⌘"), (.rightControl, "⌃")] {
+            let keys = ShortcutKeys.dictation(keyCode: key.keyCode, modifiers: key.mask, name: names)
+            #expect(keys.map(\.keyCode) == [key.keyCode])
+            #expect(keys.map(\.symbol) == [symbol])
+            #expect(keys[0].name.hasSuffix("droite"))
+            #expect(KeyLabels.describe(keyCode: key.keyCode, modifiers: key.mask) == "\(symbol) droite")
+            #expect(codes.contains(key.keyCode) == (key != .rightControl))
+        }
+    }
+
     @Test func pasteDefaultIsControlOptionV() {
         let keys = ShortcutKeys.paste(.standard, name: names)
         #expect(keys.map(\.name) == ["control", "option", "V"])
@@ -37,43 +51,34 @@ struct ShortcutKeysTests {
         #expect(arrow.map(\.name) == ["control", "↑"])
     }
 
-    /// Faute de place, une touche ne garde que son symbole ; fn et les lettres, sans symbole, gardent leur nom.
-    @Test func compactKeysKeepTheirSymbols() {
-        #expect(ShortcutKeys.paste(.standard, name: names).map(\.compactLabel) == ["⌃", "⌥", "V"])
-        let all = ModifierMask.command | ModifierMask.shift | ModifierMask.option | ModifierMask.control
-        let long = ShortcutKeys.dictation(keyCode: 49, modifiers: all | ModifierMask.function, name: names)
-        #expect(long.map(\.compactLabel) == ["fn", "⌃", "⌥", "⇧", "⌘", "espace"])
-    }
-
-    /// ↺ (revenir à ⌃⌥V) n'apparaît que pour une autre combinaison, activée ou non, et jamais pendant
-    /// l'enregistrement : il n'est jamais montré grisé.
+    /// ↺ (revenir à ⌃⌥V) n'apparaît que pour une autre combinaison, activée ou non.
     @Test func resetShowsOnlyForAnotherCombination() {
         let custom = PasteShortcut(keyCode: 35, modifiers: ModifierMask.control | ModifierMask.shift)
         var disabledStandard = PasteShortcut.standard
         disabledStandard.enabled = false
         var disabledCustom = custom
         disabledCustom.enabled = false
-        #expect(!PasteShortcutRow.showsReset(.standard, recording: false))
-        #expect(!PasteShortcutRow.showsReset(disabledStandard, recording: false))
-        #expect(PasteShortcutRow.showsReset(custom, recording: false))
-        #expect(PasteShortcutRow.showsReset(disabledCustom, recording: false))
-        #expect(!PasteShortcutRow.showsReset(custom, recording: true))
+        #expect(!PasteShortcut.standard.canReset && !disabledStandard.canReset)
+        #expect(custom.canReset && disabledCustom.canReset)
     }
 
-    /// Toute touche qu'un raccourci peut montrer a sa place sur le schéma.
-    @Test func everyShortcutKeyIsOnTheDiagram() {
-        let codes = Set(MacKeyboardLayout.keys.map(\.code))
+    /// Toute touche qu'un raccourci peut montrer a sa place, sur un clavier américain comme sur un européen.
+    @Test(arguments: [MacKeyboardLayout.american, MacKeyboardLayout.european])
+    func everyShortcutKeyIsOnTheKeyboard(keys: [MacKeyboardLayout.Key]) {
+        let codes = Set(keys.map(\.code))
         let modifiers = [ShortcutKeys.function, ShortcutKeys.control, ShortcutKeys.option, ShortcutKeys.shift,
                          ShortcutKeys.command].map(\.keyCode)
         for code in modifiers { #expect(codes.contains(code), "\(code)") }
         for code in KeyboardLayout.characterKeyCodes.subtracting([10]) { #expect(codes.contains(code), "\(code)") }
         for code in [36, 48, 49, 51, 53, 123, 124, 125, 126] { #expect(codes.contains(code), "\(code)") }
+        // La touche de gauche des chiffres n'a pas le même code en Europe ; l'autre est alors à côté de Maj.
+        #expect(codes.contains(10) == (keys == MacKeyboardLayout.european))
     }
 
     /// Chaque rangée remplit la largeur du clavier, sans touche qui en chevauche une autre.
-    @Test func diagramKeysTileTheKeyboard() {
-        let keys = MacKeyboardLayout.keys
-        let rects = keys.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+    @Test(arguments: [MacKeyboardLayout.american, MacKeyboardLayout.european])
+    func keysTileTheKeyboard(keys: [MacKeyboardLayout.Key]) {
+        let rects = keys.flatMap(\.areas)
         for rect in rects {
             #expect(rect.minX >= 0 && rect.maxX <= MacKeyboardLayout.width + 0.001)
             #expect(rect.minY >= 0 && rect.maxY <= MacKeyboardLayout.height + 0.001)
@@ -88,5 +93,11 @@ struct ShortcutKeysTests {
         #expect(abs(area - MacKeyboardLayout.width * MacKeyboardLayout.height) < 0.001)
         let pressable = keys.map(\.code).filter { $0 >= 0 }
         #expect(Set(pressable).count == pressable.count)
+    }
+
+    /// « é » au-dessus du 2, « ù » à côté du M, mais « Ü » et « Ñ » en capitales.
+    @Test func keysAreEngravedLikeAMac() {
+        #expect(MacKeyboardLayout.engraving("É", code: 19) == "é" && MacKeyboardLayout.engraving("Ù", code: 39) == "ù")
+        #expect(MacKeyboardLayout.engraving("A", code: 12) == "A" && MacKeyboardLayout.engraving("Ü", code: 33) == "Ü")
     }
 }

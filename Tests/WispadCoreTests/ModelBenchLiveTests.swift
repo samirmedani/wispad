@@ -101,7 +101,7 @@ final class ModelBenchLiveTests: XCTestCase {
         return items
     }
 
-    /// Une correction de l'app avec ce seul modèle (choisi dans Fournisseurs, sans relais), sans second essai : un échec
+    /// Une correction de l'app avec ce seul modèle (choisi dans Moteurs, sans relais), sans second essai : un échec
     /// compte comme tel.
     static func correct(_ item: Item, model: Model) async -> Call {
         let speech = SpeechRequest(provider: .xai, liveModel: "", fileModel: "", apiKey: "", language: .french, keyterms: [],

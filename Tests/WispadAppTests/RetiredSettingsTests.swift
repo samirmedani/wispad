@@ -64,6 +64,22 @@ struct RetiredSettingsTests {
         #expect(Set(try fixture.stored().keys) == ["cleanupEnabled"])
     }
 
+    /// Retour à l'ancienne version : le bloc d'origine est gardé tel quel, une seule fois.
+    @Test func theSettingsFromBeforeOneAreKeptOnce() throws {
+        let fixture = try Fixture()
+        defer { fixture.dispose() }
+        let before = Data(#"{"provider":"xai","bubbleStyle":"glass","lastSection":"profile"}"#.utf8)
+        fixture.defaults.set(before, forKey: AppSettings.defaultsKey)
+        AppSettings.removeRetiredKeys(from: fixture.defaults)
+        #expect(fixture.defaults.data(forKey: AppSettings.beforeOneKey) == before)
+        #expect(Set(try fixture.stored().keys) == ["provider"])
+        // Une valeur retirée revenue plus tard (synchro d'un Mac resté en 0.9) n'écrase pas la copie.
+        fixture.defaults.set(Data(#"{"provider":"openai","bubbleStyle":"black"}"#.utf8), forKey: AppSettings.defaultsKey)
+        AppSettings.removeRetiredKeys(from: fixture.defaults)
+        #expect(fixture.defaults.data(forKey: AppSettings.beforeOneKey) == before)
+        #expect(Set(try fixture.stored().keys) == ["provider"])
+    }
+
     @Test func nothingIsWrittenWithoutRetiredSettings() throws {
         let fixture = try Fixture()
         defer { fixture.dispose() }

@@ -5,7 +5,7 @@ import Testing
 /// Filet anti-régression de `DateTimeWriter` et `DictationDateFormat` : défauts corrigés, cas limites, propriétés sur des
 /// phrases et des réglages tirés au hasard.
 struct DateTimeWriterPropertyTests {
-    /// Les 864 combinaisons de Réglages › Mise en forme.
+    /// Les 864 combinaisons de Réglages › Écriture.
     static let formats: [DictationDateFormat] = DictationDateFormat.Order.allCases.flatMap { order in
         DictationDateFormat.Separator.allCases.flatMap { separator in
             [true, false].flatMap { fourDigitYear in

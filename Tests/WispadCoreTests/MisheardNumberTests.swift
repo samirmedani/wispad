@@ -6,20 +6,19 @@ import Testing
 /// Le banc réseau correspondant : cas n de `scripts/franglais-bench.sh`.
 struct MisheardNumberTests {
     @Test func promptChecksANumberBeforeWritingItAsDigits() {
-        let french = CorrectionPrompt.system
-        #expect(french.contains("Nombres mal entendus : si un nombre ne compte pas vraiment et qu'un homophone donne un sens plus naturel"))
-        #expect(french.contains("« Franchement, ils veulent quoi, deux mois ? » → « Franchement, ils veulent quoi de moi ? »"))
-        #expect(french.contains("« Il est parti cent rien dire » → « Il est parti sans rien dire. »"))
-        #expect(french.contains("« Six tu veux, on décale » → « Si tu veux, on décale. »"))
-        #expect(french.contains("« C'est bon, un ? » → « C'est bon, hein ? »"))
-        #expect(french.contains("« sept semaine » → « cette semaine »"))
-        #expect(french.contains("« vingt rouge » → « vin rouge »"))
-        #expect(french.contains("s'il compte (« Le chantier dure deux mois »), garde en lettres."))
+        let french = sentPrompt()
+        #expect(french.contains("Un nombre qui ne compte rien aussi"))
+        for example in ["« ils veulent quoi deux mois » → « ils veulent quoi de moi ? »", "« parti cent rien dire » → « parti sans rien dire »",
+                        "« six tu veux » → « si tu veux »", "« c'est bon un » → « c'est bon, hein ? »", "« sept semaine » → « cette semaine »"] {
+            #expect(french.contains(example))
+        }
+        #expect(french.contains("Un nombre qui compte reste (« Le chantier dure deux mois »)."))
         // La règle des unités reste : « c'est gigas » ne devient 16 gigas qu'avec une confirmation.
-        #expect(french.contains("Devant unité (`giga`, `Go`, `MHz`, `To`, `euros`, `%`, `barrettes`), homophone (« c'est »=16, « sans »=100, « vin »=20, « cette »=7, « huître »=8) → chiffre seulement si déjà confirmé par contexte ; sinon garde le mot transcrit."))
-        let english = CorrectionPrompt.englishSystem
-        #expect(english.contains("fix misheard number homophones (`two/to`, `four/for`, `eight/ate`, `one/won`)"))
-        #expect(english.contains("In doubt, keep words."))
+        #expect(french.contains("Devant une unité (giga, Go, MHz, euros, %), « c'est », « sans », « vin », « cette », « huître » peuvent être 16, 100, 20, 7, 8"))
+        #expect(french.contains("écris le nombre seulement si le contexte le donne déjà ; sinon garde le mot"))
+        let english = sentPrompt(.english)
+        #expect(english.contains("a number that counts nothing: \"nice two meet you\" → \"nice to meet you\""))
+        #expect(english.contains("A number that counts stays."))
     }
 
     @Test(arguments: [

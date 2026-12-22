@@ -147,16 +147,16 @@ final class LiveAPITests: XCTestCase {
         }
     }
 
-    /// Relais réel : correction DeepSeek → gpt-5.4-mini, et juge Jev + second avis.
-    func testBudgetedRelayAndCombinedJudge() async throws {
+    /// Relais réel : correction DeepSeek → gpt-5.4-mini, et tri des mots corrigés.
+    func testBudgetedRelayAndTermJudge() async throws {
         let env = ProcessInfo.processInfo.environment
         try XCTSkipUnless(env["WISPAD_LIVE_TESTS"] == "1", "Test réseau réservé à la passe explicite.")
-        let deepSeek = env["WISPAD_LIVE_DEEPSEEK_KEY"] ?? "", openAI = env["WISPAD_LIVE_OPENAI_KEY"] ?? "", jev = env["WISPAD_LIVE_TYPESAFE_KEY"] ?? ""
-        try XCTSkipUnless(!deepSeek.isEmpty && !openAI.isEmpty && !jev.isEmpty, "Clés absentes.")
+        let deepSeek = env["WISPAD_LIVE_DEEPSEEK_KEY"] ?? "", openAI = env["WISPAD_LIVE_OPENAI_KEY"] ?? ""
+        try XCTSkipUnless(!deepSeek.isEmpty && !openAI.isEmpty, "Clés absentes.")
         try SpendLedger.wispadDefault().reserve(0.02)
         let speech = SpeechRequest(provider: .xai, liveModel: "grok-voice-transcribe-2.0", fileModel: "grok-voice-transcribe-2.0",
                                    apiKey: "", language: .french, keyterms: [], prompt: "",
-                                   cleanupKey: deepSeek, fallbackKey: openAI, judgeKey: jev)
+                                   cleanupKey: deepSeek, fallbackKey: openAI)
         let raw = "euh donc on se voit euh mercredi à quinze heures pour la réunion"
         let started = Date()
         let cleaned = await TextCleaner.clean(transcript: raw, request: CorrectionRequest(transcript: raw), speech: speech, enabled: true)

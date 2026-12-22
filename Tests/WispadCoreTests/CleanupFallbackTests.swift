@@ -47,14 +47,13 @@ struct CleanupFallbackTests {
         deepSeek: Bool = true,
         openAI: Bool = true,
         paused: Bool = false,
-        jev: Bool = false,
         cleanupChoice: CleanupChoice = .automatic,
         chosenCleanupKey: String? = nil,
         cleanupRelay: CleanupChoice = .automatic
     ) -> SpeechRequest {
         SpeechRequest(provider: .xai, liveModel: "fixture", fileModel: "fixture", apiKey: "fixture-xai",
                       language: .french, keyterms: [], prompt: "", cleanupKey: deepSeek ? "fixture-ds" : nil,
-                      fallbackKey: openAI ? "fixture-oa" : nil, cleanupPrimaryDown: paused, judgeKey: jev ? "fixture-jev" : nil,
+                      fallbackKey: openAI ? "fixture-oa" : nil, pausedCleanups: paused ? [.deepSeekCleanup] : [],
                       cleanupChoice: cleanupChoice, chosenCleanupKey: chosenCleanupKey, cleanupRelay: cleanupRelay)
     }
 
@@ -65,10 +64,8 @@ struct CleanupFallbackTests {
 
     private static let candidates = [CorrectionLearner.Candidate(heard: "Openaille", corrected: "OpenAI")]
 
-    private static func judge(_ stub: CleanupHTTPStub, speech: SpeechRequest = speech(), scores: [Double]? = nil) async -> TermJudgement {
-        await TermJudge.judge(candidates, dictated: "Openaille", speech: speech, scoreRequest: { _, _, _ in
-            (scores, UsageEvent(api: .typesafeJudge, model: "fixture-jev", costUSD: 0, succeeded: scores != nil))
-        }, transport: { try await stub.request($0) })
+    private static func judge(_ stub: CleanupHTTPStub, speech: SpeechRequest = speech()) async -> TermJudgement {
+        await TermJudge.judge(candidates, dictated: "Openaille", speech: speech, transport: { try await stub.request($0) })
     }
 
     @Test func primarySuccessIsNotFallback() async throws {
@@ -246,49 +243,18 @@ struct CleanupFallbackTests {
         #expect(result.usages.last?.fallback == APIFallback(fromAPI: .deepSeekCleanup, stage: .dictionary, reason: .requestFailed))
     }
 
-    @Test func dictionaryJevFailureTracksJevToFirstModel() async {
-        let stub = CleanupHTTPStub([.reply()], content: #"{"garder":["OpenAI"]}"#)
-        let result = await Self.judge(stub, speech: Self.speech(jev: true))
-        #expect(result.usages.map(\.api) == [.typesafeJudge, .deepSeekCleanup])
-        #expect(result.usages.last?.fallback == APIFallback(fromAPI: .typesafeJudge, stage: .dictionary, reason: .requestFailed))
-    }
-
-    @Test func dictionaryEachRelayTracksImmediatelyPreviousAPI() async {
-        let stub = CleanupHTTPStub([.failure, .reply()], content: #"{"garder":["OpenAI"]}"#)
-        let result = await Self.judge(stub, speech: Self.speech(jev: true))
-        #expect(result.usages.map(\.api) == [.typesafeJudge, .deepSeekCleanup, .openAICleanup])
-        #expect(result.usages[1].fallback == APIFallback(fromAPI: .typesafeJudge, stage: .dictionary, reason: .requestFailed))
-        #expect(result.usages[2].fallback == APIFallback(fromAPI: .deepSeekCleanup, stage: .dictionary, reason: .requestFailed))
-    }
-
-    @Test func dictionarySecondOpinionIsNotJevFallback() async {
-        let stub = CleanupHTTPStub([.reply(tokens: false)], content: #"{"garder":["OpenAI"]}"#)
-        let result = await Self.judge(stub, speech: Self.speech(jev: true), scores: [0.6])
-        #expect(result.kept.map(\.term) == ["OpenAI"])
-        #expect(result.usages.map(\.api) == [.typesafeJudge, .deepSeekCleanup])
-        #expect(result.usages.allSatisfy { $0.fallback == nil })
-        #expect(result.usages.last?.succeeded == true)
-        #expect(result.usages.last?.costUSD == nil)
-    }
-
-    @Test func dictionaryPausedServiceStillCountsDuringSecondOpinion() async {
-        let stub = CleanupHTTPStub([.reply()], content: #"{"garder":["OpenAI"]}"#)
-        let result = await Self.judge(stub, speech: Self.speech(paused: true, jev: true), scores: [0.6])
-        #expect(result.usages.last?.fallback == APIFallback(fromAPI: .deepSeekCleanup, stage: .dictionary, reason: .servicePaused))
-    }
-
-    @Test func dictionaryJevFailureTakesPrecedenceOverPausedService() async {
-        let stub = CleanupHTTPStub([.reply()], content: #"{"garder":["OpenAI"]}"#)
-        let result = await Self.judge(stub, speech: Self.speech(paused: true, jev: true))
-        #expect(result.usages.last?.api == .openAICleanup)
-        #expect(result.usages.last?.fallback == APIFallback(fromAPI: .typesafeJudge, stage: .dictionary, reason: .requestFailed))
-    }
-
-    @Test func dictionaryMissingJevIsNotFailure() async {
+    @Test func dictionaryFirstServiceIsNotARelay() async {
         let stub = CleanupHTTPStub([.reply()], content: #"{"garder":["OpenAI"]}"#)
         let result = await Self.judge(stub)
         #expect(result.usages.count == 1)
         #expect(result.usages[0].fallback == nil)
+    }
+
+    @Test func dictionaryPausedServiceIsNamedWithItsRelay() async {
+        let stub = CleanupHTTPStub([.reply()], content: #"{"garder":["OpenAI"]}"#)
+        let result = await Self.judge(stub, speech: Self.speech(paused: true))
+        #expect(result.usages.map(\.api) == [.openAICleanup])
+        #expect(result.usages.last?.fallback == APIFallback(fromAPI: .deepSeekCleanup, stage: .dictionary, reason: .servicePaused))
     }
 
     @Test func truncatedCorrectionPreservesBilledTokensBeforeFallback() async throws {
@@ -335,9 +301,6 @@ struct CleanupFallbackTests {
         #expect(calls[2].fallback == calls[1].fallback)
         #expect(calls[2].retryOf == calls[1].id)
         #expect(Set(calls.map(\.id)).count == 3)
-        #expect(FallbackSummary.make(events: calls, period: .all).total == 1)
-        #expect(FallbackSummary.make(events: calls, period: .all).successes == 1)
-        #expect(FallbackSummary.make(events: calls, period: .all).failures == 0)
         #expect(result.fallback == "OpenAI")
     }
 
@@ -372,9 +335,15 @@ struct CleanupFallbackTests {
         #expect(result.kept.map(\.term) == ["OpenAI"])
     }
 
+    private static func probe(_ stub: CleanupHTTPStub) async -> HealthProbe.Answer? {
+        await HealthProbe.correction(.deepSeekCleanup, speech: speech(), transport: { try await stub.request($0) })
+    }
+
     @Test func healthProbeMissingTokensHasUnknownCost() async throws {
         let stub = CleanupHTTPStub([.reply(tokens: false)])
-        let usage = try #require(await HealthProbe.deepSeek(key: "fixture", transport: { try await stub.request($0) }))
+        let answer = try #require(await Self.probe(stub))
+        let usage = try #require(answer.usages.first)
+        #expect(answer.answered == usage.succeeded)
         #expect(usage.succeeded)
         #expect(usage.costUSD == nil)
         #expect(usage.fallback == nil)
@@ -386,7 +355,9 @@ struct CleanupFallbackTests {
             ? #"{"choices":[{"message":{"content":"O"},"finish_reason":"length"}],"usage":{"prompt_tokens":10,"completion_tokens":1}}"#
             : #"{"choices":[{"message":{"content":"O"},"finish_reason":"length"}]}"#
         let stub = CleanupHTTPStub([.payload(payload)])
-        let usage = try #require(await HealthProbe.deepSeek(key: "fixture", transport: { try await stub.request($0) }))
+        let answer = try #require(await Self.probe(stub))
+        let usage = try #require(answer.usages.first)
+        #expect(answer.answered == usage.succeeded)
         #expect(usage.succeeded)
         if hasUsage {
             #expect(usage.tokens == TokenUsage(input: 10, output: 1))
@@ -399,7 +370,9 @@ struct CleanupFallbackTests {
 
     @Test func healthProbeStillRejectsHTTPErrors() async throws {
         let stub = CleanupHTTPStub([.reply(status: 503, tokens: false)])
-        let usage = try #require(await HealthProbe.deepSeek(key: "fixture", transport: { try await stub.request($0) }))
+        let answer = try #require(await Self.probe(stub))
+        let usage = try #require(answer.usages.first)
+        #expect(answer.answered == usage.succeeded)
         #expect(!usage.succeeded)
         #expect(usage.costUSD == nil)
         #expect(await stub.hosts == ["api.deepseek.com"])
@@ -407,7 +380,9 @@ struct CleanupFallbackTests {
 
     @Test func healthProbeStillRejectsInvalidBodyAndPreservesUsage() async throws {
         let stub = CleanupHTTPStub([.payload(#"{"usage":{"prompt_tokens":10,"completion_tokens":1}}"#)])
-        let usage = try #require(await HealthProbe.deepSeek(key: "fixture", transport: { try await stub.request($0) }))
+        let answer = try #require(await Self.probe(stub))
+        let usage = try #require(answer.usages.first)
+        #expect(answer.answered == usage.succeeded)
         #expect(!usage.succeeded)
         #expect(usage.tokens == TokenUsage(input: 10, output: 1))
         #expect(try #require(usage.costUSD) > 0)
@@ -419,7 +394,7 @@ struct CleanupFallbackTests {
         let gate = AsyncResult<Void>()
         let task = Task {
             try await gate.value()
-            return await HealthProbe.deepSeek(key: "fixture", transport: { try await stub.request($0) })
+            return await Self.probe(stub)
         }
         task.cancel()
         gate.resolve(.success(()))

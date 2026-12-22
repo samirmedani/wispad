@@ -40,6 +40,30 @@ struct WrittenGrammarTests {
         #expect(WrittenGrammar.completeImpersonalSubjects(expected) == expected)
     }
 
+    /// Une négation dite reçoit son « ne » ; rien d'autre n'en reçoit.
+    @Test(arguments: [
+        ("Y a pas de souci.", "Il n'y a pas de souci."),
+        ("Y en a pas ici.", "Il n'y en a pas ici."),
+        ("Y avait jamais de place, mais y avait du soleil.", "Il n'y avait jamais de place, mais il y avait du soleil."),
+        ("Y a rien à faire.", "Il n'y a rien à faire."),
+        ("Y a aucun problème.", "Il n'y a aucun problème."),
+        ("Y a même pas de chaise.", "Il n'y a même pas de chaise."),
+        ("Y a plus personne au bureau.", "Il n'y a plus personne au bureau."),
+        ("Faut pas insister.", "Il ne faut pas insister."),
+        ("FAUT PAS FERMER LA PORTE.", "IL NE FAUT PAS FERMER LA PORTE."),
+        ("Y a pas mal de monde ce soir.", "Il y a pas mal de monde ce soir."),
+        ("Y a plus de monde qu'hier.", "Il y a plus de monde qu'hier."),
+        ("Faut plus de lumière.", "Il faut plus de lumière."),
+        ("Y a deux places, pas trois.", "Il y a deux places, pas trois."),
+        // « plus » seul peut dire « davantage » ou « plus du tout ».
+        ("Y a plus de lait.", "Y a plus de lait."),
+        ("Faut plus travailler le soir.", "Faut plus travailler le soir."),
+    ])
+    func aSpokenNegationIsWrittenInFull(text: String, expected: String) {
+        #expect(WrittenGrammar.completeImpersonalSubjects(text) == expected)
+        #expect(WrittenGrammar.completeImpersonalSubjects(expected) == expected)
+    }
+
     @Test(arguments: [
         "", "Faut", "Faut.", "Faut pas…", "Faut que", "Faut qu'il", "Faut en", "Faut le.", "Faut pas mais le bus arrive.",
         "Y a", "Y a.", "Y a une…", "Y avait des", "Y aura pas.", "Y a-t-il un abri ?",
@@ -63,7 +87,7 @@ struct WrittenGrammarTests {
     @Test func complementSearchHasNoArbitraryLengthLimitAndStopsAtBoundaries() {
         let padding = String(repeating: "pas ", count: 600)
         let prefix = "Faut " + padding
-        #expect(WrittenGrammar.completeImpersonalSubjects(prefix + "marcher.") == "Il faut " + padding + "marcher.")
+        #expect(WrittenGrammar.completeImpersonalSubjects(prefix + "marcher.") == "Il ne faut " + padding + "marcher.")
         for suffix in ["; marcher.", "\nmarcher.", "mais le bus arrive."] {
             #expect(WrittenGrammar.completeImpersonalSubjects(prefix + suffix) == prefix + suffix)
         }

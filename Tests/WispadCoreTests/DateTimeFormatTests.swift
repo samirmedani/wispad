@@ -92,19 +92,15 @@ struct DateTimeFormatTests {
     // MARK: Consigne
 
     @Test func promptGivesExamplesInTheChosenFormat() {
-        let verboseFrench = DictationDateFormat().instructions(english: false)
-        #expect(verboseFrench.contains("Dates et heures : quand le contexte montre sans ambiguïté une date"))
-        #expect(verboseFrench.contains("Un jour de la semaine seul reste en lettres (« mardi », « mardi prochain »)"))
-
-        let french = CorrectionPrompt.system(for: CorrectionRequest(transcript: "x"))
-        #expect(french.contains("Dates & heures"))
+        let french = sentPrompt()
+        #expect(french.contains("Dates et heures en chiffres, avec les seuls nombres dits"))
         #expect(french.contains("« le vingt-quatre octobre deux mille vingt-six » → « le 24/10/2026 »"))
-        #expect(french.contains("« le trois novembre » / « le 3 du 11 » → « le 03/11 »"))
+        #expect(french.contains("« le trois novembre » ou « le 3 du 11 » → « le 03/11 »"))
         #expect(french.contains("« à quatorze heures trente » → « à 14 h 30 »"))
         #expect(french.contains("« à deux heures de l'après-midi » → « à 14 h »"))
-        #expect(french.contains("N'INVENTE JAMAIS une année"))
+        #expect(french.contains("N'invente jamais une année."))
+        #expect(french.contains("Un jour ou un mois seul reste en lettres"))
         #expect(french.contains("« deux heures de route » → « 2 heures de route »"))
-        #expect(!french.contains("Écris dates,"))
 
         var request = CorrectionRequest(transcript: "x")
         request.dateFormat = DictationDateFormat(order: .monthDayYear, clock: .twelveHour, timeStyle: .compact)
@@ -119,11 +115,11 @@ struct DateTimeFormatTests {
         request.language = .english
         request.dateFormat = DictationDateFormat()
         let english = CorrectionPrompt.system(for: request)
-        #expect(english.contains("Dates & times"))
+        #expect(english.contains("Dates and times in digits"))
         #expect(english.contains("\"at two thirty in the afternoon\" → \"at 2:30 PM\""))
-        #expect(english.contains("NEVER invent year"))
+        #expect(english.contains("Never invent a year."))
         #expect(english.contains("\"two hours of driving\" → \"2 hours of driving\""))
-        #expect(!english.contains("Dates & heures"))
+        #expect(!english.contains("Dates et heures"))
         // Le ton va dans userText sans casser le cache système.
         request.tone = .casual
         #expect(CorrectionPrompt.system(for: request) == english)
@@ -216,7 +212,8 @@ struct DateTimeFormatTests {
         "Il y a 2 heures de route.", "Il reste 1h30 de trajet.", "On habite à 2 h de Paris.", "Ça peut durer jusqu'à 3 heures.",
         "Le film dure 2 h 15.", "Rappelle-moi dans 3 heures.", "J'ai dormi 8 h.", "Le trajet prend de 2 à 3 heures.", "Compte 2 à 3 h.", "C'est ouvert 24h/24.", "À 2 h près, c'était bon.",
         // Fractions, notes, versions, numéros, adresses.
-        "Il a eu 8/10 au contrôle.", "Les 3/4 des gens sont venus.", "Passe à la version 1.12.20.", "L'adresse est 10.0.0.24.",
+        "Il a eu 8/10 au contrôle.", "Les 3/4 des gens sont venus.", "On joue le 1/4 de finale samedi.", "Le 1/3 des invités est parti.",
+        "Ajoute le 1/2 litre de lait.", "Fais le 1/2 tour par la gauche.", "Il a eu du 8/10 en maths.", "Elle passe au 15/20 ce trimestre.", "Passe à la version 1.12.20.", "L'adresse est 10.0.0.24.",
         "Appelle le 06-12-34-56-78.", "Le score final est 21-15.", "Le format est 16:9.", "Lis Jean 3:16.", "Il est arrivé à 8 h, 2 heures plus tard il repartait.",
         "Il fait cuire 20 min à 180 degrés, puis 1h à 150.", "On a mené 2 à 1 à la mi-temps.",
         "Le lien https://exemple.fr/2026/10/24 marche.", "Écris `date 2026-10-24` dans le terminal.", "Le journal 2026-10-24T14:30 est plein.",
@@ -227,6 +224,15 @@ struct DateTimeFormatTests {
         for format in [DictationDateFormat(), DictationDateFormat(order: .iso, clock: .twelveHour, timeStyle: .colon)] {
             #expect(Self.apply(text, format) == text, "\(text)")
         }
+    }
+
+    /// Une date suivie d'une heure ou prise dans un intervalle n'est pas une fraction.
+    @Test func datesNextToAnHourOrInARangeAreStillDates() {
+        #expect(Self.apply("Rendez-vous le 3/11.") == "Rendez-vous le 03/11.")
+        #expect(Self.apply("Le 3/11 de 14 h à 16 h.") == "Le 03/11 de 14 h à 16 h.")
+        #expect(Self.apply("Ouvert du 3/11 au 5/11.") == "Ouvert du 03/11 au 05/11.")
+        #expect(Self.apply("Ouvert du 3/10 au 5/10.") == "Ouvert du 03/10 au 05/10.")
+        #expect(Self.apply("On se voit mardi 8/10.") == "On se voit mardi 08/10.")
     }
 
     @Test func applyingTwiceChangesNothingMore() {

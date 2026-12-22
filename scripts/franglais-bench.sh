@@ -26,7 +26,7 @@ fi
 WISPAD_LIVE_TESTS=1 WISPAD_FRANGLAIS=1 BENCH_LABEL="$label" \
 WISPAD_LIVE_XAI_KEY="$xai_test_key" \
 WISPAD_LIVE_DEEPSEEK_KEY="$deepseek_test_key" \
-WISPAD_LIVE_OPENAI_KEY="$openai_test_key" WISPAD_LIVE_TYPESAFE_KEY="" \
+WISPAD_LIVE_OPENAI_KEY="$openai_test_key" \
 swift test --filter FranglaisBenchmarkTests 2>&1 | awk '/^BANC|error:|failed|Failure|XCTAssert/ { print }'
 python3 - "$reports/$label.json" "${reference:+$reports/$reference.json}" <<'PY'
 import json, sys

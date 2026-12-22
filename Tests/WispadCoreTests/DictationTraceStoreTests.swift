@@ -27,6 +27,15 @@ final class DictationTraceStoreTests: XCTestCase {
             try store!.saveTrace(trace)
             trace.outcome = .pasteSent
             trace.timings.insertionMs = 115
+            trace.timings.silenceBeforeReleaseMs = 640
+            trace.timings.tailMs = 0
+            trace.timings.stopMs = 12
+            trace.timings.requestMs = 7
+            trace.timings.storeMs = 4
+            trace.preparations = [
+                PreparedCorrectionTrace(reason: .pause, startMs: -820, fate: .newWords),
+                PreparedCorrectionTrace(reason: .release, startMs: 3, fate: .used),
+            ]
             try store!.saveTrace(trace)
             store = nil
 

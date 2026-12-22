@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Foundation
 import os
+import SQLite3
 import SwiftUI
 import Testing
 @testable import WispadApp
@@ -276,24 +277,6 @@ private final class Fixture {
     }
 }
 
-/// Alpha (0…255) de l'icône de barre des menus rasterisée à l'échelle `scale`,
-/// lue en (colonne, ligne comptée depuis le haut).
-@MainActor
-private func menuBarAlpha(listening: Bool, scale: Int) throws -> (Int, Int) -> Int {
-    let size = BrandIcon.menuBarSize
-    let rep = try #require(NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-    ))
-    rep.size = size
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    BrandIcon.menuBarImage(listening: listening).draw(in: NSRect(origin: .zero, size: size))
-    NSGraphicsContext.restoreGraphicsState()
-    return { x, y in Int(((rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) * 255).rounded()) }
-}
-
 @MainActor
 private final class TransactionLog {
     struct Entry {
@@ -327,8 +310,12 @@ struct OverlayVisibilityRegressionTests {
         let f = try Fixture()
         let overlay = f.model.overlay
         overlay.displaysPanel = true
+        // Le Mac peut changer d'espace pendant le test : le panneau suivi ici ne doit pas être remplacé.
+        overlay.isOnActiveSpace = { _ in true }
         overlay.install(model: f.model)
         let panel = try #require(overlay.panel)
+        // Rien à l'écran : la fenêtre transparente, sans ombre, n'a plus que du vide à dessiner.
+        panel.contentView?.isHidden = true
         defer {
             f.dispose()
             panel.orderOut(nil)
@@ -372,8 +359,12 @@ struct OverlayVisibilityRegressionTests {
         let f = try Fixture()
         let overlay = f.model.overlay
         overlay.displaysPanel = true
+        // Le Mac peut changer d'espace pendant le test : le panneau suivi ici ne doit pas être remplacé.
+        overlay.isOnActiveSpace = { _ in true }
         overlay.install(model: f.model)
         let panel = try #require(overlay.panel)
+        // Rien à l'écran : la fenêtre transparente, sans ombre, n'a plus que du vide à dessiner.
+        panel.contentView?.isHidden = true
         defer {
             f.dispose()
             panel.orderOut(nil)
@@ -569,7 +560,7 @@ struct AppRegressionTests {
         #expect(abs((stream.costUSD ?? 0) - 0.20 * 2 / 3_600) < 1e-9)
         let stored = try f.model.store.usageEvents()
         #expect(stored.count == 3)
-        #expect(f.model.usageSummary(for: .today).rows.count == 3)
+        #expect(UsageSummary.make(events: f.model.usage).rows.count == 3)
     }
 
     @Test func interimThenDoneWithoutFinalUsesTheFile() async throws {
@@ -690,7 +681,7 @@ struct AppRegressionTests {
         #expect(f.model.history.first?.finalText == "Phrase de secours.")
         #expect(f.model.history.first?.provider == ProviderID.openAI.rawValue)
         #expect(coordinator.relay == "OpenAI")
-        #expect(coordinator.notice == "xAI ne répond pas : voix via OpenAI.")
+        #expect(coordinator.notice == "xAI ne répond pas : OpenAI prend le relais.")
         #expect(coordinator.noticeIsRelay)
         #expect(f.model.usage.contains { $0.api == .xaiFile && !$0.succeeded })
         #expect(f.model.usage.contains { $0.api == .openAIFile && $0.succeeded })
@@ -714,12 +705,12 @@ struct AppRegressionTests {
         f.model.overlay.displaysPanel = false
         await f.model.coordinator.begin(.pushToTalk)
         await f.model.coordinator.end()
-        // Le texte n'est allé nulle part : il est déjà copié, la bulle le dit et propose Copier assez longtemps.
+        // Le texte n'est allé nulle part : la bulle le dit et propose Copier assez longtemps, sans rien copier d'office.
         #expect(f.model.coordinator.phase == .failure("Pas de champ où écrire : le texte est prêt"))
         // Sous le titre « Texte prêt à copier », la carte dit quoi faire : la dictée a commencé sans champ.
         #expect(f.model.coordinator.failureDetail == "Clique dans un champ : le texte s'y écrira")
         #expect(f.model.coordinator.failureText == "Phrase de test.")
-        #expect(box.texts == ["Phrase de test."])
+        #expect(box.texts.isEmpty)
         #expect(DictationCoordinator.failureSeconds >= 10)
         #expect(f.model.history.first?.insertionStatus == InsertionStatus.noTarget.rawValue)
     }
@@ -755,13 +746,13 @@ struct AppRegressionTests {
         f.model.overlay.displaysPanel = false
         let coordinator = f.model.coordinator
         await coordinator.begin(.toggle)
-        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(await waitFor { !f.mutes.isEmpty })
         #expect(f.mutes == [.speakersOnly])
         await coordinator.end()
         #expect(f.restores == 1)
         // Annulation : le son revient aussi.
         await coordinator.begin(.toggle)
-        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(await waitFor { f.mutes.count == 2 })
         coordinator.cancel()
         #expect(f.mutes.count == 2)
         #expect(f.restores == 2)
@@ -781,26 +772,24 @@ struct AppRegressionTests {
     }
 
     @Test func mainWindowOpensOnTheActiveSpace() {
-        #expect(MainWindow.openingBehavior.contains(.moveToActiveSpace))
-        #expect(MainWindow.openingBehavior.contains(.fullScreenAuxiliary))
+        #expect(WindowStage.openingBehavior.contains(.moveToActiveSpace))
+        #expect(WindowStage.openingBehavior.contains(.fullScreenAuxiliary))
         // Fermée, réduite ou sur un autre bureau : elle vient sur le bureau actif.
-        #expect(MainWindow.needsMoveToActiveSpace(isVisible: false, isOnActiveSpace: false))
-        #expect(MainWindow.needsMoveToActiveSpace(isVisible: false, isOnActiveSpace: true))
-        #expect(MainWindow.needsMoveToActiveSpace(isVisible: true, isOnActiveSpace: false))
+        #expect(WindowStage.needsMoveToActiveSpace(isVisible: false, isOnActiveSpace: false))
+        #expect(WindowStage.needsMoveToActiveSpace(isVisible: false, isOnActiveSpace: true))
+        #expect(WindowStage.needsMoveToActiveSpace(isVisible: true, isOnActiveSpace: false))
         // Déjà visible ici : rien ne bouge.
-        #expect(!MainWindow.needsMoveToActiveSpace(isVisible: true, isOnActiveSpace: true))
+        #expect(!WindowStage.needsMoveToActiveSpace(isVisible: true, isOnActiveSpace: true))
     }
 
     /// Régression : la fenêtre gardait `.moveToActiveSpace` et quittait sa place quand on passait au bureau ou à
     /// une autre app. Hors ouverture, elle se comporte comme une fenêtre ordinaire.
     @Test func mainWindowStaysOnItsSpaceOnceShown() {
-        let f = try! Fixture()
-        defer { f.dispose() }
-        let window = MainWindow.make(model: f.model, offscreen: true)
-        #expect(window.collectionBehavior == MainWindow.settledBehavior)
-        #expect(!MainWindow.settledBehavior.contains(.moveToActiveSpace))
-        #expect(!MainWindow.settledBehavior.contains(.canJoinAllSpaces))
-        #expect(!MainWindow.settledBehavior.contains(.transient))
+        let window = WindowStage.window(Color.clear, size: NSSize(width: 400, height: 300), minimum: NSSize(width: 200, height: 200), name: nil)
+        #expect(window.collectionBehavior == WindowStage.settledBehavior)
+        #expect(!WindowStage.settledBehavior.contains(.moveToActiveSpace))
+        #expect(!WindowStage.settledBehavior.contains(.canJoinAllSpaces))
+        #expect(!WindowStage.settledBehavior.contains(.transient))
         #expect(!window.hidesOnDeactivate)
         #expect(window.level == .normal)
     }
@@ -818,11 +807,11 @@ struct AppRegressionTests {
         #expect(f.model.usage.contains { $0.api == .deepSeekCleanup && !$0.succeeded })
         #expect(f.model.usage.contains { $0.api == .openAICleanup && $0.succeeded })
         #expect(f.model.coordinator.relay == "OpenAI")
-        #expect(f.model.coordinator.notice == "DeepSeek ne répond pas : correction via OpenAI.")
+        #expect(f.model.coordinator.notice == "DeepSeek ne répond pas : OpenAI prend le relais.")
         // Après deux échecs, DeepSeek passe après le relais pour les dictées suivantes.
         await f.model.coordinator.begin(.pushToTalk)
         await f.model.coordinator.end()
-        #expect(f.model.speechRequest(context: nil).cleanupPrimaryDown)
+        #expect(f.model.speechRequest(context: nil).pausedCleanups == [.deepSeekCleanup])
     }
 
     @Test func cancelledDictationStillCountsStreamedAudio() async throws {
@@ -1172,60 +1161,6 @@ struct AppRegressionTests {
         #expect(OverlayText.display("Patiente...") == "Patiente...")
     }
 
-    @Test func overlayRendersCompactlyInEveryState() async throws {
-        let f = try Fixture()
-        defer { f.dispose() }
-        let coordinator = f.model.coordinator
-        let state = f.model.overlay.state
-        let snapshots = ProcessInfo.processInfo.environment["WISPAD_OVERLAY_SNAPSHOTS"]
-        let states: [(String, DictationPhase)] = [
-            ("ecoute", .listening(.pushToTalk)),
-            ("mains-libres", .listening(.toggle)),
-            ("finalisation", .finishing),
-            ("erreur", .failure("Transcription impossible : l'audio est gardé dans l'historique")),
-            ("erreur-survol", .failure("Transcription impossible : l'audio est gardé dans l'historique"))
-        ]
-        coordinator.spectrum = [0.15, 0.3, 0.55, 0.8, 0.95, 1, 0.9, 0.7, 0.45, 0.25, 0.1]
-        coordinator.failureText = "Phrase de test."
-        state.presented = true
-        var failureSize: CGSize?
-        for (name, phase) in states {
-            coordinator.phase = phase
-            state.mode = try #require(OverlayMode(phase))
-            state.isHovered = name == "erreur-survol"
-            // Rendu hors écran : style de repli, le Liquid Glass n'est dessiné que dans une vraie fenêtre.
-            let pill = ImageRenderer(content: OverlayCluster(mode: state.mode)
-                .environment(f.model)
-                .environment(\.colorScheme, .dark)
-                .environment(\.overlayGlass, false))
-            pill.scale = 2
-            let image = try #require(pill.nsImage)
-            if case .failure = phase {
-                // Carte lisible sur deux niveaux, toujours contenue dans le panneau fixe.
-                #expect(image.size.width <= OverlayLayout.panelSize.width - 40)
-                #expect(image.size.height <= OverlayLayout.panelSize.height - 20)
-                if name.hasPrefix("erreur") {
-                    if let failureSize { #expect(image.size == failureSize) }
-                    failureSize = image.size
-                }
-            } else {
-                // Pilule discrète : ~30 pt de haut, boutons compris en mains libres.
-                #expect(image.size.height <= OverlayLayout.pillHeight + 1)
-                #expect(image.size.width <= 170)
-            }
-            // Le panneau garde la même taille dans tous les états : plus de saut de fenêtre.
-            let canvas = ImageRenderer(content: OverlayBar().environment(f.model))
-            let whole = try #require(canvas.nsImage)
-            #expect(whole.size == OverlayLayout.panelSize)
-            if let snapshots, let tiff = image.tiffRepresentation,
-               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                try png.write(to: URL(fileURLWithPath: snapshots).appendingPathComponent("\(name).png"))
-            }
-        }
-        coordinator.phase = .idle
-        coordinator.failureText = nil
-    }
-
     @Test func learnedBatchIsAnnouncedOnceAndCanBeUndone() async throws {
         let f = try Fixture()
         defer { f.dispose() }
@@ -1236,16 +1171,16 @@ struct AppRegressionTests {
         #expect(f.model.dictionary.count == 2)
         #expect(coordinator.notice == "« Seedance » et « OpenRouter » ajoutés au dictionnaire")
         // Une ligne discrète, comme « Collé » : jamais une carte pour quelques mots.
-        let line = ImageRenderer(content: OverlayCluster(mode: .learning(coordinator.notice ?? ""))
-            .environment(f.model).environment(\.colorScheme, .dark).environment(\.overlayGlass, false))
+        let line = ImageRenderer(content: BubbleContent(mode: .learning(coordinator.notice ?? ""))
+            .environment(f.model).environment(\.colorScheme, .dark))
         line.scale = 2
         let lineImage = try #require(line.nsImage)
         #expect(lineImage.size.height <= OverlayLayout.messageMaxHeight)
         #expect(lineImage.size.width <= OverlayLayout.messageMaxWidth)
         if let folder = ProcessInfo.processInfo.environment["WISPAD_OVERLAY_SNAPSHOTS"] {
             f.model.overlay.state.isHovered = true
-            let renderer = ImageRenderer(content: OverlayCluster(mode: .learning(coordinator.notice ?? ""))
-                .environment(f.model).environment(\.colorScheme, .dark).environment(\.overlayGlass, false))
+            let renderer = ImageRenderer(content: BubbleContent(mode: .learning(coordinator.notice ?? ""))
+                .environment(f.model).environment(\.colorScheme, .dark))
             renderer.scale = 2
             let image = try #require(renderer.nsImage)
             #expect(image.size.height <= OverlayLayout.panelSize.height - 20)
@@ -1273,7 +1208,7 @@ struct AppRegressionTests {
         defer { f.dispose() }
         f.model.overlay.displaysPanel = false
         let coordinator = f.model.coordinator
-        let message = DictationCoordinator.learningMessage("Seedance")
+        let message = DictationCoordinator.learnedLine(["Seedance"])
         #expect(message == "« Seedance » ajouté au dictionnaire")
         coordinator.notifyLearned(["Seedance"])
         #expect(coordinator.notice == message)
@@ -1301,9 +1236,9 @@ struct AppRegressionTests {
         f.model.learn(learnedTerms(["Seedance"]))
         f.model.learn(learnedTerms(["OpenRouter"]))
         #expect(f.model.dictionary.map(\.term) == ["OpenRouter", "Seedance"])
-        #expect(coordinator.notice == DictationCoordinator.learningMessage("Seedance"))
-        coordinator.acceptLearning()
-        #expect(coordinator.notice == DictationCoordinator.learningMessage("OpenRouter"))
+        #expect(coordinator.notice == DictationCoordinator.learnedLine(["Seedance"]))
+        coordinator.dismissCurrentNotice()
+        #expect(coordinator.notice == DictationCoordinator.learnedLine(["OpenRouter"]))
         #expect(f.model.dictionary.map(\.term) == ["OpenRouter", "Seedance"])
         coordinator.declineLearning()
         #expect(coordinator.notice == nil)
@@ -1348,7 +1283,7 @@ struct AppRegressionTests {
         #expect(f.model.dictionary.map(\.term) == ["Seedance"])
         coordinator.cancel()
         #expect(coordinator.phase == .idle)
-        #expect(coordinator.notice == DictationCoordinator.learningMessage("Seedance"))
+        #expect(coordinator.notice == DictationCoordinator.learnedLine(["Seedance"]))
         #expect(f.model.dictionary.map(\.term) == ["Seedance"])
     }
 
@@ -1358,7 +1293,7 @@ struct AppRegressionTests {
         f.model.overlay.displaysPanel = false
         #expect(DictationCoordinator.learningSeconds == 5)
         f.model.learn(learnedTerms(["Seedance"]))
-        #expect(f.model.coordinator.notice == DictationCoordinator.learningMessage("Seedance"))
+        #expect(f.model.coordinator.notice == DictationCoordinator.learnedLine(["Seedance"]))
         // Même geste que la minuterie de 5 s : le mot reste, le message part, rien n'est refusé.
         f.model.coordinator.dismissCurrentNotice()
         #expect(f.model.coordinator.notice == nil)
@@ -1456,157 +1391,11 @@ struct AppRegressionTests {
 
         // ✕ sur une proposition de mot : le mot reste, comme à la fin du décompte.
         f.model.learn(learnedTerms(["Seedance"]))
-        #expect(coordinator.notice == DictationCoordinator.learningMessage("Seedance"))
+        #expect(coordinator.notice == DictationCoordinator.learnedLine(["Seedance"]))
         coordinator.closeMessage()
         #expect(coordinator.notice == nil)
         #expect(f.model.dictionary.map(\.term) == ["Seedance"])
         #expect(try !f.model.store.hasRefused("Seedance"))
-    }
-
-    /// Chaque message tient dans la taille que la bulle lui réserve pour se placer (à l'écran, hors du champ).
-    @Test func messagesStayWithinTheirPlacementSize() async throws {
-        let f = try Fixture()
-        defer { f.dispose() }
-        let snapshots = ProcessInfo.processInfo.environment["WISPAD_OVERLAY_SNAPSHOTS"]
-        for (name, mode) in [("message-appris", OverlayMode.notice("Ajouté au dictionnaire : Seedance")),
-                             ("message-confirmation", .learning("« Seedance » ajouté au dictionnaire")),
-                             ("message-erreur", .failure("Insertion impossible. Texte gardé dans l'historique.")),
-                             ("message-relais", .notice("DeepSeek ne répond pas : correction via OpenAI.")),
-                             ("message-mise-a-jour", .update("Wispad 10.12.3 est disponible"))] {
-            let renderer = ImageRenderer(content: OverlayCluster(mode: mode)
-                .environment(f.model)
-                .environment(\.colorScheme, .dark)
-                .environment(\.overlayGlass, false))
-            renderer.scale = 2
-            let image = try #require(renderer.nsImage)
-            let reserved = OverlayLayout.contentSize(for: mode, hasReadyText: false)
-            #expect(image.size.height <= reserved.height + 1, "\(name)")
-            #expect(image.size.width <= reserved.width + 1, "\(name)")
-            #expect(image.size.height <= OverlayLayout.panelSize.height - 20)
-            if let snapshots, let tiff = image.tiffRepresentation,
-               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                try png.write(to: URL(fileURLWithPath: snapshots).appendingPathComponent("\(name).png"))
-            }
-        }
-    }
-
-    /// L'ombre de la bulle tient entière dans le panneau : coupée par son bord, elle dessinait un rectangle sombre
-    /// sous la bulle (flou gaussien : environ deux fois son rayon, plus son décalage).
-    @Test func bubbleShadowFitsInsideThePanel() {
-        #expect(OverlayLayout.bottomMargin >= 2 * OverlayStyle.shadowRadius + OverlayStyle.shadowOffset)
-    }
-
-    /// Les trois cartes de Réglages › Bulle posent chacune leur style et leur verre ; revenir au noir profond garde
-    /// le verre choisi pour plus tard.
-    @Test func bubbleLookCardsSetStyleAndGlass() throws {
-        let f = try Fixture()
-        defer { f.dispose() }
-        f.model.setBubbleLook(.frostedGlass)
-        #expect(f.model.settings.bubbleStyle == .glass)
-        #expect(f.model.settings.bubbleGlass.variant == .regular)
-        #expect(!f.model.settings.bubbleGlass.isLens)
-        #expect(f.model.bubbleLook == .frostedGlass)
-        f.model.setBubbleLook(.black)
-        #expect(f.model.settings.bubbleStyle == .black)
-        #expect(f.model.settings.bubbleGlass.variant == .regular)
-        #expect(f.model.bubbleLook == .black)
-        f.model.setBubbleLook(.clearGlass)
-        #expect(f.model.settings.bubbleStyle == .glass)
-        #expect(f.model.settings.bubbleGlass.isLens)
-        #expect(f.model.bubbleLook == .clearGlass)
-    }
-
-    /// Taille choisie dans Réglages › Bulle : la vraie bulle (spectre, boutons des mains libres) prend la place
-    /// réservée à cette taille, et à la plus grande, elle et son ombre tiennent encore dans le panneau.
-    @Test func bubbleSizeScalesTheDictationBubble() async throws {
-        let f = try Fixture()
-        defer { f.dispose() }
-        f.model.coordinator.spectrum = Array(repeating: 0.6, count: DictationCoordinator.barCount)
-        f.model.settings.bubbleSize = 1.5
-        for (style, height) in [(BubbleStyle.black, CGFloat(45)), (.glass, 60)] {
-            f.model.settings.bubbleStyle = style
-            for mode in [OverlayMode.listening, .handsFree] {
-                let renderer = ImageRenderer(content: OverlayCluster(mode: mode)
-                    .environment(f.model)
-                    .environment(\.colorScheme, .dark)
-                    .environment(\.overlayGlass, false))
-                renderer.scale = 2
-                let image = try #require(renderer.nsImage)
-                let reserved = OverlayLayout.contentSize(for: mode, hasReadyText: false, style: style, size: 1.5)
-                #expect(reserved.height == height)
-                #expect(abs(image.size.height - height) <= 1, "\(style) \(mode)")
-                #expect(abs(image.size.width - reserved.width) <= 2, "\(style) \(mode)")
-            }
-        }
-        let shadow = 2 * OverlayStyle.shadowRadius + OverlayStyle.shadowOffset
-        for style in BubbleStyle.allCases {
-            let largest = OverlayLayout.contentSize(for: .handsFree, hasReadyText: false, style: style,
-                                                    size: AppSettings.bubbleSizeRange.upperBound)
-            #expect(largest.width + 2 * shadow <= OverlayLayout.panelSize.width, "\(style)")
-            #expect(largest.height + OverlayLayout.bottomMargin + shadow <= OverlayLayout.panelSize.height, "\(style)")
-        }
-    }
-
-    /// La pilule de dictée tient dans la place que la bulle lui réserve à l'écran, dans chaque style : 30 pt en noir
-    /// profond, comme toujours ; 40 pt en verre, boutons des mains libres compris, sans devenir encombrante.
-    @Test func dictationPillMatchesItsPlacementSizeInEveryStyle() async throws {
-        let f = try Fixture()
-        defer { f.dispose() }
-        f.model.coordinator.spectrum = Array(repeating: 0.6, count: DictationCoordinator.barCount)
-        for (style, height) in [(BubbleStyle.black, CGFloat(30)), (.glass, 40)] {
-            f.model.settings.bubbleStyle = style
-            for mode in [OverlayMode.listening, .handsFree, .finishing] {
-                let renderer = ImageRenderer(content: OverlayCluster(mode: mode)
-                    .environment(f.model)
-                    .environment(\.bubbleStyle, style)
-                    .environment(\.colorScheme, .dark)
-                    .environment(\.overlayGlass, false))
-                renderer.scale = 2
-                let image = try #require(renderer.nsImage)
-                let reserved = OverlayLayout.contentSize(for: mode, hasReadyText: false, style: style)
-                #expect(reserved.height == height)
-                #expect(abs(image.size.height - height) <= 1, "\(style) \(mode)")
-                #expect(image.size.width <= reserved.width + 1, "\(style) \(mode)")
-            }
-        }
-        #expect(OverlayLayout.contentSize(for: .handsFree, hasReadyText: false, style: .glass).width <= 220)
-    }
-
-    @Test func overlayIsBornFromABottomDot() async throws {
-        let f = try Fixture()
-        defer { f.dispose() }
-        let snapshots = ProcessInfo.processInfo.environment["WISPAD_OVERLAY_SNAPSHOTS"]
-        f.model.coordinator.phase = .listening(.pushToTalk)
-        f.model.coordinator.spectrum = Array(repeating: 0.6, count: DictationCoordinator.barCount)
-        var boxes: [CGFloat: CGRect] = [:]
-        for progress: CGFloat in [0.1, 0.4, 0.7, 1] {
-            let renderer = ImageRenderer(content: OverlayCluster(mode: .listening)
-                .modifier(OverlayBirth(progress: progress))
-                .environment(f.model)
-                .environment(\.colorScheme, .dark)
-                .environment(\.overlayGlass, false))
-            renderer.scale = 2
-            let image = try #require(renderer.nsImage)
-            let rep = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
-            boxes[progress] = Self.opaqueBox(rep)
-            if let snapshots, let png = rep.representation(using: .png, properties: [:]) {
-                try png.write(to: URL(fileURLWithPath: snapshots).appendingPathComponent("naissance-\(Int(progress * 100)).png"))
-            }
-        }
-        let dot = try #require(boxes[0.1])
-        let full = try #require(boxes[1])
-        // Au début, un point d'une vingtaine de points au plus, posé en bas au centre.
-        #expect(dot.width <= 24)
-        #expect(dot.height <= 24)
-        #expect(abs(dot.midX - full.midX) <= 1)
-        #expect(abs(dot.maxY - full.maxY) <= 4)
-        // Puis la pilule s'étire sans à-coup jusqu'à sa largeur.
-        let middle = try #require(boxes[0.4])
-        let late = try #require(boxes[0.7])
-        #expect(dot.width < middle.width)
-        #expect(middle.width < late.width)
-        #expect(late.width < full.width)
-        #expect(abs(full.width - OverlayLayout.spectrumPillWidth) <= 2)
     }
 
     /// Cadre, en points, des pixels au moins à moitié aussi opaques que le plus opaque (le flou ne compte pas).
@@ -1746,24 +1535,6 @@ struct AppRegressionTests {
         #expect(!overlay.isMonitoringMouse)
     }
 
-    @Test func reducedMotionKeepsHiddenButtonsOutOfTheGlass() {
-        // Mouvement réduit : ✕ et ■ ne sont là qu'en mains libres, sinon leur verre resterait dessiné.
-        #expect(OverlayCluster.showsOrbs(.handsFree, reduceMotion: true))
-        #expect(!OverlayCluster.showsOrbs(.listening, reduceMotion: true))
-        #expect(!OverlayCluster.showsOrbs(.finishing, reduceMotion: true))
-        #expect(!OverlayCluster.showsOrbs(.failure("x"), reduceMotion: true))
-        // Mouvement normal : ils restent fondus sous la pilule pour pouvoir en sortir en glissant.
-        #expect(OverlayCluster.showsOrbs(.listening, reduceMotion: false))
-        #expect(OverlayCluster.showsOrbs(.finishing, reduceMotion: false))
-        // Le changement de mode d'une bulle affichée suit le réglage : ressort ou fondu, jamais coupé.
-        let morph = OverlayController.modeTransaction(appearing: false, reduceMotion: false)
-        let fade = OverlayController.modeTransaction(appearing: false, reduceMotion: true)
-        let birth = OverlayController.modeTransaction(appearing: true, reduceMotion: false)
-        #expect(morph.animation == OverlayStyle.morph && !morph.disablesAnimations)
-        #expect(fade.animation == OverlayStyle.fade && !fade.disablesAnimations)
-        #expect(birth.animation == nil && birth.disablesAnimations)
-    }
-
     @Test func overlayHitTestConvertsScreenPointsIntoThePanel() {
         // Panneau en coordonnées écran (origine en bas à gauche), pilule en coordonnées SwiftUI (en haut à gauche).
         let panel = NSRect(x: 476, y: 68, width: 560, height: 84)
@@ -1804,39 +1575,6 @@ struct AppRegressionTests {
         #expect(!f.model.overlay.isMonitoringMouse)
     }
 
-    @Test func spectrumSmoothingIsTheSameAt60And120Hz() {
-        var at60: [Float] = [0]
-        var at120: [Float] = [0]
-        for _ in 0..<4 { at60 = DictationCoordinator.smoothed(at60, toward: [1], elapsed: 1.0 / 60) }
-        for _ in 0..<8 { at120 = DictationCoordinator.smoothed(at120, toward: [1], elapsed: 1.0 / 120) }
-        #expect(abs(at60[0] - at120[0]) < 0.001)
-        for _ in 0..<4 { at60 = DictationCoordinator.smoothed(at60, toward: [0], elapsed: 1.0 / 60) }
-        for _ in 0..<8 { at120 = DictationCoordinator.smoothed(at120, toward: [0], elapsed: 1.0 / 120) }
-        #expect(abs(at60[0] - at120[0]) < 0.001)
-        // Une image très en retard (écran en veille) ne fait pas sauter la barre au-delà de sa cible.
-        let late = DictationCoordinator.smoothed([0], toward: [1], elapsed: 5)
-        #expect(late[0] <= 1)
-    }
-
-    @Test func spectrumRisesFastAndFallsGently() {
-        var level: [Float] = [0]
-        for _ in 0..<4 { level = DictationCoordinator.smoothed(level, toward: [1]) }
-        // Montée : plus de 90 % en 4 images (~67 ms).
-        #expect(level[0] > 0.9)
-        for _ in 0..<4 { level = DictationCoordinator.smoothed(level, toward: [0]) }
-        // Retombée : encore plus de la moitié après 4 images.
-        #expect(level[0] > 0.5)
-        var previous = level[0]
-        for _ in 0..<60 {
-            level = DictationCoordinator.smoothed(level, toward: [0])
-            // Décroissance monotone, sans rebond.
-            #expect(level[0] <= previous)
-            previous = level[0]
-        }
-        // Silence complet en une seconde.
-        #expect(level[0] == 0)
-    }
-
     @Test func legacySettingsKeepTheirValuesWhenNewKeysAppear() throws {
         let legacy = #"{"provider":"openai","keyCode":63,"modifierFlags":8388608,"cleanupEnabled":false}"#
         let settings = try JSONDecoder().decode(AppSettings.self, from: Data(legacy.utf8))
@@ -1850,11 +1588,11 @@ struct AppRegressionTests {
     @Test func missingStoredKeyDoesNotOpenMicrophoneOrUseDraft() async throws {
         let f = try Fixture { $0.loadKey = { _ in nil } }
         defer { f.dispose() }
-        f.model.keyDrafts["xai"] = "unsaved-fixture"
+        f.model.newKeyDraft = "unsaved-fixture"
         await f.model.coordinator.begin(.pushToTalk)
         #expect(f.audio.starts == 0)
         #expect(f.microphoneRequests == 0)
-        #expect(f.model.selectedSection == .providers)
+        #expect(f.model.settings.settingsPane == .engines)
     }
 
     @Test func apiFailurePreservesAudioAndAllowsAnotherDictation() async throws {
@@ -1896,31 +1634,16 @@ struct AppRegressionTests {
             $0.saveKey = { account, _ in saved.append(account); return true }
         }
         defer { f.dispose() }
-        f.model.keyDrafts["xai"] = "fixture-secret"
-        let task = Task { await f.model.verifyAndStoreKey("xai") }
+        f.model.newKeyAccount = "openai"
+        f.model.newKeyDraft = "fixture-secret"
+        let task = Task { await f.model.addKey() }
         try await started.value()
-        f.model.keyDrafts["xai"] = "fixture-secret-edited"
+        f.model.newKeyDraft = "fixture-secret-edited"
         response.resolve(.success(200))
-        await task.value
+        #expect(await !task.value)
         #expect(saved.isEmpty)
-        #expect(f.model.keyDrafts["xai"] == "fixture-secret-edited")
-        #expect(!f.model.verifyingKeys.contains("xai"))
-    }
-
-    @Test func verifiedKeyIsSavedUnderItsOwnAccountOnly() async throws {
-        var saved: [String] = []
-        var checked: [URL] = []
-        let f = try Fixture {
-            $0.validateKey = { request in checked.append(request.url!); return 200 }
-            $0.saveKey = { account, _ in saved.append(account); return true }
-        }
-        defer { f.dispose() }
-        f.model.keyDrafts["deepseek"] = "  fixture-secret  "
-        await f.model.verifyAndStoreKey("deepseek")
-        #expect(saved == ["deepseek"])
-        #expect(checked.map(\.absoluteString) == ["https://api.deepseek.com/models"])
-        #expect(f.model.keyDrafts["deepseek"] == nil)
-        #expect(f.model.keyMessages["deepseek"]?.hasPrefix("Clé enregistrée") == true)
+        #expect(f.model.newKeyDraft == "fixture-secret-edited")
+        #expect(!f.model.addingKey)
     }
 
     @Test func refusedOrUnverifiedKeysAreNeverSaved() async throws {
@@ -1932,49 +1655,29 @@ struct AppRegressionTests {
             $0.saveKey = { _, _ in saved += 1; return true }
         }
         defer { f.dispose() }
-        f.model.keyDrafts["openai"] = "fixture-secret"
-        await f.model.verifyAndStoreKey("openai")
-        #expect(f.model.keyMessages["openai"] == "Clé refusée (HTTP 401).")
+        f.model.newKeyAccount = "openai"
+        f.model.newKeyDraft = "fixture-secret"
+        #expect(await !f.model.addKey())
+        #expect(f.model.keysMessage == "Clé refusée par OpenAI (HTTP 401).")
         status = 500
-        await f.model.verifyAndStoreKey("openai")
-        #expect(f.model.keyMessages["openai"]?.contains("HTTP 500") == true)
+        #expect(await !f.model.addKey())
+        #expect(f.model.keysMessage?.contains("HTTP 500") == true)
         offline = true
-        await f.model.verifyAndStoreKey("openai")
-        #expect(f.model.keyMessages["openai"]?.hasPrefix("Réseau indisponible") == true)
+        #expect(await !f.model.addKey())
+        #expect(f.model.keysMessage?.hasPrefix("Réseau indisponible") == true)
         #expect(saved == 0)
-        #expect(f.model.keyDrafts["openai"] == "fixture-secret")
+        #expect(f.model.newKeyDraft == "fixture-secret")
     }
 
-    /// Relance après une mise à jour, fenêtre ouverte : la fenêtre de mise à jour reprend et finit son avancement ;
-    /// fenêtre fermée : seule la bulle le dit.
-    @Test func theRelaunchedVersionFinishesTheUpdateWindow() async throws {
+    /// Relance après une mise à jour : la bulle le dit, aucune fenêtre ne s'ouvre.
+    @Test func theRelaunchedVersionOnlySpeaksThroughTheBubble() throws {
         let f = try Fixture()
         defer { f.dispose() }
-        let release = ReleaseInfo(version: SemanticVersion("0.7.7")!, tag: "v0.7.7", notes: "", pageURL: ReleaseCheck.releasesURL,
-                                  diskImage: nil)
-        let completion = UpdateCompletion(release: release, previous: "0.7.6")
-        f.model.announceUpdated(showsWindow: false, completion: completion)
-        #expect(f.model.updateSheet == nil && f.model.updateCompletedFrom == nil)
-        f.model.announceUpdated(showsWindow: true, completion: completion)
-        #expect(f.model.updateSheet == release)
-        #expect(f.model.updateCompletedFrom == "0.7.6")
-    }
-
-    /// Installée par une version qui ne notait rien encore : les notes viennent de GitHub et l'avancement se finit
-    /// quand même ; sans réponse de GitHub, la bulle seule.
-    @Test func withoutANoteTheRelaunchedVersionReadsItsNotesOnGitHub() async throws {
-        let f = try Fixture()
-        defer { f.dispose() }
-        let release = ReleaseInfo(version: SemanticVersion("0.7.7")!, tag: "v0.7.7", notes: "", pageURL: ReleaseCheck.releasesURL,
-                                  diskImage: nil)
-        f.model.fetchRelease = { _ in nil }
-        f.model.announceUpdated(showsWindow: true, completion: nil, installed: "0.7.7")
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(f.model.updateSheet == nil)
-        f.model.fetchRelease = { _ in release }
-        f.model.announceUpdated(showsWindow: true, completion: nil, installed: "0.7.7")
-        #expect(await waitFor { f.model.updateSheet == release })
-        #expect(f.model.updateCompletedFrom == "")
+        var opened: [Destination] = []
+        f.model.onOpen = { opened.append($0) }
+        f.model.announceUpdated(installed: "1.0.1")
+        #expect(f.model.coordinator.notice == "Wispad 1.0.1 est installé")
+        #expect(opened.isEmpty && f.model.updateSheet == nil)
     }
 
     @Test func missingKeyRereadsTheVaultOnceBeforeGivingUp() async throws {
@@ -2102,7 +1805,7 @@ struct AppRegressionTests {
         let told = await waitFor { f.model.statusBanner?.contains("injoignable") == true }
         #expect(told)
         #expect(f.microphoneRequests == 0 && f.audio.starts == 0)
-        #expect(f.model.selectedSection == .providers)
+        #expect(f.model.settings.settingsPane == .engines)
         // Le raccourci reste libre : l'appui suivant répond aussi, sans relancer une lecture du coffre.
         f.model.statusBanner = nil
         coordinator.enqueue { await coordinator.begin(.pushToTalk) }
@@ -2117,10 +1820,11 @@ struct AppRegressionTests {
             $0.saveKey = { _, _ in false }
         }
         defer { f.dispose() }
-        f.model.keyDrafts["xai"] = "fixture-secret"
-        await f.model.verifyAndStoreKey("xai")
-        #expect(f.model.keyDrafts["xai"] == "fixture-secret")
-        #expect(f.model.keyMessages["xai"]?.contains("Impossible") == true)
+        f.model.newKeyAccount = "openai"
+        f.model.newKeyDraft = "fixture-secret"
+        #expect(await !f.model.addKey())
+        #expect(f.model.newKeyDraft == "fixture-secret")
+        #expect(f.model.keysMessage?.contains("Impossible") == true)
     }
 
     @Test func vaultKeysCannotBeDeletedFromTheApp() async throws {
@@ -2201,9 +1905,9 @@ struct AppRegressionTests {
         #expect(checked == ["https://api.anthropic.com/v1/models"])
 
         checked = []
-        f.model.newKeyDraft = "sk-or-" + String(repeating: "a", count: 60)
+        f.model.newKeyDraft = "AIza" + String(repeating: "a", count: 35)
         #expect(await !f.model.addKey())
-        #expect(f.model.keysMessage == "Clé OpenRouter : Wispad ne s'en sert pas.")
+        #expect(f.model.keysMessage == "Clé Google : Wispad ne s'en sert pas.")
 
         f.model.newKeyDraft = "ts" + String(repeating: "t", count: 40)
         #expect(await !f.model.addKey())
@@ -2213,10 +1917,10 @@ struct AppRegressionTests {
 
         // Fournisseur choisi à la main : vérifiée chez lui seul.
         status = 200
-        f.model.newKeyAccount = "typesafe"
+        f.model.newKeyAccount = "groq"
         #expect(await f.model.addKey())
-        #expect(checked == ["https://api.typesafe.ai/v1/models"])
-        #expect(saved == ["typesafe"])
+        #expect(checked == ["https://api.groq.com/openai/v1/models"])
+        #expect(saved == ["groq"])
         #expect(f.model.newKeyAccount == nil)
     }
 
@@ -2226,28 +1930,26 @@ struct AppRegressionTests {
         let f = try Fixture { $0.refreshKeys = { refreshes += 1; return true } }
         defer { f.dispose() }
         f.model.setKeyEnabled("deepseek", false)
-        f.model.setKeyEnabled("typesafe", false)
         #expect(f.model.hasStoredKey(account: "deepseek"))
         #expect(!f.model.hasKey(account: "deepseek"))
         let request = f.model.speechRequest(context: nil)
         #expect(request.cleanupKey == nil)
-        #expect(request.judgeKey == nil)
         #expect(request.apiKey == "fixture-xai")
-        #expect(f.model.correctionServiceName == "OpenAI")
+        #expect(TextCleaner.services(request).first?.provider == "OpenAI")
 
         f.model.setKeyEnabled("xai", false)
         #expect(f.model.voiceFallback(for: f.model.speechRequest(context: nil)) != nil)
         await f.model.coordinator.begin(.pushToTalk)
         #expect(f.audio.starts == 0)
         #expect(refreshes == 0)
-        #expect(f.model.statusBanner == "Ta clé xAI est coupée dans Fournisseurs.")
-        #expect(f.model.selectedSection == .providers)
+        #expect(f.model.statusBanner == "Ta clé xAI est coupée dans Réglages › Moteurs.")
+        #expect(f.model.settings.settingsPane == .engines)
 
         f.model.setKeyEnabled("xai", true)
         #expect(f.model.speechRequest(context: nil).apiKey == "fixture-xai")
     }
 
-    /// Modèle de correction choisi dans Fournisseurs : il part avec la clé de son fournisseur ; clé coupée, la
+    /// Modèle de correction choisi dans Moteurs : il part avec la clé de son fournisseur ; clé coupée, la
     /// correction redevient automatique.
     @Test func chosenCleanupModelTravelsWithItsKey() throws {
         let f = try Fixture()
@@ -2258,27 +1960,28 @@ struct AppRegressionTests {
         #expect(request.cleanupChoice == .grok)
         #expect(request.chosenCleanupKey == "fixture-xai")
         #expect(TextCleaner.plan(request).steps.first == "xAI grok-4.7")
-        #expect(f.model.correctionServiceName == "xAI")
+        #expect(TextCleaner.services(f.model.speechRequest(context: nil)).first?.provider == "xAI")
 
         f.model.settings.cleanupChoice = .openAILuna
         #expect(f.model.speechRequest(context: nil).chosenCleanupKey == "fixture-openai")
         f.model.setKeyEnabled("openai", false)
         #expect(f.model.speechRequest(context: nil).chosenCleanupKey == nil)
-        #expect(f.model.correctionServiceName == "DeepSeek")
+        #expect(TextCleaner.services(f.model.speechRequest(context: nil)).first?.provider == "DeepSeek")
     }
 
-    /// Relais pas encore choisis : à la lecture des clés, ceux de l'ordre automatique deviennent le choix enregistré.
-    /// Ensuite, une clé coupée ne les remplace plus : le relais manque, et seul un choix à la main le change.
+    /// Relais pas encore choisis : à la lecture des clés, le plus rapide des services possibles devient le choix enregistré.
+    /// Ensuite, une clé coupée ne le remplace plus : le relais manque, et seul un choix à la main le change.
     @Test func relaysAreSettledOnceThenOnlyChangedByHand() async throws {
         let f = try Fixture()
         defer { f.dispose() }
         await f.model.refreshKeys()
         #expect(f.model.settings.voiceRelay == "gpt-live-transcribe")
-        #expect(f.model.settings.cleanupRelay == .openAIMini)
+        #expect(f.model.settings.cleanupRelay == .claudeHaiku)
 
         f.model.setKeyEnabled("openai", false)
+        f.model.setKeyEnabled("anthropic", false)
         await f.model.refreshKeys()
-        #expect(f.model.settings.cleanupRelay == .openAIMini)
+        #expect(f.model.settings.cleanupRelay == .claudeHaiku)
         #expect(TextCleaner.plan(f.model.speechRequest(context: nil)).steps == ["DeepSeek deepseek-flash"])
         #expect(f.model.voiceFallback(for: f.model.speechRequest(context: nil)) == nil)
 
@@ -2289,6 +1992,19 @@ struct AppRegressionTests {
         f.model.setKeyEnabled("openai", true)
         #expect(f.model.settings.voiceRelay == AppSettings.voiceRelayOff)
         #expect(f.model.voiceFallback(for: f.model.speechRequest(context: nil)) == nil)
+    }
+
+    /// Une clé gratuite corrige seule ; à côté d'une autre clé, elle devient le relais.
+    @Test func aFreeKeyCorrectsAloneThenServesAsRelay() async throws {
+        var stored = [CleanupModel.groqAccount: "fixture-groq"]
+        let f = try Fixture { $0.loadKey = { stored[$0] } }
+        defer { f.dispose() }
+        await f.model.refreshKeys()
+        #expect(TextCleaner.plan(f.model.speechRequest(context: nil)).steps == ["Groq \(CleanupModel.groqOSS)"])
+        stored[ProviderID.xai.rawValue] = "fixture-xai"
+        await f.model.refreshKeys()
+        #expect(f.model.settings.cleanupRelay == .groqOSS)
+        #expect(TextCleaner.services(f.model.speechRequest(context: nil)).map(\.provider) == ["xAI", "Groq"])
     }
 
     /// Changer de fournisseur de voix pour celui du relais : l'ancien principal devient le relais.
@@ -2327,7 +2043,7 @@ struct AppRegressionTests {
         defer { f.dispose() }
         await f.model.coordinator.begin(.pushToTalk)
         #expect(f.audio.starts == 0)
-        #expect(f.model.statusBanner == "Ajoute ta clé xAI dans Fournisseurs.")
+        #expect(f.model.statusBanner == "Ajoute ta clé xAI dans Réglages › Moteurs.")
     }
 
     @Test func dictationKeepsOriginalProviderAndKeyThroughFinalization() async throws {
@@ -2469,8 +2185,7 @@ struct AppRegressionTests {
         await f.model.coordinator.begin(.pushToTalk)
         #expect(f.audio.starts == 0)
         #expect(f.model.coordinator.phase == .idle)
-        #expect(f.model.selectedSection == .settings)
-        #expect(f.model.settings.settingsTab == .permissions)
+        #expect(f.model.settings.settingsPane == .permissions)
     }
 
     @Test func newDictationStartsWhileThePreviousOneIsStillFinishing() async throws {
@@ -2507,6 +2222,85 @@ struct AppRegressionTests {
         #expect(f.insertedTexts == ["Première phrase.", "Deuxième phrase."])
         #expect(f.model.history.map(\.finalText) == ["Deuxième phrase.", "Première phrase."])
         #expect(coordinator.phase == .idle)
+    }
+
+    /// Raccourci repris aussitôt pour une dictée plus longue que l'attente des touches tenues : avec fn, le premier texte
+    /// se colle pendant qu'on parle ; avec ⌥ Espace, il attend, sans carte ni copie, et passe avant le second.
+    @Test(arguments: [true, false])
+    func holdingTheShortcutAgainNeverLosesThePreviousText(function: Bool) async throws {
+        var down = false
+        var pasted: [String] = []
+        var copied: [String] = []
+        var texts = ["Première phrase.", "Deuxième phrase."]
+        let f = try Fixture {
+            $0.makeCapture = { FakeAudio() }
+            $0.transcribe = { _, _ in texts.removeFirst() }
+            $0.copyText = { copied.append($0) }
+            $0.insert = { text, context, _, _ in
+                let held = await TextInserter.waitForModifierRelease(
+                    limit: 0.1, flags: { !down ? [] : function ? .maskSecondaryFn : .maskAlternate },
+                    shortcut: { DictationShortcut(keyCode: function ? ChordMatcher.functionKeyCode : 49, isHeld: down) })
+                context.heldModifiers = held
+                guard held == 0 else { return .failed }
+                pasted.append(text)
+                return .inserted
+            }
+        }
+        defer { f.dispose() }
+        f.model.overlay.displaysPanel = false
+        let coordinator = f.model.coordinator
+        await coordinator.begin(.pushToTalk)
+        let first = try #require(coordinator.endCapture())
+        down = true
+        await coordinator.begin(.pushToTalk)
+        if function { await first.value } else { try await Task.sleep(nanoseconds: 400_000_000) }
+        #expect(coordinator.isListening)
+        #expect(pasted == (function ? ["Première phrase."] : []))
+        #expect(coordinator.failureText == nil)
+        down = false
+        let second = try #require(coordinator.endCapture())
+        await first.value
+        await second.value
+        #expect(pasted == ["Première phrase.", "Deuxième phrase."])
+        #expect(copied.isEmpty)
+        #expect(coordinator.phase == .idle)
+    }
+
+    /// Le champ où écrire se lit dès l'arrêt, pendant la correction : le texte prêt n'attend plus ces questions à l'app.
+    @Test func theFieldIsReadWhileTheTextIsBeingCorrected() async throws {
+        let board = NSPasteboard(name: .init("wispad-lecture-" + UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let corrected = AsyncResult<Void>()
+        var reads = 0
+        var system = InsertionSystem()
+        system.trusted = { true }
+        system.frontmostPID = { 4242 }
+        system.keyboardPID = { nil }
+        system.bundleID = { _ in "test.editeur" }
+        system.clipboard = ClipboardKeeper(board)
+        system.read = { _ in reads += 1; return InsertionField(role: "AXTextArea", hasTextCursor: true) }
+        let f = try Fixture {
+            $0.captureContext = {
+                let context = DictationContext()
+                context.pid = 4242
+                context.preparation = InsertionPreparation(system: system)
+                return (context, Task { nil })
+            }
+            $0.clean = { text, _, _, _ in
+                try? await corrected.value()
+                return CleanupOutcome(text: text)
+            }
+        }
+        defer { corrected.resolve(.success(())); f.dispose() }
+        f.model.overlay.displaysPanel = false
+        await f.model.coordinator.begin(.pushToTalk)
+        #expect(reads == 0)
+        let task = try #require(f.model.coordinator.endCapture())
+        #expect(await waitFor { reads == 1 })
+        #expect(f.inserted == 0)
+        corrected.resolve(.success(()))
+        await task.value
+        #expect(f.inserted == 1)
     }
 
     @Test(arguments: [InsertionStatus.inserted, .pasteSent, .noTarget, .failed])
@@ -2637,6 +2431,123 @@ struct AppRegressionTests {
         return micOpened
     }
 
+    /// Échap de trop, pendant l'écoute ou la transcription : l'audio reste quelques minutes. Repris, il finit comme une dictée
+    /// ordinaire : transcrit, corrigé, gardé dans l'historique et collé, une seule fois.
+    @Test(arguments: [false, true])
+    func aCancelledDictationCanBeRecovered(whileTranscribing: Bool) async throws {
+        let gate = AsyncResult<Void>()
+        var audioFound: [Bool] = []
+        let f = try Fixture {
+            $0.makeCapture = { FakeAudio() }
+            $0.transcribe = { url, _ in
+                audioFound.append(FileManager.default.fileExists(atPath: url.path))
+                if whileTranscribing, audioFound.count == 1 { try await gate.value() }
+                return "Phrase de test."
+            }
+        }
+        defer { gate.resolve(.success(())); f.dispose() }
+        f.model.overlay.displaysPanel = false
+        let coordinator = f.model.coordinator
+        #expect(!coordinator.canRecoverCancelledDictation)
+        await coordinator.begin(.toggle)
+        if whileTranscribing {
+            let task = try #require(coordinator.endCapture())
+            #expect(await waitFor { audioFound.count == 1 })
+            coordinator.cancel()
+            gate.resolve(.success(()))
+            await task.value
+        } else {
+            coordinator.cancel()
+        }
+        #expect(coordinator.canRecoverCancelledDictation)
+        #expect(f.inserted == 0 && f.model.history.isEmpty)
+        #expect(await coordinator.recoverCancelledDictation())
+        #expect(audioFound.last == true)
+        #expect(f.insertedTexts == ["Phrase de test."])
+        #expect(f.model.history.map(\.insertionStatus) == [InsertionStatus.inserted.rawValue])
+        #expect(coordinator.phase == .idle)
+        #expect(!coordinator.canRecoverCancelledDictation)
+        #expect(await !coordinator.recoverCancelledDictation())
+    }
+
+    /// Une combinaison de touches ou un appui trop court ne se gardent pas, et n'effacent pas la dictée encore récupérable.
+    /// Supprimer tout l'historique l'emporte aussi.
+    @Test func onlyARealDictationReplacesTheRecoverableOne() async throws {
+        var last: FakeAudio?
+        let f = try Fixture { $0.makeCapture = { let audio = FakeAudio(); last = audio; return audio } }
+        defer { f.dispose() }
+        f.model.overlay.displaysPanel = false
+        let coordinator = f.model.coordinator
+        await coordinator.begin(.toggle)
+        coordinator.cancel()
+        let first = try #require(coordinator.cancelledAudio.kept).url
+        await coordinator.begin(.pushToTalk)
+        coordinator.abandonCapture()
+        await coordinator.begin(.toggle)
+        last?.duration = 0.1
+        coordinator.cancel()
+        #expect(coordinator.cancelledAudio.kept?.url == first)
+        await coordinator.begin(.toggle)
+        coordinator.cancel()
+        let second = try #require(coordinator.cancelledAudio.kept).url
+        #expect(second != first && !FileManager.default.fileExists(atPath: first.path))
+        f.model.deleteAllHistory()
+        #expect(!coordinator.canRecoverCancelledDictation && !FileManager.default.fileExists(atPath: second.path))
+    }
+
+    /// L'audio annulé ne s'attarde pas : effacé au bout du délai, et au lancement suivant si Wispad s'est fermé avant.
+    @Test func theCancelledAudioGoesAwayByItself() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-annulee-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let source = directory.appendingPathComponent("essai.wav")
+        try Data(repeating: 0, count: 128).write(to: source)
+        let brief = CancelledAudio(lifetime: 0.05)
+        brief.keep(source, duration: 2)
+        let expired = try #require(brief.kept).url
+        #expect(FileManager.default.fileExists(atPath: expired.path))
+        #expect(await waitFor { brief.kept == nil })
+        #expect(!FileManager.default.fileExists(atPath: expired.path))
+        let closed = CancelledAudio()
+        closed.keep(source, duration: 2)
+        let left = try #require(closed.kept).url
+        CancelledAudio().forget(in: directory)
+        #expect(!FileManager.default.fileExists(atPath: left.path))
+        #expect(FileManager.default.fileExists(atPath: source.path))
+    }
+
+    /// Base locale en panne : le texte se colle quand même, et la bulle dit qu'il manque à l'historique. Sans champ où aller,
+    /// la carte porte le seul exemplaire du texte. Annulée pendant le collage, elle ne laisse rien derrière elle.
+    @Test(arguments: [InsertionStatus.inserted, .noTarget, .cancelled])
+    func aFailingHistoryNeverHoldsTheText(status: InsertionStatus) async throws {
+        var pasted: [String] = []
+        var escape: () -> Void = {}
+        let f = try Fixture {
+            $0.insert = { text, _, _, _ in
+                pasted.append(text)
+                if status == .cancelled { escape() }
+                return status
+            }
+        }
+        defer { f.dispose() }
+        f.model.overlay.displaysPanel = false
+        var database: OpaquePointer?
+        try #require(sqlite3_open(f.directory.appendingPathComponent(AppIdentity.databaseName).path, &database) == SQLITE_OK)
+        defer { sqlite3_close(database) }
+        try #require(sqlite3_exec(database, "CREATE TRIGGER refus BEFORE INSERT ON dictations BEGIN SELECT RAISE(FAIL, 'essai'); END;",
+                                  nil, nil, nil) == SQLITE_OK)
+        let coordinator = f.model.coordinator
+        escape = { coordinator.cancel() }
+        await coordinator.begin(.toggle)
+        await coordinator.end()
+        #expect(pasted == ["Phrase de test."])
+        #expect(f.model.history.isEmpty && (f.model.statusBanner != nil) == (status != .cancelled))
+        #expect(coordinator.failureText == (status == .noTarget ? "Phrase de test." : nil))
+        #expect((coordinator.notice != nil) == status.delivered)
+        let audio = try #require(f.audio.url)
+        #expect(FileManager.default.fileExists(atPath: audio.path) == (status == .noTarget))
+    }
+
     @Test func escapeWhileListeningLeavesThePreviousDictationFinishing() async throws {
         let gate = AsyncResult<Void>()
         let f = try Fixture {
@@ -2712,37 +2623,31 @@ struct AppRegressionTests {
         #expect(coordinator.phase == .idle)
     }
 
-    @Test func statusMenuShowsStateThenTheUsefulActionThenScreens() async throws {
+    @Test func theStatusMenuFollowsTheDictationAndItsRelays() async throws {
         let f = try Fixture()
         defer { f.dispose() }
         f.model.overlay.displaysPanel = false
-        func titles() -> [String] { StatusMenu.items(model: f.model, target: nil).map(\.title) }
-        // Chaque entrée active appelle une méthode qui existe vraiment dans le délégué de l'app.
-        let delegate = AppDelegate()
-        for item in StatusMenu.items(model: f.model, target: delegate) {
-            guard let action = item.action else { continue }
-            #expect(delegate.responds(to: action), "\(item.title) : \(action)")
+        func items() -> [NSMenuItem] { StatusMenu.items(model: f.model, target: nil) }
+        func titles() -> [String] { items().map(\.title) }
+        // Chaque entrée active appelle une méthode qui existe vraiment.
+        for item in items() + items().compactMap(\.submenu).flatMap(\.items) {
+            guard let action = item.action, !item.hasSubmenu else { continue }
+            #expect(StatusItem.instancesRespond(to: action), "\(item.title) : \(action)")
         }
-        #expect(titles().first?.hasPrefix("● Prêt · double appui sur fn : mains libres") == true)
-        #expect(titles().contains("Dicter (mains libres)"))
-        #expect(titles().contains("Réglages…"))
-        // Aide et retours juste avant Quitter : pages GitHub dans le navigateur.
-        let bottom = StatusMenu.items(model: f.model, target: nil).suffix(5).map { $0.isSeparatorItem ? "—" : $0.title }
-        #expect(bottom == ["—", "Signaler un problème", "Proposer une idée", "—", "Quitter Wispad"])
-        #expect(!titles().contains { $0.hasPrefix("⇄") })
+        #expect(titles().contains("Dicter") && titles().contains("Réglages…"))
+        #expect(!titles().contains { $0.contains("en pause") })
         // Pendant l'écoute : terminer ou annuler.
         await f.model.coordinator.begin(.toggle)
-        #expect(titles().contains("Terminer la dictée"))
-        #expect(titles().contains("Annuler la dictée (Échap)"))
+        #expect(titles().contains("Terminer la dictée") && titles().contains("Annuler la dictée") && !titles().contains("Dicter"))
         f.model.coordinator.cancel()
         // Service en pause : le relais est dit, et on peut réessayer tout de suite.
-        f.model.health.record(ServiceHealth.deepSeek, succeeded: false)
-        f.model.health.record(ServiceHealth.deepSeek, succeeded: false)
-        #expect(titles().contains("⇄ DeepSeek en pause : correction via OpenAI \(CleanupModel.openAIFallback)"))
+        f.model.health.record(ServiceHealth.correction(.deepSeekCleanup), succeeded: false)
+        f.model.health.record(ServiceHealth.correction(.deepSeekCleanup), succeeded: false)
+        #expect(titles().contains("DeepSeek en pause : GPT-5.4 mini prend le relais"))
         #expect(titles().contains("Réessayer les services maintenant"))
         // Mot appris à tort : retiré d'un clic depuis le menu.
         f.model.learn(learnedTerms(["Seedance"]))
-        let remove = try #require(StatusMenu.items(model: f.model, target: nil).first { $0.title == "Retirer « Seedance » du dictionnaire" })
+        let remove = try #require(items().first { $0.title == "Retirer « Seedance » du dictionnaire" })
         #expect(remove.representedObject as? String == "Seedance")
         f.model.removeTerm(named: "Seedance")
         #expect(f.model.dictionary.isEmpty)
@@ -2758,14 +2663,36 @@ struct AppRegressionTests {
         }
         defer { f.dispose() }
         await f.model.coordinator.begin(.toggle)
-        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(await waitFor { order.contains("mute") })
         await f.model.coordinator.end()
         #expect(order == ["start", "mute", "restore", "stop"])
         order.removeAll()
         await f.model.coordinator.begin(.toggle)
-        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(await waitFor { order.contains("mute") })
         f.model.coordinator.cancel()
         #expect(order == ["start", "mute", "restore", "cancel"])
+    }
+
+    /// Fin de mot encore enregistrée après le relâchement : le son du Mac ne revient qu'une fois le micro fermé, sinon
+    /// il est transcrit avec la dictée.
+    @Test func macSoundStaysOffWhileTheVoiceTailIsRecorded() async throws {
+        var order: [String] = []
+        let f = try Fixture {
+            $0.muteOutput = { _, _ in order.append("mute") }
+            $0.restoreOutput = { order.append("restore") }
+            $0.playCue = { cue, _ in order.append("\(cue)") }
+        }
+        defer { f.dispose() }
+        f.model.overlay.displaysPanel = false
+        f.audio.needsVoiceTail = true
+        await f.model.coordinator.begin(.toggle)
+        #expect(await waitFor { order.contains("mute") })
+        let ending = f.model.coordinator.endCapture()
+        #expect(await waitFor { f.audio.tails == 1 })
+        #expect(f.audio.isRunning && order == ["start", "mute"])
+        f.audio.tailRelease.resolve(.success(()))
+        await ending?.value
+        #expect(order == ["start", "mute", "restore", "stop"])
     }
 
     @Test func relayAnnouncementBelongsToTheDictationThatUsedTheRelay() async throws {
@@ -2800,7 +2727,7 @@ struct AppRegressionTests {
         relayNext = true
         await coordinator.begin(.pushToTalk)
         await coordinator.end()
-        #expect(coordinator.notice == "DeepSeek ne répond pas : correction via OpenAI.")
+        #expect(coordinator.notice == "DeepSeek ne répond pas : OpenAI prend le relais.")
     }
 
     @Test func retryWaitsForTheDictationThatIsFinishing() async throws {
@@ -2856,33 +2783,16 @@ struct AppRegressionTests {
         defer { board.releaseGlobally() }
         let payload = Data(repeating: 42, count: 2_100_000)
         board.setData(payload, forType: .png)
-        let first = try #require(PasteboardTransaction(text: "dictation", pasteboard: board))
+        let keeper = ClipboardKeeper(board)
+        await keeper.save()
+        let first = try #require(keeper.lend("dictation"))
         first.restoreIfUnchanged()
         #expect(board.data(forType: .png) == payload)
-        let second = try #require(PasteboardTransaction(text: "dictation", pasteboard: board))
+        let second = try #require(keeper.lend("dictation"))
         board.clearContents()
         board.setString("new user copy", forType: .string)
         second.restoreIfUnchanged()
         #expect(board.string(forType: .string) == "new user copy")
-    }
-
-    @Test func menuBarIconIsASharpTemplateInBothStates() throws {
-        for listening in [false, true] {
-            let image = BrandIcon.menuBarImage(listening: listening)
-            #expect(image.isTemplate)
-            #expect(image.size == NSSize(width: 18, height: 18))
-        }
-        // Barres du spectre nettes : colonne pleine contre gouttière vide, en Retina (@2x) comme en @1x.
-        let retina = try menuBarAlpha(listening: false, scale: 2)
-        // Barre centrale (index 3 : x = 8,5…10 pt → pixels 17…19) encadrée par des gouttières vides (16 et 20).
-        #expect(retina(18, 18) > 250 && retina(16, 18) < 5 && retina(20, 18) < 5)
-        let standard = try menuBarAlpha(listening: false, scale: 1)
-        // Barre centrale en @1x (x = 8 pt) encadrée par des colonnes vides (7 et 9).
-        #expect(standard(8, 9) > 250 && standard(7, 9) < 5 && standard(9, 9) < 5)
-        // En écoute, la pilule est pleine et les barres du spectre y sont découpées (centre vide, fond de pilule plein).
-        let listening = try menuBarAlpha(listening: true, scale: 2)
-        #expect(retina(16, 18) < 5 && listening(16, 18) > 250)
-        #expect(retina(18, 18) > 250 && listening(18, 18) < 5)
     }
 }
 
@@ -2891,31 +2801,11 @@ private final class CopyBox: @unchecked Sendable {
     var texts: [String] = []
 }
 
-/// Format promis par une app qui ne le fournit pas : `data(forType:)` rend nil.
-private final class SilentProvider: NSObject, NSPasteboardItemDataProvider {
-    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {}
-}
-
 @MainActor
 struct InsertionFailureTests {
-    @Test func anUnreadableClipboardFormatDoesNotBlockThePaste() throws {
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("wispad-test-" + UUID().uuidString))
-        defer { pasteboard.releaseGlobally() }
-        let provider = SilentProvider()
-        let item = NSPasteboardItem()
-        item.setString("copie de l'utilisateur", forType: .string)
-        item.setDataProvider(provider, forTypes: [NSPasteboard.PasteboardType("com.example.fictif.promesse")])
-        pasteboard.clearContents()
-        pasteboard.writeObjects([item])
-        let transaction = try #require(PasteboardTransaction(text: "Texte dicté.", pasteboard: pasteboard))
-        #expect(transaction.skippedTypes == 1)
-        #expect(pasteboard.string(forType: .string) == "Texte dicté.")
-        // Ce qui était lisible revient après le collage.
-        transaction.restoreIfUnchanged()
-        #expect(pasteboard.string(forType: .string) == "copie de l'utilisateur")
-    }
-
-    @Test func aFailedPasteCopiesTheTextAndStillOffersTheButton() async throws {
+    /// Rien n'est copié d'office : ce que l'utilisateur avait dans son presse-papiers y reste. Le texte est dans la carte
+    /// et dans l'historique, et « Copier » le copie.
+    @Test func aFailedPasteKeepsTheUserClipboardAndOffersTheButton() async throws {
         let box = CopyBox()
         let f = try Fixture {
             $0.insert = { _, _, _, _ in .failed }
@@ -2925,9 +2815,12 @@ struct InsertionFailureTests {
         f.model.overlay.displaysPanel = false
         await f.model.coordinator.begin(.pushToTalk)
         await f.model.coordinator.end()
-        #expect(box.texts == ["Phrase de test."])
+        #expect(box.texts.isEmpty)
         #expect(f.model.coordinator.phase == .failure("Le texte n'est pas arrivé dans le champ"))
         #expect(f.model.coordinator.failureText == "Phrase de test.")
+        #expect(f.model.history.first?.finalText == "Phrase de test.")
+        f.model.coordinator.copyReadyText()
+        #expect(box.texts == ["Phrase de test."])
     }
 
     @Test func aSecureFieldIsNotCopied() async throws {
@@ -2959,7 +2852,7 @@ struct InsertionFailureTests {
         await coordinator.begin(.pushToTalk)
         await coordinator.end()
         coordinator.copyReadyText()
-        #expect(box.texts == ["Phrase de test.", "Phrase de test."])
+        #expect(box.texts == ["Phrase de test."])
         #expect(coordinator.phase == .failure("Copié"))
         #expect(coordinator.failureCopied)
         #expect(coordinator.failureText == nil)
@@ -3013,13 +2906,12 @@ struct InsertionFailureTests {
         f.model.overlay.displaysPanel = false
         await f.model.coordinator.begin(.pushToTalk)
         await f.model.coordinator.end()
-        let renderer = ImageRenderer(content: OverlayCluster(mode: .failure(DictationCoordinator.readyMessage(for: .noTarget)))
+        let renderer = ImageRenderer(content: BubbleContent(mode: .failure(DictationCoordinator.readyMessage(for: .noTarget)))
             .environment(f.model)
-            .environment(\.colorScheme, .dark)
-            .environment(\.overlayGlass, false))
+            .environment(\.colorScheme, .dark))
         renderer.scale = 2
         let image = try #require(renderer.nsImage)
-        #expect(image.size.height > OverlayLayout.pillHeight)
+        #expect(image.size.height > BubbleMetrics().height)
         #expect(image.size.height <= OverlayLayout.panelSize.height - 20)
         #expect(image.size.width <= OverlayLayout.panelSize.width - 40)
     }
@@ -3178,7 +3070,7 @@ struct PasteLastDictationTests {
         #expect(f.model.history.first?.insertionStatus == InsertionStatus.inserted.rawValue)
         #expect(f.model.history.first?.targetApp == "Éditeur de test")
         #expect(f.model.history.first?.targetBundle == "test.editeur")
-        #expect(box.texts == ["Phrase de test."])
+        #expect(box.texts.isEmpty)
     }
 
     @Test func aSuccessfulPasteEndsLikeADictation() async throws {
@@ -3225,7 +3117,7 @@ struct PasteLastDictationTests {
         #expect(f.model.history.first?.insertionStatus == InsertionStatus.pasteSent.rawValue)
     }
 
-    @Test func withoutAFieldTheShortcutCopiesAndShowsTheSameMessage() async throws {
+    @Test func withoutAFieldTheShortcutShowsTheSameMessage() async throws {
         let box = CopyBox()
         let f = try Fixture {
             $0.insert = { _, _, _, _ in .noTarget }
@@ -3242,7 +3134,7 @@ struct PasteLastDictationTests {
         #expect(coordinator.failureText == "Phrase de test.")
         #expect(coordinator.notice == nil)
         #expect(f.watches.isEmpty)
-        #expect(box.texts == ["Phrase de test.", "Phrase de test."])
+        #expect(box.texts.isEmpty)
         #expect(f.model.history.first?.insertionStatus == InsertionStatus.noTarget.rawValue)
         #expect(f.model.history.first?.targetApp == nil)
     }
@@ -3309,10 +3201,99 @@ struct PasteLastDictationTests {
     }
 }
 
-/// Enregistreur du raccourci dans Réglages, sans vrai clavier : les combinaisons arrivent comme du moniteur.
+/// Enregistreurs des raccourcis dans Réglages, sans vrai clavier : les combinaisons arrivent comme du moniteur.
 @MainActor
+@Suite(.serialized)
 struct PasteShortcutRecorderTests {
     private let ctrlOpt = ModifierMask.control | ModifierMask.option
+
+    // MARK: - Raccourci de dictée
+
+    @Test func theDictationShortcutTakesFunctionKeysRightModifiersAndCombinations() throws {
+        let f = try Fixture()
+        defer { f.dispose() }
+        let option = LoneModifier.rightOption
+        let accepted: [(Int, UInt64)] = [
+            (ChordMatcher.functionKeyCode, ModifierMask.function), (option.keyCode, option.mask), (96, ModifierMask.function),
+            (49, ModifierMask.option), (49, ModifierMask.function), (2, ModifierMask.control | ModifierMask.shift),
+        ]
+        for (keyCode, flags) in accepted {
+            f.model.startRecordingShortcut()
+            #expect(f.model.recordShortcut(keyCode: keyCode, flags: flags), "touche \(keyCode)")
+            #expect(f.model.settings.keyCode == keyCode)
+            #expect(f.model.settings.modifierFlags == flags)
+            #expect(!f.model.isRecordingShortcut)
+        }
+    }
+
+    /// Avant, la première touche tapée devenait le raccourci, Échap, Entrée ou une lettre comprises : elle était
+    /// ensuite avalée dans tout le Mac.
+    @Test func theDictationShortcutRefusesKeysPeopleType() throws {
+        let f = try Fixture()
+        defer { f.dispose() }
+        let before = f.model.settings
+        f.model.startRecordingShortcut()
+        // Entrée, Espace, A, ⇧A, tabulation, ← (que macOS marque toujours de fn).
+        for (keyCode, flags) in [(36, 0), (49, 0), (0, 0), (0, ModifierMask.shift), (48, 0), (123, ModifierMask.function)] as [(Int, UInt64)] {
+            #expect(!f.model.recordShortcut(keyCode: keyCode, flags: flags))
+            #expect(f.model.shortcutProblem == "Ajoute ⌃, ⌥ ou ⌘ : seule, cette touche écrirait un caractère.")
+        }
+        #expect(!f.model.recordShortcut(keyCode: 8, flags: ModifierMask.command))
+        #expect(f.model.shortcutProblem == "⌘ C est déjà pris : copier.")
+        #expect(!f.model.recordShortcut(keyCode: PasteShortcut.vKeyCode, flags: ctrlOpt))
+        #expect(f.model.shortcutProblem == "⌃ ⌥ V est déjà le raccourci de « Coller la dernière dictée ».")
+        #expect(f.model.isRecordingShortcut)
+        #expect(f.model.settings == before)
+        // Échap annule, sans rien changer.
+        #expect(!f.model.recordShortcut(keyCode: HotkeyLogic.escapeKeyCode, flags: 0))
+        #expect(!f.model.isRecordingShortcut)
+        #expect(f.model.shortcutProblem == nil)
+        #expect(f.model.settings == before)
+    }
+
+    /// L'enregistrement ne survit ni à Wispad mis au second plan, ni à la fenêtre quittée, ni à un autre écran.
+    @Test func recordingStopsAsSoonAsWispadLosesTheKeyboard() async throws {
+        let f = try Fixture()
+        defer { f.dispose() }
+        let before = f.model.settings
+        let leaving: [(String, @MainActor () -> Void)] = [
+            ("autre app", { NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil) }),
+            ("autre fenêtre", { NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: nil) }),
+            ("autre écran", { f.model.open(.main(.dictations)) }),
+        ]
+        for (name, leave) in leaving {
+            for paste in [false, true] {
+                f.model.open(.settings(.dictation))
+                if paste { f.model.startRecordingPasteShortcut() } else { f.model.startRecordingShortcut() }
+                #expect(f.model.isRecordingShortcut == !paste && f.model.isRecordingPasteShortcut == paste)
+                leave()
+                #expect(await waitFor { !f.model.isRecordingShortcut && !f.model.isRecordingPasteShortcut }, "\(name)")
+                // Une touche tapée ensuite ne devient rien.
+                f.model.shortcutTyped(.init(keyCode: 11, flags: ctrlOpt))
+            }
+        }
+        #expect(f.model.settings.keyCode == before.keyCode && f.model.settings.pasteLastShortcut == before.pasteLastShortcut)
+    }
+
+    /// fn arrive de l'écoute du clavier, qui l'avale : elle vaut pour la dictée et se refuse pour l'autre raccourci.
+    @Test func functionTypedWhileRecordingGoesToTheRightShortcut() throws {
+        let f = try Fixture()
+        defer { f.dispose() }
+        f.model.settings.keyCode = 49
+        f.model.settings.modifierFlags = ModifierMask.option
+        let function = ShortcutCapture.Typed(keyCode: ChordMatcher.functionKeyCode, flags: ModifierMask.function)
+        f.model.startRecordingPasteShortcut()
+        f.model.shortcutTyped(function)
+        #expect(f.model.pasteShortcutProblem == "fn est réservée à la dictée : choisis une combinaison sans fn.")
+        #expect(f.model.settings.keyCode == 49)
+        f.model.startRecordingShortcut()
+        #expect(!f.model.isRecordingPasteShortcut)
+        f.model.shortcutTyped(function)
+        #expect(f.model.settings.keyCode == ChordMatcher.functionKeyCode)
+        #expect(!f.model.isRecordingShortcut)
+    }
+
+    // MARK: - « Coller la dernière dictée »
 
     @Test func aFreeCombinationIsSavedAndEndsTheRecording() throws {
         let f = try Fixture()

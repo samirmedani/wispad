@@ -38,12 +38,8 @@ extension HistoryStoreRobustness {
             ("updateAudio", false, "UPDATE dictations SET audio_path = ?, audio_expires_at = ? WHERE id = ?;"),
             ("deleteDictation", false, "DELETE FROM dictations WHERE id = ?;"),
             ("dictionary()", true, """
-                SELECT id, term, created_at, origin, judge_provider, judge_model, confirmed_at
+                SELECT id, term, created_at, origin, judge_provider, judge_model, heard, source
                 FROM dictionary ORDER BY term COLLATE NOCASE;
-                """),
-            ("confirmLearnedTerm", false, """
-                UPDATE dictionary SET confirmed_at = ?
-                WHERE term = ? AND origin IN ('jev', 'model') AND confirmed_at IS NULL;
                 """),
             ("deleteTerm", false, "DELETE FROM dictionary WHERE id = ?;"),
         ]

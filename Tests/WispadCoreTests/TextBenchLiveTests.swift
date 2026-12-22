@@ -368,7 +368,7 @@ final class TextBenchLiveTests: XCTestCase {
 
     // MARK: - Étape mots
 
-    /// Vote des écoutes, compilé seulement dans un arbre qui a Sources/WispadCore/ListeningVote.swift : text-bench.sh
+    /// Vote des écoutes, compilé seulement dans un arbre qui a le fichier ListeningVote.swift : text-bench.sh
     /// pose alors ce drapeau. Une base plus ancienne compile le même harnais sans lui.
     #if WISPAD_VOTE_DES_ECOUTES
     static let listeningVote = true

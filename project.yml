@@ -15,6 +15,9 @@ targets:
     productName: Wispad
     sources:
       - path: Sources/Wispad
+      # Licences de ce que l'app contient ou télécharge : elles doivent accompagner chaque copie.
+      - path: THIRD-PARTY-NOTICES.md
+        buildPhase: resources
     # Signature : Signing.xcconfig (locale par défaut), complété par Signing.local.xcconfig s'il existe.
     configFiles:
       Debug: Signing.xcconfig
@@ -22,6 +25,8 @@ targets:
     dependencies:
       - package: Wispad
         product: WispadCore
+      - package: Wispad
+        product: LocalVoice
     postBuildScripts:
       # Commit de la version, lu par la barre latérale (BuildStatus) ; avant la signature de l'app.
       - name: Commit de la version
@@ -29,26 +34,48 @@ targets:
         basedOnDependencyAnalysis: false
         inputFiles:
           - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+      # Textes français de l'app : Xcode n'écrit que les traductions.
+      - name: Textes français
+        script: "\"$SRCROOT/scripts/french-strings.py\" \"$SRCROOT\"/Sources/Wispad/*.xcstrings \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\""
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yatofix.wispad
         PRODUCT_NAME: Wispad
+        # AppIcon.icon (Icon Composer) : Xcode en tire aussi les images de macOS 14 et 15. AccentColor : contrôles de
+        # macOS. Les deux sortent de design/marque.py.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "0.9.11"
-        CURRENT_PROJECT_VERSION: "104"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "105"
         SWIFT_VERSION: "6.0"
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         CODE_SIGN_STYLE: Automatic
-        ENABLE_HARDENED_RUNTIME: YES
         ENABLE_APP_SANDBOX: NO
         GENERATE_INFOPLIST_FILE: YES
+        # Langue d'un Mac qui n'est réglé ni en français ni en anglais. Xcode y mettrait celle du code (developmentLanguage).
+        DEVELOPMENT_LANGUAGE: en
         INFOPLIST_FILE: Sources/Wispad/Info.plist
         CODE_SIGN_ENTITLEMENTS: Sources/Wispad/Wispad.entitlements
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
         SWIFT_EMIT_LOC_STRINGS: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        # Traductions en format compact : 40 % de moins que le texte UTF-16 que Xcode écrit d'origine.
+        STRINGS_FILE_OUTPUT_ENCODING: binary
         # scripts/build-commit.sh lit le dépôt git (hors des fichiers déclarés de la phase).
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        Debug:
+          # « Wispad Dev » : un autre identifiant, donc ses propres autorisations, réglages et données (AppIdentity). Il
+          # s'ouvre à côté de l'app installée sans y toucher. scripts/dev.sh --install reprend l'identité de l'app.
+          PRODUCT_BUNDLE_IDENTIFIER: com.yatofix.wispad.dev
+          WRAPPER_NAME: Wispad Dev.app
+        Release:
+          # Sans ce réglage, Xcode ajoute get-task-allow : tout programme pourrait lire la mémoire de l'app, clés comprises.
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+          # Code que rien n'appelle, noms exportés que personne ne lit : ils n'alourdissent que l'app.
+          DEAD_CODE_STRIPPING: YES
+          LD_EXPORT_SYMBOLS: NO
 schemes:
   Wispad:
     build:

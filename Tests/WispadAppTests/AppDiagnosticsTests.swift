@@ -39,8 +39,8 @@ struct AppDiagnosticsTests {
         defer { fixture.dispose() }
         let model = try #require(fixture.model)
         model.statusBanner = "status-secret-sentinel"
-        model.keyMessages["xai"] = "validation-secret-sentinel"
-        model.keyDrafts["xai"] = "draft-secret-sentinel"
+        model.keysMessage = "validation-secret-sentinel"
+        model.newKeyDraft = "draft-secret-sentinel"
         model.coordinator.phase = .failure("error-secret-sentinel")
         model.coordinator.failureText = "failure-secret-sentinel"
         model.history = [DictationRecord(
@@ -100,17 +100,15 @@ struct AppDiagnosticsTests {
         #expect(report.attempts.allSatisfy { $0.calls.count == 32 })
     }
 
-    @Test func localExportReadsTechnicalTracesAndProducesJSON() async throws {
+    @Test func theReportReadsTechnicalTracesAndProducesJSON() async throws {
         let fixture = try DiagnosticsFixture()
         defer { fixture.dispose() }
         fixture.model.microphoneStatus = .denied
         try fixture.model.store.saveTrace(DictationTrace(
             origin: .hold, timings: DictationTimings(microphoneMs: 90), outcome: .microphoneDenied
         ))
-        let destination = fixture.directory.appendingPathComponent("report.json")
-        try await AppDiagnostics.export(snapshot: AppDiagnostics.snapshot(model: fixture.model),
-                                        store: fixture.model.store, to: destination)
-        let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: destination)) as? [String: Any])
+        let report = await AppDiagnostics.report(snapshot: AppDiagnostics.snapshot(model: fixture.model), store: fixture.model.store)
+        let object = try #require(JSONSerialization.jsonObject(with: AppDiagnostics.encodedData(report)) as? [String: Any])
         let attempts = try #require(object["attempts"] as? [[String: Any]])
         #expect(attempts.count == 1)
         #expect(attempts.first?["outcome"] as? String == "microphoneDenied")
@@ -130,7 +128,7 @@ struct AppDiagnosticsTests {
     }
 
     @Test func keyboardSnapshotDoesNotStartListening() {
-        let tap = KeyboardTap(deliver: { _ in }, unavailable: {})
+        let tap = KeyboardTap(deliver: { _ in })
         tap.update { $0.capturing = true; $0.pending = true; $0.recording = true }
         let state = tap.diagnosticState
         #expect(state.listening == .notStarted)
@@ -146,7 +144,7 @@ struct AppDiagnosticsTests {
         defer { fixture.dispose() }
         let model = try #require(fixture.model)
         model.statusBanner = "status-secret-sentinel"
-        model.keyDrafts["xai"] = "draft-secret-sentinel"
+        model.newKeyDraft = "draft-secret-sentinel"
         model.coordinator.failureText = "failure-secret-sentinel"
         try model.store.insert(DictationRecord(
             id: "history-id-secret-sentinel", finalText: "text-secret-sentinel", rawText: "raw-secret-sentinel",
@@ -236,7 +234,7 @@ struct AppDiagnosticsTests {
             "Ne change rien sur ce Mac sans mon accord",
             "gh issue list --repo samirmedani/wispad --state all",
             "Version de Wispad : 0.7.7 · 1e861a2. Version de macOS : macOS 26.0.1.",
-            "Fournisseur de transcription : xAI. Type de Mac : Apple Silicon.",
+            "Moteur de voix : xAI. Type de Mac : Apple Silicon.",
             "Anonymise tout", "chemins personnels",
             "gh issue create --repo samirmedani/wispad",
             context.bugReportURL.absoluteString

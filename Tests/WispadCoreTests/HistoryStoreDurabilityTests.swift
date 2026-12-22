@@ -134,13 +134,11 @@ extension HistoryStoreRobustness {
         }
 
         /// Migrations rejouées sur une base déjà migrée : rien ne change, lancement après lancement (schéma, marqueurs,
-        /// données, date de début du suivi des bascules).
+        /// données).
         @Test func reopeningAMigratedDatabaseChangesNothing() throws {
             try HistoryStoreFixture.withDatabase { path in
-                let started: Date
                 do {
                     let store = try HistoryStore(path: path)
-                    started = store.fallbackTrackingStartedAt
                     try store.insert(HistoryStoreFixture.record("dictee"))
                     try store.saveTrace(DictationTrace(
                         id: "trace", dictationID: "dictee", createdAt: HistoryStoreFixture.baseline, origin: .hold,
@@ -163,9 +161,7 @@ extension HistoryStoreRobustness {
                     ].map { file.strings($0) ?? ["illisible"] }
                 }
                 let before = snapshot()
-                for _ in 0..<3 {
-                    #expect(try HistoryStore(path: path).fallbackTrackingStartedAt == started)
-                }
+                for _ in 0..<3 { _ = try HistoryStore(path: path) }
                 #expect(snapshot() == before)
             }
         }

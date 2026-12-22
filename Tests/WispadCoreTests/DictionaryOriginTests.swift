@@ -89,7 +89,6 @@ struct DictionaryOriginTests {
                 "Vercel": .user, "Seedance": .learned(Self.jev), "Cloudflare": .learned(Self.deepSeek),
                 "OpenRouter": .learned(openAI), "Supabase": .unknown
             ])
-            #expect(entries.allSatisfy { $0.confirmedAt == nil })
         }
     }
 
@@ -110,116 +109,35 @@ struct DictionaryOriginTests {
         }
     }
 
-    @Test func keepingALearnedWordNotesItWithoutChangingItsOrigin() throws {
-        try withDatabase { path in
-            let store = try HistoryStore(path: path)
-            try store.addTerm("Seedance", origin: .learned(Self.jev))
-            try store.addTerm("Vercel", origin: .user)
-            try store.addTerm("Supabase")
-            for term in ["seedance", "Vercel", "Supabase", "Absent"] { try store.confirmLearnedTerm(term) }
-            let entries = try HistoryStore(path: path).dictionary()
-            let seedance = try #require(entries.first { $0.term == "Seedance" })
-            #expect(seedance.origin == .learned(Self.jev))
-            #expect(entries.filter { $0.confirmedAt != nil }.map(\.term) == ["Seedance"])
-            // Une seconde confirmation garde la date de la première.
-            try store.confirmLearnedTerm("Seedance")
-            #expect(try store.dictionary().first { $0.term == "Seedance" }?.confirmedAt == seedance.confirmedAt)
-        }
-    }
-
-    @Test func filterSeparatesWordsAddedByHandFromLearnedOnes() {
-        let entries = [
-            DictionaryEntry(term: "Vercel", origin: .user),
-            DictionaryEntry(term: "Seedance", origin: .learned(Self.jev)),
-            DictionaryEntry(term: "Cloudflare", origin: .learned(Self.deepSeek), confirmedAt: Date()),
-            DictionaryEntry(term: "Supabase", origin: .unknown)
-        ]
-        func terms(_ filter: DictionaryFilter) -> [String] { entries.filter(filter.includes).map(\.term) }
-        #expect(terms(.all) == ["Vercel", "Seedance", "Cloudflare", "Supabase"])
-        #expect(terms(.addedByUser) == ["Vercel"])
-        // Gardé par « Oui », un mot appris le reste ; une origine inconnue a son propre filtre.
-        #expect(terms(.learned) == ["Seedance", "Cloudflare"])
-        #expect(terms(.unknown) == ["Supabase"])
-    }
-
-    @Test func dictionarySearchCombinesOriginAndCalendarPeriod() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
-        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 13, hour: 14)))
-        let boundary = try #require(DictionaryPeriod.days7.startDate(now: now, calendar: calendar))
-        #expect(calendar.component(.day, from: boundary) == 7)
-        #expect(calendar.component(.hour, from: boundary) == 0)
-        let entries = [
-            DictionaryEntry(id: "recent", term: "Étoile", createdAt: boundary, origin: .learned(Self.jev)),
-            DictionaryEntry(id: "older", term: "Étoile ancienne", createdAt: boundary.addingTimeInterval(-1), origin: .learned(Self.jev)),
-            DictionaryEntry(id: "manual", term: "Étoile manuelle", createdAt: now, origin: .user),
-            DictionaryEntry(id: "other", term: "Nuage", createdAt: now, origin: .learned(Self.deepSeek)),
-            DictionaryEntry(id: "unknown", term: "Étoile inconnue", createdAt: now, origin: .unknown)
-        ]
-        let recent = DictionaryFilter.learned.matchingEntries(in: entries, period: .days7, search: "  ETOILE  ", now: now, calendar: calendar)
-        #expect(recent.map(\.id) == ["recent"])
-        let allDates = DictionaryFilter.learned.matchingEntries(in: entries, period: .all, search: "étoile", now: now, calendar: calendar)
-        #expect(allDates.map(\.id) == ["recent", "older"])
-        let allOrigins = DictionaryFilter.all.matchingEntries(in: entries, period: .days7, search: "étoile", now: now, calendar: calendar)
-        #expect(allOrigins.map(\.id) == ["unknown", "manual", "recent"])
-        #expect(DictionaryFilter.unknown.matchingEntries(in: entries, period: .all, search: "absent").isEmpty)
-        #expect(DictionaryFilter.all.matchingEntries(in: entries, period: .all, search: " \n ").count == entries.count)
-        let monthStart = try #require(DictionaryPeriod.days30.startDate(now: now, calendar: calendar))
-        #expect(calendar.dateComponents([.month, .day], from: monthStart) == DateComponents(month: 9, day: 14))
-    }
-
-    @Test func phrasesAreClassifiedWithoutTruncation() throws {
-        #expect(DictionaryKind.classify("OpenAI") == .word)
-        #expect(DictionaryKind.classify("l’API") == .word)
-        #expect(DictionaryKind.classify("Visual Studio Code") == .phrase)
-        #expect(DictionaryKind.classify("Première ligne\nSeconde ligne") == .phrase)
+    @Test func longPhrasesAreKeptWhole() throws {
         let phrase = String(repeating: "Un exemple synthétique pour vérifier les longues expressions. ", count: 100)
         try withDatabase { path in
             let store = try HistoryStore(path: path)
             try store.addTerm(phrase, origin: .user)
             let entry = try #require(try store.dictionary().first)
             #expect(entry.term == phrase.trimmingCharacters(in: .whitespacesAndNewlines))
-            #expect(DictionaryKind.phrase.includes(entry))
-            #expect(!DictionaryKind.word.includes(entry))
         }
     }
 
     // MARK: - Juge
 
-    private static func speech(deepSeek: Bool = true, openAI: Bool = true, voice: ProviderID = .xai, jev: Bool = false) -> SpeechRequest {
+    private static func speech(deepSeek: Bool = true, openAI: Bool = true, voice: ProviderID = .xai) -> SpeechRequest {
         SpeechRequest(provider: voice, liveModel: "fixture", fileModel: "fixture", apiKey: "fixture-voice",
                       language: .french, keyterms: [], prompt: "", cleanupKey: deepSeek ? "fixture-ds" : nil,
-                      fallbackKey: openAI ? "fixture-oa" : nil, judgeKey: jev ? "fixture-jev" : nil)
+                      fallbackKey: openAI ? "fixture-oa" : nil)
     }
 
-    /// Jugement avec une note de Jev fixe (nil : Jev sans réponse) et un modèle de correction simulé.
-    private static func judge(_ candidates: [CorrectionLearner.Candidate] = sidance, scores: [Double]?,
-                              speech: SpeechRequest, stub: ModelStub) async -> TermJudgement {
-        await TermJudge.judge(candidates, dictated: "J'ai testé Sidance avec open router.", speech: speech, scoreRequest: { _, _, _ in
-            (scores, UsageEvent(api: .typesafeJudge, model: "jev-fixture", costUSD: 0, succeeded: scores != nil))
-        }, transport: { try await stub.request($0) })
+    private static func judge(_ candidates: [CorrectionLearner.Candidate] = sidance, speech: SpeechRequest?, stub: ModelStub) async -> TermJudgement {
+        await TermJudge.judge(candidates, dictated: "J'ai testé Sidance avec open router.", speech: speech,
+                              transport: { try await stub.request($0) })
     }
 
-    /// Jev tranche un cas net : le mot porte TypeSafe et le modèle que la réponse de Jev annonce.
-    @Test func clearJevVerdictRecordsJevAndTheModelItAnnounced() async {
-        let stub = ModelStub()
-        let reply = Data(#"{"model":"jev-1.13.0","answers":{"c0":{"type":"noul","noul":0.93}},"usage":{"input_tokens":400}}"#.utf8)
-        let judgement = await TermJudge.judge(Self.sidance, dictated: "J'ai testé Sidance.", speech: Self.speech(jev: true), scoreRequest: {
-            await JevJudge.scores($0, dictated: $1, key: $2) { request in
-                (reply, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-            }
-        }, transport: { try await stub.request($0) })
-        #expect(judgement.kept == [LearnedTerm(term: "Seedance", judge: DictionaryJudge(kind: .jev, provider: "TypeSafe", model: "jev-1.13.0"))])
-        // Note nette : le modèle de correction n'est pas appelé.
-        #expect(await stub.hosts.isEmpty)
-    }
-
-    /// Sans Jev, le modèle de correction tranche : le mot porte le fournisseur et le modèle de la route qui a
+    /// Le service de relecture tranche : le mot porte le fournisseur et le modèle de la route qui a
     /// répondu, qui suivent les clés enregistrées et le fournisseur de voix.
     @Test func modelVerdictRecordsTheRouteThatAnswered() async {
         func judge(_ speech: SpeechRequest, failing: Set<String> = []) async -> (judges: [DictionaryJudge], hosts: [String]) {
             let stub = ModelStub(failing: failing)
-            let judgement = await Self.judge(scores: nil, speech: speech, stub: stub)
+            let judgement = await Self.judge(speech: speech, stub: stub)
             return (judgement.kept.map(\.judge), await stub.hosts)
         }
         let primary = await judge(Self.speech())
@@ -237,22 +155,18 @@ struct DictionaryOriginTests {
         let openAIVoice = await judge(Self.speech(deepSeek: false, openAI: false, voice: .openAI))
         #expect(openAIVoice.judges == [DictionaryJudge(kind: .correctionModel, provider: "OpenAI", model: ProviderID.openAI.defaultCleanupModel)])
 
-        // Personne ne répond : rien n'est appris.
+        // Personne ne répond : ce Mac tranche.
         let silent = await judge(Self.speech(), failing: ["api.deepseek.com", "api.openai.com"])
-        #expect(silent.judges.isEmpty)
+        #expect(silent.judges == [LocalTermJudge.judge])
+        #expect(silent.hosts == ["api.deepseek.com", "api.openai.com"])
     }
 
-    /// Chaque mot garde son propre juge : Jev pour une note nette, le modèle de correction pour un cas douteux qu'il
-    /// approuve ; s'il ne répond pas, la note de Jev suffit et Jev reste le juge.
-    @Test func eachWordKeepsTheJudgeThatDecidedIt() async {
-        let words = Self.sidance + [CorrectionLearner.Candidate(heard: "open router", corrected: "OpenRouter")]
-        let mixed = await Self.judge(words, scores: [0.93, 0.6], speech: Self.speech(jev: true),
-                                     stub: ModelStub(content: #"{"garder": ["OpenRouter"]}"#))
-        #expect(mixed.kept == [LearnedTerm(term: "Seedance", judge: Self.jev), LearnedTerm(term: "OpenRouter", judge: Self.deepSeek)])
-
-        let silent = await Self.judge(words, scores: [0.93, 0.75], speech: Self.speech(jev: true),
-                                      stub: ModelStub(failing: ["api.deepseek.com", "api.openai.com"]))
-        #expect(silent.kept == [LearnedTerm(term: "Seedance", judge: Self.jev), LearnedTerm(term: "OpenRouter", judge: Self.jev)])
+    /// Relecture coupée : le mot est jugé ici, sans qu'aucune phrase parte en ligne.
+    @Test func withoutProofreadingThisMacJudgesAlone() async {
+        let stub = ModelStub()
+        let judgement = await Self.judge(speech: nil, stub: stub)
+        #expect(judgement == TermJudgement(kept: [LearnedTerm(term: "Seedance", judge: LocalTermJudge.judge)]))
+        #expect(await stub.hosts.isEmpty)
     }
 
     // MARK: - Outils

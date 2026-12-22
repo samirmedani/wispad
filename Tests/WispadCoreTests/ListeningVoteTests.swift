@@ -83,7 +83,8 @@ struct SpokenAbbreviationsTests {
     @Test func otherUsesStay() {
         for text in ["Il a noté la v. 2 du fichier.", "Signé Victor V. demain.", "La lettre v. Puis la suite.",
                      "It was Apple v. Google in the end, you know.", "Le niveau v.2 est prêt.", "On garde le prév. pour lundi.",
-                     "Appuie sur la touche v pour coller.", "C'est un pull à col en v bleu.", "Ça redirige vers le site v de Paul."] {
+                     "Appuie sur la touche v pour coller.", "C'est un pull à col en v bleu.", "Ça redirige vers le site v de Paul.",
+                     "La fonction v retourne trois.", "Le vecteur v est nul.", "Donne à la variable v une autre valeur."] {
             #expect(SpokenAbbreviations.restore(text) == text, "\(text)")
         }
     }

@@ -10,7 +10,7 @@ struct ParagraphPolicyTests {
     func longDictationGetsTheParagraphRuleLast(language: DictationLanguage) {
         let request = CorrectionRequest(transcript: Self.long, language: language)
         let system = CorrectionPrompt.system(for: request)
-        let marker = language == .english ? "Paragraphs `on`:" : "Paragraphes `oui` :"
+        let marker = language == .english ? "- paragraphs=on: a blank line at each change of topic" : "- paragraphes=oui : une ligne vide à chaque changement de sujet"
         #expect(system.contains(marker))
         let user = CorrectionPrompt.userText(request)
         #expect(user.contains(language == .english ? "paragraphs=on" : "paragraphes=oui"))
@@ -21,7 +21,7 @@ struct ParagraphPolicyTests {
         let user = CorrectionPrompt.userText(request)
         #expect(user.contains("paragraphes=non"))
         #expect(!user.contains("paragraphes=oui"))
-        #expect(CorrectionPrompt.system(for: request).contains("`paragraphes=non` : pas de coupure ajoutée"))
+        #expect(CorrectionPrompt.system(for: request).contains("paragraphes=non : n'ajoute aucune coupure."))
     }
 
     @Test(arguments: [true, false])

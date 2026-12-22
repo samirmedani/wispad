@@ -9,11 +9,18 @@ struct DedicatedVaultKeysTests {
         #expect(APIKeys.Vault.names(for: ProviderID.openAI.rawValue) == ["WISPAD_OPENAI_API_KEY"])
         #expect(APIKeys.Vault.names(for: CleanupModel.deepSeekAccount) == ["WISPAD_DEEPSEEK_API_KEY"])
         #expect(APIKeys.Vault.names(for: CleanupModel.anthropicAccount) == ["WISPAD_ANTHROPIC_API_KEY"])
-        #expect(APIKeys.accounts.contains(CleanupModel.anthropicAccount))
+        #expect(APIKeys.Vault.names(for: CleanupModel.openRouterAccount) == ["WISPAD_OPENROUTER_API_KEY"])
+        #expect(APIKeys.Vault.names(for: CleanupModel.groqAccount) == ["WISPAD_GROQ_API_KEY"])
+        #expect(APIKeys.accounts == ["xai", "openai", "deepseek", "anthropic", "openrouter", "groq", APIKeys.xaiManagement])
+        #expect(APIKeys.accounts.allSatisfy { !APIKeys.purpose($0).isEmpty && APIKeys.title($0) != $0 })
     }
 
-    @MainActor @Test func anthropicKeysAreCheckedOnTheFreeModelList() {
+    /// OpenRouter donne sa liste de modèles sans clé : la sienne se vérifie ailleurs.
+    @MainActor @Test func keysAreCheckedOnAFreeAddressThatCanRefuseThem() {
         #expect(AppModel.validationURL(for: CleanupModel.anthropicAccount) == AnthropicAPI.modelsURL)
+        #expect(AppModel.validationURL(for: CleanupModel.openRouterAccount)?.path == "/api/v1/key")
+        #expect(AppModel.validationURL(for: CleanupModel.groqAccount)?.path == "/openai/v1/models")
+        #expect(AppModel.validationURL(for: ProviderID.xai.rawValue) == ProviderID.xai.keyValidationURL)
     }
 
     @Test func vaultCommandIsOnlyUsedWhenConfigured() throws {

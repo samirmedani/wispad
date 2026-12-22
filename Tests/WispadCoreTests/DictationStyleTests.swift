@@ -31,8 +31,11 @@ struct SelectionCommandTests {
 
 struct DictationToneTests {
     @Test func naturalAndCasualHaveDistinctWrittenContracts() {
-        #expect(DictationTone.natural.instructions(english: false).contains("négation certaine"))
-        #expect(!DictationTone.casual.instructions(english: false).contains("Français écrit naturel"))
+        // Le « ne » complète une négation dite ; jamais une négation de plus.
+        #expect(sentPrompt().contains("- ton=naturel : français écrit fluide, avec « il faut », « il y a », « il n'y a pas » et le « ne » d'une négation déjà dite"))
+        #expect(sentPrompt().contains("la négation sans « ne »"))
+        #expect(sentPrompt().contains("N'ajoute aucune information ni aucune négation."))
+        #expect(sentPrompt(.english).contains("Add no information and no negation."))
 
         var request = CorrectionRequest(transcript: "la porte ferme pas")
         let naturalSystem = CorrectionPrompt.system(for: request)

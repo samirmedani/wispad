@@ -8,20 +8,21 @@ import Testing
 @MainActor
 struct HelpPagesTests {
     @Test func settingsOfferThreeLinksToGitHub() {
-        #expect(SettingsPresentation.helpTitle == "Aide et retours")
         #expect(HelpPage.allCases.map(\.title) == ["Signaler un problème", "Proposer une idée", "Poser une question"])
         #expect(HelpPage.reportProblem.url.absoluteString.hasPrefix("https://github.com/samirmedani/wispad/issues/new?template=bug.yml&"))
         #expect(HelpPage.proposeIdea.url == FeedbackLinks.ideasURL)
         #expect(HelpPage.askQuestion.url == FeedbackLinks.questionsURL)
     }
 
-    /// Menu Aide : signaler un problème et proposer une idée, chacun relié à une méthode du délégué de l'app.
-    @Test func helpMenuOffersTheBugReportAndTheIdea() throws {
-        let help = MainMenu.helpMenu()
+    /// Menu Aide : le site, le ticket de bug et l'idée, chacun relié à une méthode du délégué de l'app.
+    @Test func helpMenuOffersTheSiteTheBugReportAndTheIdea() throws {
+        let help = MainMenu.help()
         #expect(help.title == "Aide")
-        #expect(help.items.map(\.title) == ["Signaler un problème", "Proposer une idée"])
+        let items = help.items.filter { !$0.isSeparatorItem }
+        #expect(items.map(\.title) == ["Site de Wispad", "Signaler un problème", "Proposer une idée"])
+        #expect(FeedbackLinks.websiteURL.absoluteString == "https://yatofix.com/wispad")
         let delegate = AppDelegate()
-        for item in help.items {
+        for item in items {
             let action = try #require(item.action)
             #expect(delegate.responds(to: action), "\(item.title)")
         }

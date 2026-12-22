@@ -399,7 +399,7 @@ struct HotkeyReliabilityTests {
         keyboard.advance(to: 1_300)
         keyboard.release(fnUp(1_300))
         #expect(keyboard.effects.isEmpty)
-        #expect(keyboard.captured == [fn])
+        #expect(keyboard.typedFunction)
         #expect(!keyboard.logic.chordDown)
         // Enregistrement terminé : le premier maintien dicte.
         keyboard.config = HotkeyConfig()
@@ -416,7 +416,7 @@ struct HotkeyReliabilityTests {
         // Modifier cliqué pendant le maintien : fn relâchée est enregistrée et termine la dictée.
         keyboard.config.recording = true
         keyboard.release(fnUp(2_000))
-        #expect(keyboard.captured == [fn])
+        #expect(keyboard.typedFunction)
         #expect(keyboard.effects == [.startPushToTalk, .stopPushToTalk])
         #expect(!keyboard.logic.chordDown)
     }
@@ -426,9 +426,11 @@ struct HotkeyReliabilityTests {
         keyboard.press(fnDown(1_000))
         keyboard.advance(to: 1_200)
         keyboard.config.recording = true
-        let recorded = keyboard.see(key(.down, f5, fKey, at: 1_500))
-        #expect(recorded.swallow)
-        #expect(keyboard.captured == [f5])
+        // Plus d'une seconde après l'appui : avant, ce serait une combinaison, et la dictée serait abandonnée.
+        // La touche passe à la fenêtre de Wispad, qui l'enregistre.
+        let recorded = keyboard.see(key(.down, f5, fKey, at: 2_500))
+        #expect(!recorded.swallow)
+        #expect(!keyboard.typedFunction)
         #expect(keyboard.effects == [.startPushToTalk, .stopPushToTalk])
     }
 
@@ -454,8 +456,7 @@ struct HotkeyReliabilityTests {
         keyboard.release(fnUp(1_250))
         // Réglages › Raccourci › Modifier pendant la dictée mains libres, puis F5.
         keyboard.config.recording = true
-        #expect(keyboard.see(key(.down, f5, fKey, at: 3_000)).swallow)
-        #expect(keyboard.captured == [f5])
+        #expect(!keyboard.see(key(.down, f5, fKey, at: 3_000)).swallow)
         keyboard.config = HotkeyConfig(keyCode: f5, modifierFlags: fKey)
         _ = keyboard.see(key(.up, f5, fKey, at: 3_080))
         #expect(keyboard.effects == [.startToggle])
@@ -473,7 +474,7 @@ struct HotkeyReliabilityTests {
         keyboard.config.recording = true
         keyboard.press(fnDown(3_000))
         keyboard.release(fnUp(3_100))
-        #expect(keyboard.captured == [fn])
+        #expect(keyboard.typedFunction)
         #expect(keyboard.effects == [.startToggle])
         keyboard.config.recording = false
         keyboard.press(fnDown(5_000))
@@ -600,14 +601,14 @@ private struct Tap: CustomStringConvertible {
 /// L'écoute du clavier comme KeyboardTap la mène, sans macOS : frappes horodatées (traitées à leur heure ou en
 /// retard), réveils prévus par le geste, reprise quand macOS rend l'écoute (`resync`) et surveillance de 3 s
 /// (`reconcile`). `held` est l'état matériel du raccourci, que KeyboardTap lit au réveil et à la surveillance.
-private struct Keyboard {
+struct Keyboard {
     var logic = HotkeyLogic()
     var config: HotkeyConfig
     var held = false
     private(set) var now = 0
     private(set) var wake: Int?
     private(set) var effects: [GestureEffect] = []
-    private(set) var captured: [Int] = []
+    private(set) var typedFunction = false
     private(set) var cancels = 0
     private(set) var pastes = 0
 
@@ -636,6 +637,12 @@ private struct Keyboard {
     mutating func see(_ event: KeyEvent, processedAt: Int? = nil) -> HotkeyOutput {
         advance(to: processedAt ?? event.time)
         return apply(logic.handle(event, config: config))
+    }
+
+    /// Clic dans une app, vu par le moniteur de la souris et non par l'écoute du clavier.
+    mutating func click(at time: Int) {
+        advance(to: time)
+        apply(logic.click(at: time, config: config))
     }
 
     /// Le temps passe : chaque réveil échu lit l'état réel de la touche.
@@ -670,7 +677,7 @@ private struct Keyboard {
     private mutating func apply(_ output: HotkeyOutput) -> HotkeyOutput {
         if case .reschedule(let time) = output.wake { wake = time }
         effects += output.effects
-        if let keyCode = output.capturedKeyCode { captured.append(keyCode) }
+        if output.typedFunction { typedFunction = true }
         if output.cancel { cancels += 1 }
         if output.pasteLast { pastes += 1 }
         return output

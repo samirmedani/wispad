@@ -69,9 +69,11 @@ final class FranglaisBenchmarkTests: XCTestCase {
         let only = (env["BENCH_ONLY"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
 
         // DeepSeek muet : on part directement au relais, comme l'app après deux échecs.
-        var deepSeekDown = false
+        var pausedCleanups: Set<UsageAPI> = []
         if cleanup, let key = deepSeekKey, !key.isEmpty {
-            deepSeekDown = (await HealthProbe.deepSeek(key: key))?.succeeded != true
+            let probe = SpeechRequest(provider: .xai, liveModel: "", fileModel: "", apiKey: xaiKey, language: .french, keyterms: [], prompt: "",
+                                      cleanupKey: key)
+            if await HealthProbe.correction(.deepSeekCleanup, speech: probe)?.answered != true { pausedCleanups = [.deepSeekCleanup] }
         }
 
         var sets: [(URL, [Case])] = []
@@ -97,7 +99,7 @@ final class FranglaisBenchmarkTests: XCTestCase {
                     prompt: CorrectionPrompt.recognitionPrompt(appName: nil, nearby: nil),
                     cleanupKey: deepSeekKey,
                     fallbackKey: openAIKey,
-                    cleanupPrimaryDown: deepSeekDown
+                    pausedCleanups: pausedCleanups
                 )
                 var raw = ""
                 if let transcript = item.transcript {
@@ -135,7 +137,7 @@ final class FranglaisBenchmarkTests: XCTestCase {
         let report = Report(label: label, settings: [
             "keyterms": useHints ? "vocabulaire" : "aucun",
             "language": language.rawValue, "extra": env["BENCH_EXTRA_KEYTERMS"] ?? "",
-            "cleanup": cleanup ? (deepSeekDown ? "relais OpenAI (DeepSeek muet)" : "DeepSeek") : "aucune",
+            "cleanup": cleanup ? (!pausedCleanups.isEmpty ? "relais OpenAI (DeepSeek muet)" : "DeepSeek") : "aucune",
         ], outcomes: outcomes)
         let reports = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/Wispad/benchmarks/franglais/rapports")
         try FileManager.default.createDirectory(at: reports, withIntermediateDirectories: true)

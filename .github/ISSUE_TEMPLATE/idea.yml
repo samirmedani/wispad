@@ -1,0 +1,35 @@
+name: Suggest an idea
+description: A feature or an improvement for Wispad. (Proposer une idée)
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the idea is still vague, start in [Discussions](https://github.com/samirmedani/wispad/discussions/categories/ideas), where everyone can vote. This page is public: use invented examples, never a text you dictated.
+
+        *Si l'idée est encore floue, commence dans les Discussions, où chacun peut voter. Cette page est publique : donne des exemples inventés, jamais un texte que tu as dicté. Tu peux écrire en français.*
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: "What is missing or in your way today. *Le besoin : ce qui te manque ou te gêne aujourd'hui.*"
+      placeholder: "Example: I often dictate e-mail addresses, and Wispad writes them out in words."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you suggest
+      description: "*Ce que tu proposes.*"
+    validations:
+      required: true
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you build it?
+      description: "*Veux-tu le faire toi-même ?*"
+      options:
+        - "Yes, with a pull request (oui, avec une pull request)"
+        - "No (non)"
+    validations:
+      required: false

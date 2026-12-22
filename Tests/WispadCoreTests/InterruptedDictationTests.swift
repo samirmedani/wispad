@@ -36,6 +36,8 @@ struct InterruptedDictationTests {
         let note = InterruptedDictation(path: "/tmp/fictif.wav", provider: "xai", model: "grok-voice-transcribe-2.0",
                                         appName: "Notes", bundleID: "com.apple.Notes", savedAt: now.addingTimeInterval(-60))
         note.save(defaults: defaults)
+        // Le ménage des audios la consulte sans l'effacer.
+        #expect(InterruptedDictation.pendingPath(defaults: defaults) == "/tmp/fictif.wav")
         #expect(InterruptedDictation.take(defaults: defaults, now: now)?.path == "/tmp/fictif.wav")
         #expect(InterruptedDictation.take(defaults: defaults, now: now) == nil)
         note.save(defaults: defaults)

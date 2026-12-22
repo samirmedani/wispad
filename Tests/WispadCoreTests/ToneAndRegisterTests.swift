@@ -23,6 +23,35 @@ struct ToneAndRegisterTests {
         #expect(kind("Accueil / X", app: "Notes", bundle: "com.apple.Notes") == .notes)
     }
 
+    @Test(arguments: [
+        ("Compte rendu - Google Docs", UsageKind.writing), ("Budget 2026 - Google Sheets - Google Chrome - Perso", .writing),
+        ("Thèse - Overleaf, éditeur LaTeX en ligne", .writing), ("(12) WhatsApp", .messaging), ("Discord | #général | Atelier", .messaging),
+        ("Claire | Microsoft Teams", .messaging), ("Boîte de réception (2) - paul@exemple.fr - Exemple Mail", .email),
+        ("Boîte de réception | paul@exemple.fr | Proton Mail", .email), ("Claire (@claire) • Instagram photos and videos", .social),
+        ("Accueil • Threads", .social), ("Quel clavier choisir ? : r/macapps", .social), ("Corrige la marge by paul · Pull Request #12 · exemple/app · GitHub", .development),
+        // Un article qui parle d'un site n'est pas ce site.
+        ("Slack ou Discord pour une petite équipe ? | Le blog", .browser), ("How Gmail filters spam - Example News", .browser),
+        ("Les meilleurs threads de la semaine", .browser), ("Reddit entre en bourse - Le Quotidien", .browser),
+    ])
+    func aSiteIsRecognizedByItsWholeName(title: String, expected: UsageKind) {
+        #expect(kind(title) == expected)
+    }
+
+    @Test(arguments: [
+        ("Microsoft Word", "com.microsoft.Word", UsageKind.writing), ("Slack Beta", "", .messaging), ("iTerm2", "com.googlecode.iterm2", .development),
+        ("Code - Insiders", "com.microsoft.VSCodeInsiders", .development), ("Google Chrome Canary", "com.google.Chrome.canary", .browser),
+        ("Arc", "company.thebrowser.Browser", .browser), ("PyCharm CE", "com.jetbrains.pycharm.ce", .development), ("メモ", "com.apple.Notes", .notes),
+        // Site installé comme une app : son nom compte plus que son navigateur.
+        ("Gmail", "com.google.Chrome.app.abcdef", .email),
+        // Un bout de mot ne suffit pas.
+        ("1Password", "com.1password.1password", .other), ("Minecraft", "com.mojang.minecraftlauncher", .other), ("Search Studio", "com.example.search", .other),
+        ("Mailbox Cleaner Pro", "com.example.cleaner", .other), ("Knowledge", "com.example.knowledge", .other), ("Media Player", "com.example.media", .other),
+        ("Dictionary", "com.apple.Dictionary", .other), ("", "", .other),
+    ])
+    func anAppIsRecognizedByItsWholeName(name: String, bundle: String, expected: UsageKind) {
+        #expect(UsageClassifier.classify(bundleIdentifier: bundle, appName: name) == expected)
+    }
+
     @Test func eachCategoryHasItsDefaultTone() {
         #expect(DictationTone.defaultTone(for: .social) == .casual)
         #expect(DictationTone.defaultTone(for: .messaging) == .casual)
@@ -45,15 +74,16 @@ struct ToneAndRegisterTests {
 
     @Test func theCorrectionKeepsTheRegisterAndPunctuatesSparingly() {
         let french = CorrectionPrompt.system(for: CorrectionRequest(transcript: "x"))
-        #expect(french.contains("Garde le registre de la personne"))
-        #expect(french.contains("jamais de point-virgule"))
-        #expect(french.contains("« pour rien quoi » → « pour rien, quoi »"))
+        #expect(french.contains("garde les mots, le sens, l'ordre et le registre de la personne"))
+        #expect(french.contains("Jamais de point-virgule"))
+        #expect(french.contains("pas de virgule après « Du coup », « Franchement », « Bon », « En vrai » dits d'un trait"))
+        #expect(french.contains("« Merci, Paul », « pour rien, quoi »"))
         let english = CorrectionPrompt.system(for: CorrectionRequest(transcript: "x", language: .english))
-        #expect(english.contains("Keep the speaker's register"))
-        #expect(DictationTone.casual.instructions(english: false).contains("« t'as »"))
+        #expect(english.contains("keep the speaker's words, meaning, order and register"))
+        #expect(french.contains("- ton=détendu : garde « faut », « y a », « t'as »"))
         // 3 novembre 2026 : « en disant » devenu « en lisant », « pourquoi on n'arrive pas » mis à l'inversion.
-        #expect(french.contains("même si un mot proche à l'oreille en aurait un aussi"))
-        #expect(english.contains("even when a word that sounds close would make sense too"))
-        #expect(DictationTone.natural.instructions(english: false).contains("jamais d'inversion"))
+        #expect(french.contains("même si un mot proche à l'oreille irait aussi"))
+        #expect(english.contains("even when a word that sounds close would fit too"))
+        #expect(french.contains("Garde « t'as », « on », « c'est les » et la forme des questions."))
     }
 }

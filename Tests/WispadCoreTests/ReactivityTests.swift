@@ -167,13 +167,15 @@ final class HotkeyLogicTests: XCTestCase {
         XCTAssertTrue(logic.resync(keyPhysicallyDown: false, at: 6_000).effects.isEmpty)
     }
 
-    func testShortcutCaptureIsReported() {
+    /// Pendant « Modifier » dans Réglages, la combinaison essayée va à la fenêtre de Wispad ; aucun raccourci ne répond.
+    func testNothingTriggersWhileAShortcutIsBeingChosen() {
         var logic = HotkeyLogic()
-        let recording = HotkeyConfig(recording: true)
+        let recording = HotkeyConfig(keyCode: 2, modifierFlags: ModifierMask.command, recording: true, paste: .standard)
         let output = logic.handle(KeyEvent(phase: .down, keyCode: 2, flags: ModifierMask.command, time: 10), config: recording)
-        XCTAssertEqual(output.capturedKeyCode, 2)
-        XCTAssertEqual(output.capturedFlags, ModifierMask.command)
-        XCTAssertTrue(output.swallow)
+        XCTAssertFalse(output.swallow)
+        XCTAssertTrue(output.isQuiet)
+        let paste = KeyEvent(phase: .down, keyCode: PasteShortcut.vKeyCode, flags: PasteShortcut.standard.modifiers, time: 20)
+        XCTAssertFalse(logic.handle(paste, config: recording).pasteLast)
     }
 
     func testOtherKeysPassThrough() {
@@ -268,7 +270,7 @@ final class MenuTextTests: XCTestCase {
             apiKey: "fixture-voice", language: .french, keyterms: [], prompt: "",
             cleanupKey: deepSeek ? "fixture-deepseek" : nil,
             fallbackKey: openAI ? "fixture-openai" : nil,
-            cleanupPrimaryDown: deepSeekDown
+            pausedCleanups: deepSeekDown ? [.deepSeekCleanup] : []
         )
     }
 
@@ -288,12 +290,5 @@ final class MenuTextTests: XCTestCase {
     func testPricesAreWrittenTheFrenchWay() {
         XCTAssertEqual(MoneyFormat.price(0.2, locale: Locale(identifier: "fr_FR")), "0,20 $")
         XCTAssertEqual(MoneyFormat.price(0.075, locale: Locale(identifier: "fr_FR")), "0,075 $")
-        XCTAssertEqual(ProviderCatalog.models[0].costSummary, "En direct 0,20 $/h · fichier 0,10 $/h")
-        XCTAssertEqual(Pricing.rateDescription(model: CleanupModel.openAIFallback), "\(CleanupModel.openAIFallback) : 0,75 $ / 4,50 $ par million de jetons")
-        XCTAssertEqual(Pricing.rateDescription(model: "jev-latest"), "jev-latest : 0,042 $ (sortie gratuite) par million de jetons")
-        XCTAssertNil(Pricing.rateDescription(model: "modele-inconnu"))
-        // Tarif plein de DeepSeek, avec la remise hors heures pleines dite en clair ; fichier OpenAI sous son nom.
-        XCTAssertEqual(Pricing.rateDescription(model: CleanupModel.deepSeek), "\(CleanupModel.deepSeek) : 0,30 $ / 1,20 $ par million de jetons, moitié prix hors heures pleines")
-        XCTAssertEqual(Pricing.rateDescription(model: "gpt-transcribe"), "gpt-transcribe : fichier 0,27 $/h")
     }
 }

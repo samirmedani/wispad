@@ -337,19 +337,18 @@ struct UpdateInstallRulesPropertyTests {
             for hasDisk in [true, false] {
                 for team in ["ABCDE12345", nil, "abc"] as [String?] {
                     for path in ["/Applications/Wispad.app", "/Applications/Wispad", "/private/var/folders/x/AppTranslocation/1/d/Wispad.app"] {
-                        for folderWritable in [true, false] {
-                            for appWritable in [true, false] {
-                                let release = ReleaseInfo(version: SemanticVersion(major: 9, minor: 9, patch: 9), tag: "v9.9.9", notes: "",
-                                                          pageURL: ReleaseCheck.releasesURL, diskImage: hasDisk ? disk : nil)
-                                let expected: UpdateInstallObstacle?
-                                if kind != .release { expected = .developmentBuild }
-                                else if !hasDisk { expected = .noDiskImage }
-                                else if team.map(UpdateInstallRules.isTeamID) != true { expected = .unsigned }
-                                else if !path.hasSuffix(".app") || path.contains("/AppTranslocation/") || !folderWritable || !appWritable { expected = .readOnlyLocation }
-                                else { expected = nil }
-                                #expect(UpdateInstallRules.obstacle(kind: kind, release: release, appPath: path, teamID: team,
-                                                                    folderWritable: folderWritable, appWritable: appWritable) == expected)
-                            }
+                        for writable in [true, false] {
+                            let release = ReleaseInfo(version: SemanticVersion(major: 9, minor: 9, patch: 9), tag: "v9.9.9", notes: "",
+                                                      pageURL: ReleaseCheck.releasesURL, diskImage: hasDisk ? disk : nil)
+                            let expected: UpdateInstallObstacle?
+                            if kind != .release { expected = .developmentBuild }
+                            else if !hasDisk { expected = .noDiskImage }
+                            else if team.map(UpdateInstallRules.isTeamID) != true { expected = .unsigned }
+                            else if path.contains("/AppTranslocation/") { expected = .location(.translocated) }
+                            else if !path.hasSuffix(".app") || !writable { expected = .location(.applications) }
+                            else { expected = nil }
+                            #expect(UpdateInstallRules.obstacle(kind: kind, release: release, location: AppLocation(path, writable: writable),
+                                                                teamID: team) == expected)
                         }
                     }
                 }

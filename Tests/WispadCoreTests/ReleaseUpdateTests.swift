@@ -83,23 +83,34 @@ struct ReleaseCheckTests {
         #expect(ReleaseCheck.latestURL.absoluteString == "https://api.github.com/repos/samirmedani/wispad/releases/latest")
     }
 
-    @Test func countedLatestURLIncludesVersionAndBuildKind() {
-        #expect(ReleaseCheck.countedLatestURL(version: "1.2.3", kind: .release).absoluteString
-                == "https://yatofix.com/api/wispad/latest?v=1.2.3&kind=release")
-        #expect(ReleaseCheck.countedLatestURL(version: "1.2.4", kind: .development).absoluteString
-                == "https://yatofix.com/api/wispad/latest?v=1.2.4&kind=development")
-        #expect(ReleaseCheck.countedLatestURL(version: "", kind: .release).absoluteString
-                == "https://yatofix.com/api/wispad/latest?v=inconnue&kind=release")
+    /// Le secours ne compte personne ; le compteur reçoit la version, une fois par jour de Paris.
+    @Test func countingIsARequestOfItsOwnOnceADay() throws {
+        let version = try #require(SemanticVersion("1.2.3")), next = try #require(SemanticVersion("1.2.4"))
+        #expect(ReleaseCheck.relayURL.absoluteString == "https://yatofix.com/api/wispad/latest")
+        #expect(ReleaseCheck.countURL(version).absoluteString == "https://yatofix.com/api/wispad/latest?v=1.2.3&kind=release")
+        // 22 décembre 2026, 22 h 59 puis 23 h 01 UTC : minuit passe à Paris.
+        let before = Date(timeIntervalSince1970: 1_797_980_340), after = before.addingTimeInterval(120)
+        #expect(ReleaseCheck.countMark(version, at: before) == "2026-12-22 1.2.3")
+        #expect(ReleaseCheck.countMark(version, at: after) == "2026-12-23 1.2.3")
+        #expect(ReleaseCheck.countMark(next, at: before) == "2026-12-22 1.2.4")
     }
 
-    @Test func fallsBackToGitHubUnlessTheRelayGivesARelease() throws {
-        let release = try #require(readRelease(Self.latest))
-        #expect(ReleaseCheck.shouldFallBack(.unreachable))
-        #expect(ReleaseCheck.shouldFallBack(result("", status: 502)))
-        #expect(ReleaseCheck.shouldFallBack(.rateLimited(retryAfter: 120)))
-        #expect(ReleaseCheck.shouldFallBack(result("<html>blocked</html>", status: 403)))
-        #expect(ReleaseCheck.shouldFallBack(.unusable))
-        #expect(!ReleaseCheck.shouldFallBack(.release(release)))
+    /// GitHub en panne longtemps : les essais s'espacent, sans dépasser le rythme ordinaire. Une heure annoncée est
+    /// respectée telle quelle.
+    @Test func repeatedFailuresSpaceTheRetries() {
+        let hours = (1...6).map { ReleaseCheck.delay(after: .unreachable, failures: $0) / 3600 }
+        #expect(hours == [0.5, 1, 2, 4, 6, 6])
+        #expect(ReleaseCheck.delay(after: .rateLimited(retryAfter: nil), failures: 3) == 4 * 3600)
+        #expect(ReleaseCheck.delay(after: .rateLimited(retryAfter: 900), failures: 5) == 900)
+        #expect(ReleaseCheck.delay(after: .unreachable, failures: .max) == 6 * 3600)
+    }
+
+    @Test func relaunchesShareOneCheckPerHalfHour() {
+        #expect(ReleaseCheck.remainingGap(since: now, now: now) == 30 * 60)
+        #expect(ReleaseCheck.remainingGap(since: now, now: now.addingTimeInterval(20 * 60)) == 10 * 60)
+        #expect(ReleaseCheck.remainingGap(since: now, now: now.addingTimeInterval(3600)) == 0)
+        // Heure du Mac reculée depuis : pas d'attente sans fin.
+        #expect(ReleaseCheck.remainingGap(since: now, now: now.addingTimeInterval(-86_400)) == 0)
     }
 
     /// Limite de l'API publique (60 demandes par heure sans clé) : rien ne s'affiche, nouvel essai plus tard.
@@ -160,6 +171,43 @@ struct ReleaseCheckTests {
         // Un élément illisible dans la liste n'empêche pas de trouver le disque.
         let noisy = Self.latest.replacingOccurrences(of: #""assets":["#, with: #""assets":[{"name":42},null,"#)
         #expect(readRelease(noisy)?.diskImage?.size == 6_461_561)
+    }
+
+    /// L'étiquette du disque dit quel Mac peut l'ouvrir ; elle ne change ni son nom ni son adresse.
+    @Test func theDiskImageLabelSaysWhichMacsCanOpenIt() throws {
+        let labelled = Self.latest.replacingOccurrences(
+            of: #""name":"Wispad.dmg""#, with: #""name":"Wispad.dmg","label":"Wispad.dmg (macOS 15.0 ou plus récent, arm64)""#)
+        let release = try #require(readRelease(labelled))
+        #expect(release.diskImage?.size == 6_461_561)
+        #expect(release.diskImage?.requirement == MacRequirement(system: MacOSVersion(major: 15), processors: [.appleSilicon]))
+        let sonoma = HostMac(system: MacOSVersion(major: 14, minor: 6), processor: .appleSilicon)
+        #expect(release.obstacle(on: sonoma) == .system(MacOSVersion(major: 15)))
+        #expect(try #require(readRelease(Self.latest)).obstacle(on: sonoma) == nil)
+        // GitHub rend une étiquette vide pour un disque publié sans.
+        let unlabelled = Self.latest.replacingOccurrences(of: #""name":"Wispad.dmg""#, with: #""name":"Wispad.dmg","label":"""#)
+        #expect(readRelease(unlabelled)?.diskImage?.requirement == MacRequirement())
+    }
+
+    /// Un Mac resté sur un vieux macOS, ou un Mac Intel, reçoit la plus récente version qu'il sait ouvrir.
+    @Test func theNewestVersionForThisMacIsChosenAmongTheReleases() {
+        func release(_ text: String, _ label: String?, disk: Bool = true) -> ReleaseInfo {
+            ReleaseInfo(version: SemanticVersion(text)!, tag: "v" + text, notes: "", pageURL: ReleaseCheck.releasesURL,
+                        diskImage: disk ? DiskImageAsset(url: ReleaseCheck.releasesURL.appendingPathComponent("download/Wispad.dmg"),
+                                                         requirement: MacRequirement(label: label)) : nil)
+        }
+        let list = [release("1.1.0", "macOS 14.0, arm64 et x86_64"), release("2.0.0", "macOS 27.0, arm64"),
+                    release("1.4.0", "macOS 15.0, arm64 et x86_64"), release("1.3.0", nil, disk: false),
+                    release("1.2.0", "macOS 14.0, arm64 et x86_64"), release("1.0.0", nil)]
+        func newest(_ system: Int, _ processor: MacProcessor) -> String? {
+            ReleaseCheck.newest(list, for: HostMac(system: MacOSVersion(major: system), processor: processor))?.tag
+        }
+        #expect(newest(27, .appleSilicon) == "v2.0.0")
+        #expect(newest(26, .appleSilicon) == "v1.4.0")
+        #expect(newest(26, .intel) == "v1.4.0")
+        #expect(newest(14, .intel) == "v1.2.0")
+        // Aucune ne l'annonce ouvrable, sauf celle publiée avant l'étiquette.
+        #expect(newest(13, .intel) == "v1.0.0")
+        #expect(ReleaseCheck.newest([], for: HostMac.current) == nil)
     }
 
     @Test func foreignPageIsRebuiltFromTheTag() throws {
@@ -357,7 +405,9 @@ struct ReleaseDigestTests {
         let many = (1...20).map { release("0.2.\($0)") }
         #expect(ReleaseCheck.missed(many, after: SemanticVersion("0.1.0"), upTo: latest).count == 21)
         let lots = (1...40).map { release("0.2.\($0)") }
-        #expect(ReleaseCheck.missed(lots, after: SemanticVersion("0.1.0"), upTo: latest).count == ReleaseCheck.maximumMissed)
+        let shown = ReleaseCheck.missed(lots, after: SemanticVersion("0.1.0"), upTo: latest)
+        #expect(shown.count == ReleaseCheck.maximumMissed && ReleaseCheck.mayMiss(shown))
+        #expect(!ReleaseCheck.mayMiss(Array(shown.dropLast())))
     }
 
     @Test func theReleaseListIsReadWithDates() throws {
@@ -379,11 +429,10 @@ struct UpdateInstallRulesTests {
     )
 
     private func obstacle(kind: BuildKind = .release, disk: Bool = true, path: String = "/Applications/Wispad.app",
-                          team: String? = "ABCDE12345", folder: Bool = true, app: Bool = true) -> UpdateInstallObstacle? {
+                          team: String? = "ABCDE12345", writable: Bool = true) -> UpdateInstallObstacle? {
         var candidate = release
         if !disk { candidate.diskImage = nil }
-        return UpdateInstallRules.obstacle(kind: kind, release: candidate, appPath: path, teamID: team,
-                                           folderWritable: folder, appWritable: app)
+        return UpdateInstallRules.obstacle(kind: kind, release: candidate, location: AppLocation(path, writable: writable), teamID: team)
     }
 
     @Test func installsInPlaceOnlyWhenEverythingAllowsIt() {
@@ -393,11 +442,10 @@ struct UpdateInstallRulesTests {
         #expect(obstacle(disk: false) == .noDiskImage)
         #expect(obstacle(team: nil) == .unsigned)
         #expect(obstacle(team: "-") == .unsigned)
-        // Dossier non modifiable, app lancée depuis le disque ou déplacée par macOS : la page de la release.
-        #expect(obstacle(folder: false) == .readOnlyLocation)
-        #expect(obstacle(app: false) == .readOnlyLocation)
-        #expect(obstacle(path: "/private/var/folders/xy/T/AppTranslocation/1234/d/Wispad.app") == .readOnlyLocation)
-        #expect(obstacle(path: "/Applications/Wispad") == .readOnlyLocation)
+        // Mal placée : la fenêtre de mise à jour dit pourquoi.
+        #expect(obstacle(writable: false) == .location(.applications))
+        #expect(obstacle(path: "/private/var/folders/xy/T/AppTranslocation/1234/d/Wispad.app") == .location(.translocated))
+        #expect(obstacle(path: "/Applications/Wispad") == .location(.applications))
     }
 
     @Test func requirementDemandsDeveloperIDFromTheSameTeam() throws {

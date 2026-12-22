@@ -1,78 +1,70 @@
 {
-  "sourceLanguage" : "fr",
-  "strings" : {
-    "CFBundleDisplayName" : {
-      "comment" : "Bundle display name",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wispad"
+  "sourceLanguage": "fr",
+  "strings": {
+    "CFBundleDisplayName": {
+      "comment": "Bundle display name",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad"
           }
         },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Wispad"
+        "fr": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Wispad"
           }
         }
       }
     },
-    "CFBundleName" : {
-      "comment" : "Bundle name",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wispad"
+    "CFBundleName": {
+      "comment": "Bundle name",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad"
           }
         },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Wispad"
+        "fr": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Wispad"
           }
         }
       }
     },
-    "NSAudioCaptureUsageDescription" : {
-      "comment" : "Privacy - System Audio Capture Usage Description",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wispad can capture system audio during a bot-free meeting to transcribe it with the provider you chose."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Wispad peut capturer l'audio système pendant une réunion sans bot pour le transcrire avec le fournisseur choisi."
+    "Configuration Wispad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad configuration"
           }
         }
       }
     },
-    "NSMicrophoneUsageDescription" : {
-      "comment" : "Privacy - Microphone Usage Description",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wispad uses the microphone only while you dictate, to transcribe your voice with the provider you chose."
+    "NSMicrophoneUsageDescription": {
+      "comment": "Privacy - Microphone Usage Description",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad listens only while you dictate, to write what you say."
           }
         },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Wispad utilise le microphone uniquement pendant une dictée, pour la transcrire avec le fournisseur choisi."
+        "fr": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Wispad écoute seulement pendant que tu dictes, pour écrire ce que tu dis."
           }
         }
       }
     }
   },
-  "version" : "1.3"
+  "version": "1.3"
 }

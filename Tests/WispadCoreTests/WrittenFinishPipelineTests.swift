@@ -22,12 +22,13 @@ struct WrittenFinishPipelineTests {
             return (try JSONSerialization.data(withJSONObject: payload),
                     HTTPURLResponse(url: call.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
-        #expect(result.text == (tone == .casual ? heard : "Il faut inspecter le toit."))
+        #expect(result.text == (tone == .casual ? "Faut inspecter le toit" : "Il faut inspecter le toit."))
         #expect(await calls.count == 1)
         #expect(TextCleaner.completeWrittenGrammar(heard, language: .english, tone: tone) == heard)
     }
 
-    @Test func failedCorrectionKeepsItsOriginalFallback() async {
+    /// Sans réponse du modèle, le texte dit reçoit quand même la grammaire écrite faite sur ce Mac.
+    @Test func failedCorrectionStillGetsTheWrittenGrammar() async {
         let heard = "Faut inspecter le toit."
         let request = CorrectionRequest(transcript: heard, language: .french)
         let speech = SpeechRequest(provider: .xai, liveModel: "", fileModel: "", apiKey: "",
@@ -35,6 +36,7 @@ struct WrittenFinishPipelineTests {
         let result = await TextCleaner.clean(transcript: heard, request: request, speech: speech, enabled: true) { _ in
             throw URLError(.notConnectedToInternet)
         }
-        #expect(result.text == heard)
+        #expect(result.text == "Il faut inspecter le toit.")
+        #expect(result.uncorrected)
     }
 }

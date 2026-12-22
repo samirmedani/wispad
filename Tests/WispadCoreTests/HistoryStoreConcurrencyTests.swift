@@ -99,10 +99,8 @@ extension HistoryStoreRobustness {
         /// du suivi financier : il échouait après 2 s (« database is locked ») et Wispad ne démarrait pas.
         @Test func anUpToDateDatabaseOpensWhileAnotherConnectionHoldsTheWriteLock() throws {
             try HistoryStoreFixture.withDatabase { path in
-                let started: Date
                 do {
                     let store = try HistoryStore(path: path)
-                    started = store.fallbackTrackingStartedAt
                     try store.insert(HistoryStoreFixture.record("gardee"))
                     try store.addTerm("Wispad", origin: .user)
                 }
@@ -111,7 +109,6 @@ extension HistoryStoreRobustness {
                 #expect(other.execute("INSERT INTO dictionary (id, term, created_at) VALUES ('autre', 'Autre', 0);") == SQLITE_OK)
 
                 let store = try HistoryStore(path: path)
-                #expect(store.fallbackTrackingStartedAt == started)
                 #expect(try store.dictations().map(\.id) == ["gardee"])
                 #expect(try store.dictionary().map(\.term) == ["Wispad"])
 

@@ -11,6 +11,52 @@ import Testing
 /// (mesuré le 14 octobre : 182 reprises ratées sur 20 000 avec des lancements en parallèle, aucune sans).
 @Suite(.serialized)
 struct UpdateToolsTests {
+    /// macOS minimal et processeurs lus dans un paquet .app : ce que LaunchServices contrôle avant de l'ouvrir. Un
+    /// paquet qui ne le dit pas n'est pas refusé pour autant.
+    @Test func readsWhatAnAppAsksOfTheMac() throws {
+        let folder = try SwapFolder()
+        let app = folder.app
+        func requirement(_ info: [String: Any], executable: Data?) throws -> MacRequirement {
+            try? FileManager.default.removeItem(at: app)
+            let programs = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
+            try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                .write(to: app.appendingPathComponent("Contents/Info.plist"))
+            try executable?.write(to: programs.appendingPathComponent("Wispad"))
+            return UpdateTools.requirement(of: app)
+        }
+        let info: [String: Any] = ["CFBundleExecutable": "Wispad", "LSMinimumSystemVersion": "15.2"]
+        #expect(try requirement(info, executable: Self.machO([.appleSilicon, .intel]))
+                == MacRequirement(system: MacOSVersion(major: 15, minor: 2), processors: [.appleSilicon, .intel]))
+        #expect(try requirement(info, executable: Self.machO([.appleSilicon])).processors == [.appleSilicon])
+        #expect(try requirement(info, executable: Self.machO([.intel])).processors == [.intel])
+        #expect(try requirement(["CFBundleExecutable": "Wispad"], executable: nil) == MacRequirement())
+        #expect(UpdateTools.requirement(of: folder.staged) == MacRequirement())
+    }
+
+    /// En-têtes Mach-O sans code : un exécutable simple, ou universel.
+    private static func machO(_ processors: [MacProcessor]) -> Data {
+        func types(_ processor: MacProcessor) -> [UInt32] { processor == .appleSilicon ? [0x0100_000C, 0] : [0x0100_0007, 3] }
+        func bytes(_ words: [UInt32], bigEndian: Bool) -> Data {
+            words.reduce(into: Data()) { data, word in
+                withUnsafeBytes(of: bigEndian ? word.bigEndian : word.littleEndian) { data.append(contentsOf: $0) }
+            }
+        }
+        func slice(_ processor: MacProcessor) -> Data {
+            bytes([0xFEED_FACF] + types(processor) + [2, 0, 0, 0, 0], bigEndian: false)
+        }
+        guard processors.count > 1 else { return slice(processors[0]) }
+        let page = 4096
+        var data = bytes([0xCAFE_BABE, UInt32(processors.count)] + processors.enumerated().flatMap { index, processor in
+            types(processor) + [UInt32((index + 1) * page), 32, 12]
+        }, bigEndian: true)
+        for processor in processors {
+            data.append(Data(count: page - data.count % page))
+            data.append(slice(processor))
+        }
+        return data
+    }
+
     /// Volume du Mac (APFS) : l'app et la copie cachée échangent leurs noms d'un coup ; la copie contient ensuite
     /// l'ancienne version, et rien d'autre ne reste.
     @Test func swapExchangesTheAppAndItsStagedCopy() throws {
@@ -100,7 +146,7 @@ struct UpdateToolsTests {
         let arguments = ["--updated", "--section", "home; touch injected", "$(touch injected)"]
         let command = UpdateTools.relaunchCommand(pid: Int32.max, app: app, arguments: arguments)
         #expect(Array(command.prefix(3)) == ["-c", UpdateTools.relaunchScript, "wispad-relance"])
-        #expect(Array(command.dropFirst(3)) == [String(Int32.max), app.path] + arguments)
+        #expect(Array(command.dropFirst(3)) == [String(Int32.max), app.path, "", UpdateTrial.witnessURL.path] + arguments)
         let status = try await runHelper(command, in: folder, opener: #"printf '%s\0' "$@" > opened"#)
         #expect(status == 0)
         let opened = try String(contentsOf: folder.root.appendingPathComponent("opened"), encoding: .utf8)
@@ -150,7 +196,8 @@ struct UpdateToolsTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: opener.path)
         // Le faux prend la place du vrai dans le texte du script : son chemin doit pouvoir y être écrit tel quel.
         #expect(opener.path.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "/._-".contains($0)) })
-        #expect(command[1].components(separatedBy: "/usr/bin/open").count == 2)
+        // Une fois pour la nouvelle version, une fois pour l'ancienne si elle doit revenir.
+        #expect(command[1].components(separatedBy: "/usr/bin/open").count == 3)
         let arguments = [command[0], command[1].replacingOccurrences(of: "/usr/bin/open", with: opener.path)]
             + command.dropFirst(2)
         let directory = folder.root

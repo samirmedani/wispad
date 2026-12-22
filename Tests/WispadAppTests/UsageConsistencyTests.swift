@@ -7,72 +7,9 @@ import Testing
 @MainActor
 struct UsageConsistencyTests {
     private let now = Date(timeIntervalSince1970: 1_790_942_400)
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        return calendar
-    }
 
     private func event(id: String = UUID().uuidString, at date: Date? = nil, api: UsageAPI = .deepSeekCleanup, cost: Double? = 0.01) -> UsageEvent {
         UsageEvent(id: id, createdAt: date ?? now, api: api, model: "fixture", costUSD: cost)
-    }
-
-    @Test func recentCallsAndTotalShareTheSelectedPeriod() {
-        let today = [event(at: now), event(at: calendar.startOfDay(for: now))]
-        let older = (1...20).map { event(at: calendar.startOfDay(for: now).addingTimeInterval(-Double($0))) }
-        let all = today + older
-        let displayed = UsagePresentation.events(all, for: .today, now: now, calendar: calendar)
-        let summary = UsageSummary.make(events: all, period: .today, now: now, calendar: calendar)
-
-        #expect(Array(displayed.prefix(15)) == today)
-        #expect(summary.rows.reduce(0) { $0 + $1.requests } == displayed.count)
-        #expect(abs(summary.totalUSD - displayed.reduce(0) { $0 + ($1.costUSD ?? 0) }) < 1e-9)
-        #expect(UsagePresentation.events(all, for: .all, now: now, calendar: calendar) == all)
-    }
-
-    @Test(arguments: [StatsPeriod.days7, .days30])
-    func recentCallsRespectTheRollingPeriodBoundary(period: StatsPeriod) {
-        let start = period.startDate(now: now, calendar: calendar)!
-        let boundary = event(at: start)
-        let events = [event(at: start.addingTimeInterval(-1)), boundary]
-        #expect(UsagePresentation.events(events, for: period, now: now, calendar: calendar) == [boundary])
-    }
-
-    @Test func olderCallsShowTheirDateRatherThanOnlyTheirTime() {
-        #expect(!UsagePresentation.showsDate(now, now: now, calendar: calendar))
-        #expect(!UsagePresentation.showsDate(calendar.startOfDay(for: now), now: now, calendar: calendar))
-        #expect(UsagePresentation.showsDate(calendar.startOfDay(for: now).addingTimeInterval(-1), now: now, calendar: calendar))
-    }
-
-    @Test func unknownCostsAreMarkedOnlyForAffectedProviders() {
-        let calls = [
-            event(api: .xaiStreaming, cost: 0.02),
-            event(api: .deepSeekCleanup, cost: nil),
-            event(api: .openAICleanup, cost: 0.03),
-            event(api: .typesafeJudge, cost: nil)
-        ]
-        let summary = UsageSummary.make(events: calls, period: .all)
-        #expect(UsagePresentation.amount(summary.totalUSD, incomplete: summary.hasUnpricedCalls).hasPrefix("≥ "))
-        #expect(UsagePresentation.providerAmount(summary, providers: ["xAI"]) == MoneyFormat.usd(0.02))
-        #expect(UsagePresentation.providerAmount(summary, providers: ["DeepSeek"]) == "Coût inconnu")
-        #expect(UsagePresentation.providerAmount(summary, providers: ["OpenAI", "TypeSafe"]) == "≥ " + MoneyFormat.usd(0.03))
-    }
-
-    @Test func missingStorageMarksKnownCostsAsMinimums() {
-        let summary = UsageSummary.make(events: [event(cost: 0.5)], period: .all)
-        #expect(UsagePresentation.providerAmount(summary, providers: ["DeepSeek"]) == MoneyFormat.usd(0.5))
-        #expect(UsagePresentation.providerAmount(summary, providers: ["DeepSeek"], storageIncomplete: true).hasPrefix("≥ "))
-    }
-
-    @Test func missingTokenCountersAreNotDisplayedAsKnownZeros() {
-        #expect(UsagePresentation.quantities(event(cost: nil)) == "Compteurs indisponibles")
-        #expect(UsagePresentation.quantities(event(cost: 0)) == "0 → 0 jetons")
-        var knownCounters = event(cost: nil)
-        knownCounters.tokens = TokenUsage(input: 10, cachedInput: 2, output: 3)
-        #expect(UsagePresentation.quantities(knownCounters) == "12 → 3 jetons")
-        var audio = event(api: .xaiStreaming, cost: nil)
-        audio.audioSeconds = 12
-        #expect(UsagePresentation.quantities(audio) == UsageText.audio(12))
     }
 
     @Test func recordingTheSameCallTwiceDoesNotIncreaseAnyTotal() throws {
@@ -86,9 +23,8 @@ struct UsageConsistencyTests {
             let saved = try model.store.usageEvents()
             #expect(model.usage == [first, older])
             #expect(saved.count == 2)
-            #expect(model.unsavedUsageCount == 0)
-            #expect(model.usageStorageWarning == nil)
-            #expect(abs(model.usageSummary(for: .all).totalUSD - 0.02) < 1e-9)
+            #expect(model.pendingUsage.count == 0)
+            #expect(abs(UsageSummary.make(events: model.usage).totalUSD - 0.02) < 1e-9)
             model.reload()
             #expect(model.usage == [first, older])
         }
@@ -103,12 +39,11 @@ struct UsageConsistencyTests {
             let saved = try model.store.usageEvents()
             #expect(model.usage == [stored])
             #expect(saved == [stored])
-            #expect(model.unsavedUsageCount == 0)
-            #expect(model.usageStorageWarning == nil)
+            #expect(model.pendingUsage.count == 0)
         }
     }
 
-    @Test func failedSaveIsVisibleSurvivesReloadAndCanBeRetriedWithoutDoubleCounting() throws {
+    @Test func aCallThatCouldNotBeSavedIsSavedWithTheNextOne() throws {
         try withModel { model, path in
             try executeSQL(
                 "CREATE TRIGGER reject_usage BEFORE INSERT ON api_usage BEGIN SELECT RAISE(FAIL, 'fixture rejection'); END;",
@@ -120,25 +55,25 @@ struct UsageConsistencyTests {
 
             let beforeRetry = try model.store.usageEvents()
             #expect(model.usage == [call])
-            #expect(model.unsavedUsageCount == 1)
-            #expect(model.usageStorageWarning?.contains("non sauvegardé") == true)
+            #expect(model.pendingUsage.count == 1)
             #expect(beforeRetry.isEmpty)
             model.reload()
             #expect(model.usage == [call])
-            #expect(model.unsavedUsageCount == 1)
+            #expect(model.pendingUsage.count == 1)
 
             try executeSQL("DROP TRIGGER reject_usage;", path: path)
-            model.retrySavingUsage()
-            model.retrySavingUsage()
+            // L'appel suivant emporte celui qui attendait ; l'entretien du jour n'a plus rien à écrire.
+            let next = event(id: "next", at: now.addingTimeInterval(5))
+            model.recordUsage(next)
+            model.savePendingUsage()
             let afterRetry = try model.store.usageEvents()
-            #expect(model.usage == [call])
-            #expect(afterRetry == [call])
-            #expect(model.unsavedUsageCount == 0)
-            #expect(model.usageStorageWarning == nil)
+            #expect(model.usage == [next, call])
+            #expect(afterRetry == [next, call])
+            #expect(model.pendingUsage.count == 0)
         }
     }
 
-    @Test func failedReadSignalsIncompleteTotalsUntilTheStoreRecovers() throws {
+    @Test func aFailedReadIsRepairedByTheDailyUpkeep() throws {
         try withModel { model, path in
             let call = event()
             model.recordUsage(call)
@@ -147,13 +82,11 @@ struct UsageConsistencyTests {
 
             #expect(model.usage == [call])
             #expect(model.usageLoadFailed)
-            #expect(model.usageStorageWarning?.contains("incomplets") == true)
 
             try executeSQL("ALTER TABLE unavailable_usage RENAME TO api_usage;", path: path)
-            model.retrySavingUsage()
+            model.savePendingUsage()
             #expect(model.usage == [call])
             #expect(!model.usageLoadFailed)
-            #expect(model.usageStorageWarning == nil)
         }
     }
 

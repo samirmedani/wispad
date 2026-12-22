@@ -1,9 +1,10 @@
 #!/bin/zsh
 # Compile Wispad en Release (optimisé) et l'installe dans /Applications : c'est l'app de tous les jours.
-# Les autorisations (micro, accessibilité, surveillance des entrées) suivent l'app : même identifiant,
-# même signature. scripts/build.sh reste le build Debug de développement.
+# Même identifiant et même signature que l'app remplacée (local-signature.sh) : ses autorisations (micro, accessibilité)
+# la suivent. La copie de développement, à côté, se fait avec scripts/build.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/local-signature.sh
 DEST="${WISPAD_DEST:-/Applications/Wispad.app}"
 BUILT="build/DerivedData/Build/Products/Release/Wispad.app"
 # Garde-fou : on ne remplace jamais autre chose qu'un paquet .app (pas /Applications tout entier).
@@ -12,25 +13,21 @@ BUILT="build/DerivedData/Build/Products/Release/Wispad.app"
 xcodegen generate
 xcodebuild -project Wispad.xcodeproj -scheme Wispad -configuration Release \
     -destination 'platform=macOS' -derivedDataPath build/DerivedData build
-codesign --verify --strict "$BUILT"
 
-# Copie complète à côté d'abord : si elle échoue, l'app installée reste intacte.
+# Copie complète et signée à côté d'abord : si l'une ou l'autre échoue, l'app installée reste intacte.
 STAGED="${DEST%.app}.nouveau.app"
+trap 'rm -rf "$STAGED"' EXIT
 rm -rf "$STAGED"
 ditto "$BUILT" "$STAGED"
+sign_like_installed "$STAGED" "$DEST"
 
-# Wispad se ferme proprement (son du Mac rétabli, dictée en cours annulée) avant d'être remplacé.
-# L'ancien identifiant (com.yatofix.openflow, processus « wispad ») est aussi fermé : ses données
-# sont reprises au premier lancement de la nouvelle version.
-for bundle in com.yatofix.wispad com.yatofix.openflow; do
-    osascript -e "tell application id \"$bundle\" to quit" 2>/dev/null || true
-done
-for _ in {1..20}; do pgrep -xq Wispad || pgrep -xq wispad || break; sleep 0.25; done
-pkill -x Wispad 2>/dev/null || true
-pkill -x wispad 2>/dev/null || true
+# Wispad se ferme proprement (son du Mac rétabli, dictée en cours annulée) avant d'être remplacé. « Wispad Dev » reste
+# ouvert : le nom du processus est le même, pas celui du paquet.
+running='/Wispad\.app/Contents/MacOS/Wispad'
+osascript -e 'tell application id "com.yatofix.wispad" to quit' 2>/dev/null || true
+for _ in {1..20}; do pgrep -qf "$running" || break; sleep 0.25; done
+pkill -f "$running" 2>/dev/null || true
 
-# /Applications/wispad.app (ancien nom) et Wispad.app désignent le même dossier sur un volume
-# insensible à la casse : la suppression couvre les deux.
 rm -rf "$DEST"
 mv "$STAGED" "$DEST"
 # LaunchServices met parfois un instant à voir la nouvelle copie.

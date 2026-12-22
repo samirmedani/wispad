@@ -55,7 +55,7 @@ struct APIKeysTests {
         #expect(untouched == "pas du JSON")
     }
 
-    /// Clés enregistrées en même temps (deux vérifications qui finissent ensemble, dans Fournisseurs ou au premier
+    /// Clés enregistrées en même temps (deux vérifications qui finissent ensemble, dans Moteurs ou au premier
     /// lancement) : toutes restent dans le fichier. Avant, chaque enregistrement relisait le fichier sur son propre fil,
     /// et le dernier écrasait les autres.
     @Test func keysSavedAtTheSameTimeAreAllKept() async throws {

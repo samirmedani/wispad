@@ -1,469 +1,243 @@
 # Architecture
 
+Wispad est une app macOS en Swift 6 (SwiftUI et AppKit, macOS 14 au minimum). Ce document dit où vit chaque chose et
+pourquoi certains choix surprennent. Les règles visibles par la personne sont dans [COMPORTEMENT.md](COMPORTEMENT.md).
+
 ## Modules
 
-| Module | Rôle | Dépend de |
+| Cible | Dossier | Rôle |
 | --- | --- | --- |
-| `WispadCore` | Logique pure et testable : requêtes de transcription et de correction, consigne, garde-fou, format des dates et des heures (`DictationDateFormat`, `DateTimeWriter`), des nombres, montants et unités (`DictationNumberFormat`, `NumberWriter`), comparaison flux/fichier, historique SQLite, coûts, retard de la version sur `main` (`BuildFreshness`), adresses d'aide et de retour (`FeedbackLinks`), releases et mises à jour (`ReleaseUpdate`, `UpdateInstallRules`), progression du premier lancement guidé (`OnboardingFlow`), place de la bulle, écrans et zone de saisie à éviter (`OverlayPlacement`, `OverlayScreen`, `OverlayGeometry`), garde de l'écoute du clavier selon les autorisations (`KeyboardTapWatch`), lecture d'un bloc JSON enregistré même abîmé et réécriture sans perte (`StoredJSON`), file GCD des appels qui attendent (`BlockingQueue`). Aucun texte d'interface. | — |
-| `Wispad` (app) | Coordinateur de dictée, raccourci, bulle, écrans SwiftUI, clés, traductions. | `WispadCore` |
+| `WispadCore` | `Sources/WispadCore` | Logique pure : texte, services, base, synchro. macOS et iOS, aucun texte d'interface. |
+| `LocalVoice` | `Sources/LocalVoice` | Transcription sur ce Mac : modèles, téléchargement, moteur. Dépend de `WispadCore`. |
+| `WispadApp` | `Sources/Wispad` | L'app : micro, raccourci, collage, écrans. Dépend des deux autres. |
 
-Le projet Xcode (hors Git) est généré par xcodegen depuis `project.yml`. `Package.swift` décrit les mêmes
-modules pour les tests (`swift test`), sans dépendance externe, l'app y devenant la cible `WispadApp`. La signature
-de l'app se règle dans `Signing.local.xcconfig`, ignoré par Git ; `Signing.xcconfig` garde la signature locale par défaut (voir le README).
+- `App/AppMain.swift` est hors de `WispadApp` dans `Package.swift`, pour que l'app se compile et se teste comme une
+  bibliothèque. Xcode l'ajoute pour faire l'app.
+- `Wispad.xcodeproj` est généré par `xcodegen` depuis `project.yml` ; il ne se modifie pas à la main.
+- Une seule dépendance externe : `CTranscribe` (transcribe.cpp, MIT), un binaire dont la version et l'empreinte sont
+  figées dans `Package.swift`.
 
-## Version et mises à jour
+### `Sources/WispadCore`
 
-Une phase de compilation (`scripts/build-commit.sh`) grave le commit court du dépôt dans l'Info.plist de l'app
-(clé `WispadBuildCommit`, absente si git ne répond pas). `scripts/release.sh` ajoute en plus, avant de signer, la clé
-`WispadRelease` (vraie) : c'est elle qui fait une release (`BuildKind`, WispadCore) ; sans elle, l'app est un build de
-développement. Une clé posée par le seul script de release plutôt que l'absence de signature Developer ID : explicite,
-testée (`ReleaseScriptTests`), couverte par la signature de l'app, et indépendante du certificat d'un contributeur.
+| Dossier | Contenu |
+| --- | --- |
+| `Audio` | Seuils de la voix, pauses, fin de voix, WAV et FLAC, découpe d'un long fichier |
+| `Speech` | Langues, catalogue des modèles en ligne, flux, envoi d'un fichier |
+| `Text` | Assemblage du flux, vote entre écoutes, consigne, garde-fou, formats, finitions |
+| `Proofreading` | Services de relecture, relais, délais, tarifs |
+| `Dictionary` | Mots, origine, apprentissage, suggestions |
+| `Insertion`, `Shortcuts` | Décisions pures du collage et du raccourci, sans appel à macOS |
+| `Storage` | Base SQLite, copies, réparation, fichier de configuration |
+| `Sync`, `Updates`, `Statistics`, `Support` | Synchro, versions, calculs, réseau et outils communs |
 
-- **Affichage** : `BuildStatus` (app) lit la version, le commit et `BuildKind`, puis interroge l'API publique de GitHub
-  en arrière-plan : `releases/latest` pour une release, `compare/<commit>...main` pour un build de développement.
-  Lecture des réponses (`ReleaseCheck.result`, `BuildFreshnessCheck.freshness`), délais (`ReleaseCheck.delay`),
-  versions (`SemanticVersion`) et choix de l'affichage (`UpdateDisplay.make`) sont dans WispadCore
-  (`ReleaseUpdate.swift`, `BuildFreshness.swift`), testés par `ReleaseUpdateTests` et `BuildFreshnessTests`. La barre
-  latérale (`ProjectFooter`) montre `BuildStatus.display` ; la lecture réseau est remplaçable (`fetchLatest`).
-- **Rappel** : `BuildStatus.onAvailable` → `AppModel.noteAvailableRelease` (une fois par version : `UpdateReminder`,
-  réglage `updateRemindedVersion`) → `DictationCoordinator.offerUpdate`. Comme une proposition de mot appris, la bulle
-  le montre (`OverlayMode.update`) au prochain moment où elle se libère, jamais pendant une dictée.
-- **Installation** : `UpdateInstaller` (`UpdateInstaller.swift`) enchaîne le téléchargement (`DiskImageDownload`,
-  progression, taille et SHA-256), le montage (`hdiutil -nobrowse`), la vérification de la signature (`CodeSignature`,
-  exigence `UpdateInstallRules.requirement` : Developer ID, même identifiant, même Team ID), la copie cachée à côté de
-  l'app (`ditto`), l'attente de la fin de la dictée, l'échange atomique (`renamex_np`) puis la relance par une aide
-  `/bin/sh`, le tout sous un verrou partagé par les instances de Wispad (`flock`, `UpdateTools.lock`). Toutes ses
-  frontières passent par `UpdateSystem`, remplacé dans `UpdateInstallerTests` et `UpdateInterruptionTests` (disque
-  simulé : l'app reste entière à chaque état, même Wispad tué) ; échange, verrou et aide réels sont testés dans
-  `UpdateToolsTests`. Les règles (qui s'installe en place, signature exigée, chemins, sortie de `hdiutil`) sont dans
-  `UpdateInstallRules` (WispadCore).
-  Fenêtre de mise à jour et notes de version (`ReleaseNotes` découpe le markdown simple) : `UpdateViews.swift`.
-- **Publier** : `scripts/release.sh` (en-tête : variables d'environnement, étapes). Rien de propre au mainteneur
-  (équipe, certificat, clé de notarisation) n'est dans le dépôt.
+### `Sources/Wispad`
 
-« Aide et retours » : `HelpPage` (`HelpPages.swift`) donne les trois liens de Réglages (`HelpSection`, dans
-`HelpViews.swift` avec « Copier le diagnostic », `AppDiagnostics.clipboardText`, et le prompt `AgentHelpPrompt`), dont les
-deux premiers servent aussi au menu de la barre (`StatusMenu`) et au menu Aide (`MainMenu.helpMenu`, actions du
-délégué de l'app) ; chaque page s'ouvre avec `NSWorkspace.shared.open`. L'adresse du ticket de bug prérempli est
-la fonction pure `FeedbackLinks.bugReportURL` (WispadCore, testée) : version et commit de `BuildStatus`, version de
-macOS, rien d'autre, encodés pour l'adresse.
-
-## Premier lancement guidé
-
-`AppModel.onboarding` (un `OnboardingController`) remplace la fenêtre principale tant que `onboardingCompleted`
-est faux, ou quand l'utilisateur rejoue la configuration depuis Réglages (`replayOnboarding`, sans rien effacer).
-
-- **Décisions** : `OnboardingFlow.swift` (WispadCore, testé par `OnboardingFlowTests`) dit l'ordre des étapes,
-  quand chacune est réussie (`PermissionsCheck`, `MicrophoneCheck` et `VoiceDetector`, `ProviderCheck` et
-  `KeyCheck`, `ShortcutCheck`, `TrialCheck`), où « Plus tard » est permis et quelle étape règle un problème.
-- **Bulle de l'accueil** : `BubbleDemo` reprend `SpectrumBars` et le verre de la bulle ; ses niveaux viennent de
-  `SimulatedVoice` (WispadCore, fonction pure du temps, testée par `SimulatedVoiceTests`).
-- **État vivant** : `OnboardingController` lit macOS par `OnboardingSystem` (autorisations sans demande, Réglages
-  Système, relance, micros, vumètre), sondé toutes les 0,5 s pendant l'affichage (`poll`, arrêté par `suspend` quand
-  la fenêtre se ferme, relancé par `resume`, qui garde une étape déjà réussie) ; à l'étape Fournisseur, le sondage
-  revérifie aussi une clé enregistrée restée sans résultat. Le sondage lit les autorisations hors du fil principal
-  (`pollPermissions`), une action (Autoriser, étape suivante, fenêtre rouverte) les relit sur place (`permissions`) :
-  voir « Appels qui attendent ». Les tests le remplacent (`OnboardingControllerTests`, et `OnboardingDeadEndTests` :
-  chaque étape sans issue possible ; `OnboardingPollTests` pour le sondage). Écrans dans `OnboardingView.swift`.
-- **Micro** : `MicrophoneMeter` ne sort que des niveaux (rien d'écrit ni d'envoyé) ; son arrêt passe par sa file
-  sans l'attendre, pour qu'un démarrage bloqué ne fige jamais le fil principal. Le délai sans voix se compte à
-  l'horloge depuis l'ouverture du test (`MicrophoneCheck.status`, `listening`), même sans aucun son reçu. Le micro
-  choisi (`microphoneUID`, `AudioInputDevices`) sert ensuite à `AudioCapture`, sans toucher au micro du système.
-- **Touche** : pendant l'étape, `AppModel.shortcutProbe` reçoit les appuis à la place du coordinateur
-  (`HotkeyMonitor` → `AppModel.shortcutReceived`) : aucune dictée ne démarre. Hors de l'étape « Touche », un test
-  resté actif est rendu, et l'entrée dans l'essai l'arrête toujours.
-- **Essai** : chaque trace terminée passe par `AppModel.noteCompletion` (issue et dictée, jamais de texte) ;
-  l'essai réussit quand une dictée arrive dans son champ. Dictée visant Wispad lui-même : le coordinateur écrit
-  le texte final directement dans le champ (`OnboardingController.receiveDictation`) au lieu de `TextInserter`.
-  Geste reçu sans écoute (`TrialCheck.startGrace`) ou dictée bloquée (`TrialCheck.stallLimit`) : échec expliqué.
-- **Relance** : l'étape courante est gardée dans `onboardingResume` ; `OnboardingFlow.resumeStep` la relit de façon
-  tolérante. La fin atteinte marque la configuration comme faite (`onboardingCompleted`), même sans « Terminer ».
+| Dossier | Contenu |
+| --- | --- |
+| `App` | Lancement, dépendances, autorisations, rangement dans Applications, secours |
+| `Audio` | Micro, conversion, enregistrement sur le disque |
+| `Dictation` | `DictationCoordinator`, qui mène une dictée du début à la fin |
+| `Voice` | Choix entre ce Mac et le mode en ligne, suivi du modèle |
+| `Insertion` | Lecture du champ, collage, presse-papiers |
+| `Shortcuts` | Écoute du clavier, enregistrement d'un raccourci |
+| `Model` | `AppModel` (état de l'app) et `AppSettings` |
+| `Services` | Clés, réseau, santé des services, modèles proposés |
+| `Interface` | `Brand`, `Bubble`, `Controls`, `Main`, `MenuBar`, `Settings`, `Welcome`, `Windows` |
+| `Sync`, `Updates`, `Help` | Côté Mac de la synchro et des mises à jour, aide |
 
 ## Parcours d'une dictée
 
-1. `KeyboardTap` (fil dédié) reconnaît maintien, double appui ou Échap (`HotkeyLogic`) ; `HotkeyMonitor`, sur
-   le fil principal, transmet ces effets au coordinateur. Quand macOS rend l'écoute qu'il avait coupée,
-   `HotkeyLogic.resync` recale le raccourci sur la touche réelle ; la surveillance de 3 s fait de même pour une
-   écoute restée active (`reconcile`). Scénarios de fiabilité : `HotkeyReliabilityTests`. L'écoute n'est jamais
-   réarmée sans les autorisations de son installation (`KeyboardTapWatch`, WispadCore) : une autorisation retirée
-   la fait retirer, le geste en cours est oublié (`HotkeyLogic.listeningLost`) et `HotkeyMonitor` arrête la dictée
-   en cours (`DictationCoordinator.keyboardLost`) ; elle revient avec l'autorisation. Ses frontières macOS
-   (création, coupure, autorisations, état des touches) passent par `KeyboardTapSystem`, remplacé dans
-   `KeyboardTapPermissionTests`.
-2. `DictationCoordinator.begin` vérifie la clé du fournisseur de voix, préchauffe les hôtes TLS actifs via
-   `AppModel.prewarmConnections` (`TextCleaner.prewarm`, 0 USD, borné à une requête `HEAD` toutes les 60 s par hôte),
-   lit l'app au premier plan et lance en parallèle la lecture du champ actif (`ContextProbe`, dont l'attente de 150 ms
-   chevauche l'autorisation et l'ouverture du micro) ainsi que, si la correction et le réglage le permettent, celle de la
-   conversation visible (`WindowTextProbe`). Puis il affiche la bulle et ouvre le micro (`AudioCapture`).
-   Pendant l'écoute, les niveaux du spectre à 60–120 Hz mettent à jour un conteneur `@Observable` isolé (`SpectrumMeter`)
-   observé par `LiveSpectrum` seul, sans invalider `DictationCoordinator`. Lorsque le matériel le permet (`supportsPCMWithRMS`),
-   `AudioCapture` partage son niveau RMS déjà calculé sur `onPCMWithRMS` avec `LocalHearingSession` (macOS 26+ :
-   `SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .processLifetime)` et tampons `AVAudioPCMBuffer`
-   réutilisés).
-   Le démarrage est surveillé : délai de `audio.start`, puis premier paquet attendu, un redémarrage sur un moteur
-   neuf (même délai), puis abandon expliqué dans la bulle (règle `MicrophoneStartWatch`, WispadCore). Au lancement,
-   `AudioCapture.preloadComponents` charge, sur sa propre file, la liste des composants audio de macOS (service
-   `AudioComponentRegistrar`, jusqu'à 3 s quand il redémarre) sans moteur ni micro : la première dictée ne l'attend
-   plus. `AudioCapture` relance aussi son moteur sur `AVAudioEngineConfigurationChange`, referme seul un démarrage
-   ou un redémarrage abandonné (`abandonStart`, dans l'ordre de sa file) et signale une écoute qui ne peut plus repartir
-   (`onInterruption`) : le coordinateur termine alors la dictée avec l'audio déjà reçu. Il en fait autant si l'accès
-   au micro est retiré pendant l'écoute (`AppDependencies.microphoneAuthorized`, relu chaque seconde pendant
-   l'écoute seulement). Autorisations retirées ou rendues : `PermissionRevocationTests`.
-3. Le flux en direct (`LiveSpeechSession`, seuil VAD `0.25`) reçoit l'audio dès que le champ actif est lu (150 ms au
-   plus), et l'audio est aussi enregistré ; à chaque pause, une correction est préparée (`DictationCoordinator+EarlyCorrection`).
-4. `endCapture` ferme le micro ; un `FinishJob` termine la dictée en arrière-plan.
-5. `DictationCoordinator+Transcription` choisit le texte retenu : flux, enregistrement complet
-   (`TranscriptEquivalence`, mots du fichier reportés par `CorrectionPatch`) ou relais. Avec une seconde écoute sur le Mac
-   (`LocalHearingSession`), le consensus hybride (`TranscriptConsensus.shouldSkipBatch`) attend la fin du flux et celle de
-   `LocalHearing` : si la fin de flux est fiable et le score Jaccard LCS normalisé atteint `0,65`, la vérification fichier
-   est sautée (0 octet envoyé). Sinon — ou en l'absence de seconde écoute locale, en parallèle — le fichier part chez le
-   fournisseur (`BatchTranscriber`, compressé en FLAC sans perte avec repli WAV, et `format=false` côté xAI en anglais).
-   Si flux et fichier cloud reviennent tous deux vides ou échouent alors que la seconde écoute sur le Mac a des mots, elle
-   sauve la dictée (source `.local`, raison `.localRescue`). Quand flux et fichier cloud ont tous deux abouti et concordent
-   sur un passage, `LocalHearing.divergences(..., agreedWith:)` écarte les divergences locales contraires sur ce passage.
-   À l'arrêt, `prepareCorrectionAtRelease` lance déjà la correction de ce que le flux a affiché ; la fin de dictée la
-   prend si le texte final est équivalent. `FileLedger.completion` expose le fichier déjà revenu : dans ce cas, le choix
-   précède la correction, sans appel spéculatif devenu inutile. Sans réponse, l'audio reste dans l'historique pour
-   Retranscrire. Le texte passe par `FranglaisNormalizer` avant et après la correction.
-6. `TextCleaner` corrige en streaming SSE avec bascule au bout de 1,35 s sans premier jeton (consigne `CorrectionPrompt`,
-   modèle xAI par défaut `grok-4.20-0309-non-reasoning`, puis `FidelityGuard`, `DateTimeWriter`, `DictationStructure`) ; une
-   consigne sur la sélection passe par `TextCleaner.transform`, sans garde-fou.
-   `FidelityGuard` juge la ressemblance à l'oreille (homophones, lettres épelées, nombres) avec `PhoneticKey`, et
-   reconnaît une date ou une heure réécrite à ses nombres (`MomentReading`) ; il retire une année non dite
-   (`DateTimeWriter.removingUnspokenYears`). Le format choisi (`DictationDateFormat`, dans `CorrectionRequest.dateFormat`)
-   donne ses exemples à la consigne, puis `DateTimeWriter.apply` l'impose aux dates et heures déjà en chiffres du
-   texte retenu ; `NumberWriter.apply` fait de même pour les montants, pourcentages, mesures et téléphones
-   (`CorrectionRequest.numberFormat`). Les raccourcis vocaux (`VoiceSnippets`) s'appliquent ensuite.
-7. La dictée est enregistrée (`HistoryStore`), collée dans l'ordre (`TextInserter`, raccord `SmartJoin`), puis
-   surveillée pour l'apprentissage (`CorrectionWatcher`, tri par `JevJudge` et `TermJudge` ; chaque mot retenu porte
-   son juge, voir « Origine des mots du dictionnaire »). `TextInserter` envoie ⌘V au système (`pasteEvents`) puis
-   relit le champ : confirmé (`inserted`), même champ lisible resté identique (`failed`), aucun champ
-   (`FocusedFieldKind.notText`, `noTarget`) ou champ illisible (`pasteSent`, livré sans carte). Tout statut non
-   livré passe par `DictationCoordinator.offerReadyText` : texte copié, bulle avec Copier et Coller
-   (`readyMessage`). Après l'envoi, `InsertionSystem.locate` lit la zone de saisie (`ContextProbe.inputLocation`,
-   règles `OverlayGeometry.inputZone`) dans `InputZoneTracker` ; `OverlayController.targetFrame` place chaque
-   mode selon son rôle (`OverlayMode.role`, réglage `OverlayPlacement`), sur l'écran que choisit
-   `OverlayGeometry.screen` (`OverlayScreen`, lu de `NSScreen`), et décale les messages hors de cette zone. Écrans
-   changés (`NSApplication.didChangeScreenParametersNotification`) : `OverlayController.screensDidChange` oublie
-   la zone et replace la bulle affichée sur son écran (retenu par son numéro) ; `FrameTicker` refait le lien
-   d'affichage du spectre si son écran a disparu. Les messages de la bulle partent seuls (`MessageTimer`, décompte
-   `MessageCountdown` de WispadCore) ; `OverlayController` met ce décompte en pause pendant le survol
-   (`DictationCoordinator.holdMessages`) et la ✕ appelle `closeMessage`. `OverlayCluster` montre la bulle de dictée
-   (verre fumé, `OverlayPill`) ou un message (`MessageBubble` : `MessageLine` ou `MessageCard`, pastille
-   `CountdownBadge` dont l'anneau lit le décompte). Leur fond (`MessageSurface`) suit `AppSettings.bubbleStyle` :
-   noir profond, ou Liquid Glass ; en verre, la bulle de dictée aussi (`OverlayGlass` sans liseré) et le panneau
-   prend l'apparence de l'app. Le verre vient de `AppSettings.bubbleGlass` (`BubbleGlass` : `Glass.clear` ou
-   `Glass.regular`, et `.tint` dont l'opacité suit l'intensité), passé par l'environnement à tous les éléments.
-   Le callback final de `AppDependencies.insert` signale ⌘V avant la relecture d'accessibilité :
-   `FinishJob.pasteSent` retire le spectre lorsque seule la confirmation reste. Le job reste dans la file jusqu'à
-   la restauration du presse-papiers ; une autre dictée en cours garde l'overlay. Un échec reconnu ensuite affiche
-   toujours la récupération du texte. `LatencyMarks.pasteSent` sépare l'envoi du résultat final dans les traces.
-8. Chaque appel facturable devient un `UsageEvent` ; la trace sans texte (`DictationTraceRecorder`) alimente le
-   détail et le diagnostic.
-   L'écran Consommation compte tous les appels enregistrés, filtrés par la seule période
-   (`UsagePresentation.events`) ; les bascules vers un fournisseur de secours sont lues dans ces appels
-   (`FallbackSummary`, textes de la carte dans `FallbackPresentation`). Copie et export des appels, sans rien de
-   dicté : `UsageExport` (texte lisible, CSV).
-   Une clé devenue inutile dans `app_metadata` est supprimée à l'ouverture de `HistoryStore`, jamais les appels.
+1. **Touche.** `KeyboardTap` reçoit les événements, `HotkeyMonitor` les passe à `HotkeyLogic`, qui reconnaît le geste.
+   Sans accès aux autres apps, `PlainShortcuts` enregistre un raccourci ordinaire auprès de macOS.
+2. **Démarrage.** `DictationCoordinator` crée une `Capture`, lit le contexte du champ (`ContextProbe`) et ouvre le micro.
+3. **Son.** `AudioCapture` écoute, `CapturePipeline` convertit en 16 kHz mono. Le même son part vers le fichier
+   (`AsyncWAVWriter`), la bulle et la transcription.
+4. **Transcription.** Selon `VoiceSource` :
+   - sur ce Mac, `LocalVoiceSession` alimente `LocalTranscriber`, que `SpeechWindows` découpe dans les silences ;
+   - en ligne, `LiveSpeechSession` ouvre un flux, et `BatchTranscriber` envoie le fichier si besoin.
+5. **Relecture préparée.** À chaque pause, `DictationCoordinator+EarlyCorrection` prépare la relecture.
+   `SegmentedCorrection` relit une longue dictée phrase par phrase.
+6. **Arrêt.** `VoiceTail` attend la fin du dernier mot. La `Capture` devient un `FinishJob` : le micro est libre et une
+   autre dictée peut commencer.
+7. **Texte retenu.** En ligne, `TranscriptConsensus` et `ListeningVote` départagent les écoutes. Sur ce Mac, il n'y en a
+   qu'une.
+8. **Mise au propre.** `TextCleaner` interroge le service, `FidelityGuard` (ou `PlainGuard`) compare la réponse à ce qui a
+   été entendu, `LocalFinish` (ou `PlainFinish`) applique les formats.
+9. **Collage.** `TextInserter` crée un `InsertionAttempt`, qui vérifie l'app visée, envoie ⌘V, relit le champ, puis
+   `ClipboardKeeper` rend le presse-papiers.
+10. **Suite.** La dictée est rangée par `HistoryStore`. `CorrectionWatcher` regarde si un mot est corrigé.
 
-## Origine des mots du dictionnaire
+Les étapes 6 à 10 tiennent dans un `FinishJob` par dictée. Les textes se collent dans l'ordre des dictées, quel que soit
+celui des réponses.
 
-- **Données** (WispadCore) : `DictionaryEntry.origin` est un `DictionaryOrigin` : `user` (ajout à la main,
-  `AppModel.addTerm`), `learned(DictionaryJudge)` (mot appris) ou `unknown` (avant le suivi). `DictionaryJudge`
-  garde le type de juge (`jev`, `correctionModel`), le fournisseur et le modèle de l'appel qui a tranché.
-  `confirmedAt` note le « Oui » de la bulle (`DictationCoordinator.acceptLearning` → `AppModel.confirmLearnedTerm`)
-  sans changer l'origine.
-- **Juge par mot** : `TermJudgement.kept` est une liste de `LearnedTerm` (mot et juge). `TermJudge.decide` attribue
-  chaque mot : Jev pour une note nette ou quand le modèle de correction ne répond pas, le modèle de correction pour un
-  cas douteux qu'il approuve. `TermJudge.askModel` rend la route qui a répondu (`ModelAnswer` : fournisseur et
-  modèle de `TextCleaner.Route`) ; Jev, le modèle de son appel (`UsageEvent.model`, annoncé par TypeSafe). Aucune
-  valeur fixe : le juge suit les clés et le fournisseur du moment.
-- **Base** : table `dictionary`, colonnes `origin` (`user`, `jev`, `model` ; NULL : avant le suivi),
-  `judge_provider`, `judge_model`, `confirmed_at`, ajoutées à une ancienne base à l'ouverture de `HistoryStore`.
-  Lecture tolérante : une valeur inconnue ou un juge incomplet donnent `unknown`. `addTerm(_:origin:)` sans origine
-  écrit `unknown`, jamais « ajouté par toi ».
-- **Écran** : `DictionaryRow` / `DictionaryPhraseRow` affichent `OriginBadge` et `DictionaryOriginText`.
-  `DictionaryKind` classe le texte sans changer la base. Section, origine et période sont dans `AppSettings` ;
-  recherche éphémère, filtrage pur dans `DictionaryFilter.matchingEntries`.
-- **Notification** : `DictationCoordinator` regroupe jusqu'à trois ajouts dans `learningOfferedTerms` ;
-  `MessageBubble` les annonce sur une `MessageLine` avec Voir / Retirer, comme les autres messages brefs. Une
-  dictée suspend et remet en file le groupe.
-- **Concurrence** : `AppModel.considerLearning` revalide les candidats après l'attente puis `learn` relit les
-  refus et déduplique avant écriture. Couper l'apprentissage pendant le jugement empêche un ajout tardif.
+## Choix qui surprennent
 
-## Coller la dernière dictée
+### Un appel qui attend n'utilise jamais un fil de Swift concurrency
 
-- **Clavier** : `HotkeyConfig.paste` (nil si désactivé ou en cours d'enregistrement) ; `HotkeyLogic` reconnaît la
-  combinaison avant le raccourci de dictée (`PasteShortcut.matches` : modificateurs exacts, jamais avec fn), l'avale
-  et rend `HotkeyOutput.pasteLast`. `HotkeyMonitor` appelle `DictationCoordinator.pasteLastDictation`.
-- **Choix et statut** : `PasteLastChoice` (WispadCore) choisit la dictée et dit si un nouveau collage améliore son
-  statut ; le collage passe par `AppDependencies.insert` (`TextInserter`), après `modifiersReleased`, vers
-  `AppDependencies.frontmostApp`.
-- **Fin** : collé (`InsertionStatus.delivered`), il finit comme une dictée : `HistoryStore.updateDelivery` (statut
-  et app cible), surveillance par le même `DictationCoordinator.watchCorrections` (règle
-  `CorrectionWatch.shouldStart`, consigne lue dans la trace de la dictée) et « Collé » par `announce`.
-- **Réglage** : `AppSettings.pasteLastShortcut` (`PasteShortcut`, lecture tolérante champ par champ, combinaison
-  invalide → ⌃⌥V via `PasteShortcut.restored`). `PasteShortcutRules.problem` refuse une combinaison (raisons sans
-  texte, écrites par `PasteShortcutText`) ; les raccourcis de macOS viennent de `SystemShortcuts`
-  (`CopySymbolicHotKeys`, via `AppDependencies.systemShortcuts`). L'enregistreur (`AppModel.recordPasteShortcut`,
-  vue `PasteShortcutRow`) écoute les frappes de la fenêtre avec un moniteur local, le temps d'un enregistrement.
+Ces fils sont aussi nombreux que les cœurs, et macOS n'en ajoute pas quand l'un d'eux est bloqué. Une app figée,
+interrogée par l'accessibilité, arrêtait ainsi jusqu'aux minuteries de la dictée. Ces appels passent par `BlockingQueue` :
 
-## Raccourcis dessinés
+- **file partagée** quand l'ordre compte : fichier des clés, autorisations, installation d'une mise à jour ;
+- **file neuve** quand un appel ne doit en retarder aucun autre : champ d'une autre app, presse-papiers, accès au micro.
 
-`ShortcutKeyViews.swift` : `ShortcutKeys` traduit un raccourci (dictée ou collage) en touches `ShortcutKey`
-(symbole, nom, code de touche) ; `ShortcutKeyCaps` les dessine en touches compactes séparées par « + »
-(`compact` : symboles seuls), `ShortcutRecordingField` les remplace pendant un enregistrement, `MacKeyboardDiagram`
-allume leurs codes sur le clavier de MacBook décrit par `MacKeyboardLayout` (unités de touche, codes de macOS,
-testé par `ShortcutKeysTests`). Inscriptions des lettres et chiffres : `KeyboardLayout.characters` (disposition
-active). Les deux rangées de Réglages › Raccourci sont des `ShortcutRow` (`SettingsRows.swift`) : libellé à
-gauche ; ⓘ (popover avec le schéma), touches et boutons à droite, sur une ligne ; un `ViewThatFits` réduit les
-boutons, puis les touches, plutôt que de passer à la ligne.
+La dictée n'attend la réponse qu'un temps borné. `BlockingWorkTests` vérifie la file utilisée.
 
-Toutes les frontières du système (micro, réseau, clés, collage, son) passent par
-`AppDependencies` : les tests les remplacent et n'ouvrent jamais le vrai micro ni le vrai réseau. Ce que la dictée
-dit à l'écoute du clavier (phase, fin d'un geste) passe par `AppModel.hotkeys` (`HotkeyControl`) : `HotkeyMonitor`
-dans l'app, un clavier simulé dans les tests.
+### Les frontières du système sont remplaçables
 
-Filet du coordinateur : `DictationCoordinatorPropertyTests` joue des séquences tirées d'une graine fixe sur ces faux
-(gestes passés par `HotkeyLogic`, bulle, menu, micro, fournisseurs, correction, collage, « Coller la dernière
-dictée », réseau, autorisations) et vérifie après chaque événement et en fin de séquence les invariants du
-coordinateur : retour au repos borné, un seul collage par dictée et jamais après une annulation, micro et spectre
-fermés hors de l'écoute, historique cohérent, raccourci libre, aucun objet de dictée gardé. Une séquence qui a révélé
-un défaut reste en test fixe (`DictationSequenceRegressionTests`).
+Micro, réseau, clés, collage et sons passent par `AppDependencies`. Les tests n'ouvrent jamais le vrai micro ni le vrai
+réseau. `DictationCoordinatorPropertyTests` joue des séquences tirées au hasard (graine fixe) et vérifie que tout revient
+au repos : un seul collage, jamais après une annulation, micro fermé. Une séquence qui a révélé un défaut reste dans
+`DictationSequenceRegressionTests`.
 
-## Appels qui attendent
+### La voix locale est refusée par le code en ligne
 
-Un appel qui attend (question à macOS, accessibilité d'une autre app, SQLite, fichier, processus) ne s'exécute jamais
-sur un fil de Swift concurrency : ni dans `Task.detached`, ni dans une fonction `async` non isolée. Ces fils, autant
-que de cœurs, servent toute l'app, minuteries de la dictée comprises (`DictationCoordinator.value(of:within:)`), et
-macOS n'en ajoute pas quand l'un d'eux attend. L'appel passe par `BlockingQueue` (WispadCore), une file GCD série,
-et l'appelant attend sans occuper de fil :
+`LiveSpeechSession` et `BatchTranscriber` lèvent `SpeechError.staysHere` pour une demande locale. La promesse « ta voix
+ne part pas » ne dépend donc pas d'un écran ni du coordinateur.
 
-- **file partagée**, quand les appels se suivent ou doivent garder leur ordre : autorisations relues
-  (`PermissionReads`), fichier des clés (`APIKeys.LocalFile.queue`, deux enregistrements ne s'écrasent plus),
-  installation d'une mise à jour (`UpdateTools.queue`), détail et diagnostic lus dans la base ;
-- **file neuve par appel**, quand une attente ne doit en retarder aucune autre : accessibilité d'une autre app
-  (champ actif, fenêtre, collage, zone de saisie, surveillance des corrections : une app figée attend 0,5 s par
-  question), accès au micro avant chaque dictée, audio lu avant son envoi.
+### Le garde-fou n'a pas confiance dans le modèle
 
-Le micro garde sa file (`AudioCapture`) ; le fil principal garde ce qui doit y rester (base de l'historique écrite
-dans l'ordre de la dictée, ⌘V). Preuve : `BlockingWorkTests`, qui lit l'étiquette de la file pendant l'appel, comme
-`PermissionReadsTests`.
+Une consigne ne suffit pas à empêcher un modèle d'inventer. Chaque réponse est comparée mot à mot à la transcription, sur
+le Mac. Le français et l'anglais ont des règles fines, qui réparent. Les autres langues n'ont que `PlainGuard`, qui accepte
+ou refuse : une règle française ou anglaise abîmerait leur texte. C'est ce que dit `DictationLanguage.hasGrammar`.
 
-Les autorisations affichées (Réglages › Autorisations, alerte de la barre latérale, premier lancement guidé) se
-lisent sur la file de `PermissionReads` à l'ouverture de la fenêtre ou de Réglages, au retour dans Wispad
-(`AppModel.refreshPermissionsInBackground` : une lecture à la fois, puis une seule relecture pour les demandes faites
-pendant ce temps) et à chaque passage du sondage du premier lancement (`OnboardingSystem.pollPermissions`, une
-lecture à la fois). Juste après une action, elles se relisent sur place (`refreshPermissions`). Chaque lecture est
-numérotée à son départ (`AppModel.startPermissionRead`) et chaque valeur garde celle qui l'a donnée
-(`PermissionReadOrder`) : une réponse lente n'efface jamais une valeur plus récente. Frontières remplaçables dans
-`AppDependencies` (`permissions`, `permissionsOffMain`, `launchAtLogin`, `setLaunchAtLogin`) et `OnboardingSystem`
-(`permissions`, `pollPermissions`) ; preuves : `AppPermissionReadTests` et `OnboardingPollTests`.
+### Le collage passe par ⌘V
 
-## Écran Historique
+L'accessibilité sait écrire dans un champ, mais toutes les apps ne la prennent pas en charge. ⌘V marche presque
+partout ; l'accessibilité puis la frappe servent de secours. Le prix est un passage par le presse-papiers, d'où
+`ClipboardKeeper`, qui ne rend l'ancien contenu que si personne n'a copié autre chose.
 
-`HistoryView` (`HistoryViews.swift`) affiche `AppModel.history` dans une pile paresseuse (`LazyVStack`), une section
-par jour (`DayGroup`, titre calculé au regroupement) et une ligne par dictée, identifiée par son `id`. Rien de ce que
-le défilement fait passer à l'écran ne doit être recalculé :
+### Une seule autorisation pour écrire et entendre la touche
 
-- **Modèle de ligne** : `HistoryRowItem` (`HistoryRowModel.swift`) précalcule heure, libellé « app · N mots ·
-  fournisseur », statut et présence d'audio ; `HistoryRowCache.shared` le garde par dictée tant qu'elle ne change pas.
-- **Troncature** : un texte long ou sur plusieurs lignes est mesuré une fois (copie cachée sans limite de lignes,
-  lue dans la même passe que le texte affiché) ; le résultat est gardé par dictée, texte et largeur, et la copie
-  cachée disparaît. Une ligne qui revient à l'écran ne remesure rien.
-- **Icônes** : `AppIcons` garde chaque icône d'app, y compris l'absence d'app, déjà réduite à sa taille d'affichage.
-- **Survol** : état local de la ligne ; pas de masque par ligne, le fond de carte et le fond de survol ont sa forme.
-- **Recherche** : appliquée 150 ms après la dernière frappe (`appliedQuery`), tout de suite quand on l'efface.
+`KeyboardTap` est un filtre actif. Il n'a besoin que de l'accès aux autres apps, jamais de la surveillance de l'entrée.
+Les noms des volets de macOS changent d'une version à l'autre : `SystemLabels` les lit dans le système.
 
-Ces caches sont en mémoire seulement, bornés, et vidés avec l'app. Après chaque dictée, livraison, retranscription ou
-purge audio, `AppModel` met à jour `history` de façon incrémentale (`upsertHistoryRecord`, `updateHistoryDelivery`,
-`updateHistoryTranscript`) au lieu de relire toute la table SQLite ; la purge périodique ou post-dictée
-(`purgeAudioOffMain`) exécute `stat` et la suppression des fichiers sur `BlockingQueue` (`wispad.audio-purge`).
-Ils suivent `AppModel.history` (`HistoryRowCache.follow`, à chaque changement) : une dictée supprimée en sort, une
-dictée modifiée y sera recalculée, et une dictée relue y remplace sa copie. Ni texte supprimé ni seconde copie de
-l'historique n'y restent. `HistoryRenderingObserver` permet aux tests et à la sonde de compter les lignes évaluées.
+### Les réglages se lisent un par un et s'écrivent par fusion
 
-## Écran Fournisseurs
+Un seul bloc JSON, sous `wispad.settings.v1`. Une mise à jour ne doit rien faire perdre, un retour en arrière non plus :
 
-`ProvidersView` (`ProvidersViews.swift`) lit l'écran une fois par affichage dans `ProvidersSnapshot`
-(`ProvidersState.swift`) : choix enregistrés, clés enregistrées et actives, services de correction qu'une dictée
-prend vraiment (un seul `speechRequest`). Les sections reçoivent ces valeurs sans relire le modèle.
-`ProvidersOverview.make` en tire la vue d'ensemble : les clés en cause sont regroupées par compte (`KeyGap`),
-une alerte par cause. Les listes de modèles (lecture de « /models », latences mesurées dans la consommation, tri par
-rapidité et coût) ne se calculent qu'à l'ouverture du sélecteur (`ModelPickerSheet`, `ModelPicker.swift`). Les
-choix passent par `AppModel.chooseVoice`, `chooseVoiceRelay`, `chooseCleanup`, `chooseCleanupRelay` et
-`chooseJudge` (règles des anciens menus), testés avec la vue d'ensemble par `ProvidersScreenTests`.
+- une valeur illisible reprend son défaut sans toucher aux autres ;
+- `StoredJSON.merged` ne récrit que ce qui a changé, et garde les clés inconnues d'une version plus récente ;
+- `SettingsWriter` regroupe les écritures hors du fil principal ;
+- les clés de `AppSettings.retiredKeys` sont les seules effacées, après une copie ;
+- `AppSettings.deviceOnlyKeys` ne quittent jamais le Mac (export, synchro).
 
-## Écran Profil
+L'identifiant de l'app, son dossier et les noms des clés ne changent pas : `StorageIdentityTests` le vérifie.
 
-`ProfileView` (`ProfileViews.swift`) affiche le dernier calcul de `ProfileLoader.shared` (`ProfileLoader.swift`) et le
-redemande quand ses entrées changent (`ProfileRequest` : période, jour, `AppModel.historyRevision`, mots masqués, cartes,
-vitesse de frappe). Le calcul (`ProfileSnapshot.compute`, puis `ProfileBuilder.analyze` de WispadCore) tourne hors du fil
-principal ; l'écran garde l'ancien résultat jusqu'au nouveau, et un résultat qui couvre la demande (mêmes entrées, au
-moins ses cartes) ne relance rien. La fenêtre le prépare dès son ouverture (`ProfileLoader.prepare`). Rien n'est écrit
-sur le disque.
+### La base n'évolue que par ajout
 
-- **Cartes** : `ProfileCards` (réglage `profileCards`, lu champ par champ) dit lesquelles sont affichées ; `ProfileCard`
-  donne leur titre, leur icône, leur place (`rows` : les étroites par deux) et leur partie du calcul
-  (`ProfileBuilder.Parts`). Une carte masquée n'est pas calculée. Panneau « Personnaliser » : `ProfileCardsPanel`.
-- **Calcul** : `ProfileBuilder.analyze` découpe chaque dictée en mots une seule fois pour les mots, le cerveau
-  (`WordGraph.build(documents:)`), les tics (`tics(in:)`, mot à mot) et les corrections. `ProfileBuilder.tokens` et
-  `TranscriptLanguage.words` découpent un texte latin scalaire par scalaire (`Unicode.Scalar.formsCharacterAlone`),
-  plus vite, et laissent tout autre texte à la règle caractère par caractère (`characterTokens`) ; des tests de
-  propriétés vérifient que les deux chemins rendent les mêmes mots.
-- **Sujets** : `BrainSection` (`ProfileTopics.swift`) demande à `ProfileLoader.loadTopics` le cerveau des sujets et les
-  coûts estimés (`TopicsRequest`, `TopicsSnapshot`), calculés hors du fil principal ; `ProfileTopicsController` lance,
-  arrête et garde l'analyse, et ne relit rien seul quand le cerveau est masqué. L'image de présentation est
-  `ProfileTopicsIllustration` (catalogue d'images de l'app).
+`HistoryStore` ajoute des colonnes, sans jamais en retirer ni en renommer : une version précédente peut rouvrir la base.
+`HistoryStore.schemaVersion` augmente à chaque évolution ; `HistoryBackup` fait alors une copie saine avant d'ouvrir.
+
+### Une commande de coffre demande un accord
+
+Un processus lancé par Wispad hérite de ses autorisations. `KeyCommandApprovals` garde l'empreinte de la commande
+acceptée ; `APIKeys` n'en lance pas d'autre.
+
+### Une release se déclare
+
+Seul `scripts/release.sh` pose la clé `WispadRelease` dans `Info.plist`. Sans elle, l'app est une compilation des sources :
+elle montre son retard sur `main` et ne se remplace pas elle-même.
+
+### Une mise à jour est à l'essai
+
+`UpdateInstaller` échange l'ancienne app et la nouvelle en une opération du système de fichiers. `UpdateTrial` garde
+l'ancienne une minute. La surveillance est faite par de petits processus à part, car une app qui plante au lancement ne
+peut pas se réparer elle-même.
+
+### Une seule session réseau
+
+Tout passe par `Network.session` ou `Network.configuration()`. Les autres sessions gardent textes et clés dans un cache sur
+le disque ; `scripts/check.sh` les refuse.
 
 ## Ajouter…
 
-**Un fournisseur de correction** : une route dans `TextCleaner.routes`, un cas `UsageAPI`, son tarif dans
-`Pricing.tokenRate`, son libellé dans `Presentation.swift`, une clé dans `APIKeys.accounts`. Pour qu'il se
-choisisse dans le sélecteur de Fournisseurs : un compte dans `CleanupChoice.accounts` (route dans
-`TextCleaner.modelRoute`), sa pastille dans `ProviderTile` (son logo officiel en SVG dans les Assets, `Logo…`, en modèle teinté) et la page de ses clés dans `ProviderLinks`
-(`ProvidersViews.swift`) ; un modèle d'origine a son nom lisible dans `CleanupModelText.name`. Une API qui n'a pas
-le format OpenAI garde le sien dans un type à part, branché dans `buildChatRequest`, `sendAttempt` et le flux de
-`sendStreamingAttempt` : `AnthropicAPI` (en-tête de version, corps Messages, réponse, événements du flux) pour Claude.
+### Un fournisseur de relecture
 
-**Un fournisseur de voix** : un cas `ProviderID` (catalogue et modèles dans `Catalog.swift`), le flux dans
-`LiveSpeechSession`, le fichier dans `BatchTranscriber`, les coûts dans `UsageAPI` et `ProviderCatalog`.
+1. Une entrée dans `CleanupProvider.all` : compte, nom, adresse, forme et page des clés, réglages de la requête.
+2. Un cas dans `UsageAPI` et son tarif dans `Pricing.tokenRate`.
+3. Le rôle de sa clé dans `APIKeys.purpose`.
+4. Le nom lisible de ses modèles dans `CleanupModelText.name`.
 
-**Un réglage** : une propriété dans `AppSettings` (`AppSettings.swift`) avec sa lecture tolérante dans
-`init(from:)` (un réglage composé, comme `dateFormat`, lit lui-même ses champs un par un), puis son contrôle dans
-l'écran : une rangée `SettingRow` ou `SettingToggle` (`SettingsRows.swift`)
-dont les textes (libellé, résumé d'une ligne, détails du popover ⓘ) sont dans `SettingsPresentation`, testés par
-`SettingsPresentationTests`. Pas de texte sous la section. Voir « Réglages et mises à jour » ci-dessous.
+Le choix du modèle, la vérification de la clé, sa reconnaissance et son nom dans un coffre en découlent. Une API qui n'a
+pas le format d'OpenAI a son propre type, comme `AnthropicAPI`.
 
-**Un texte d'interface** : en français, comme littéral SwiftUI (`Text("…")`, `Button("…")`) ou avec
-`String(localized: "…")` pour un texte construit. Puis `scripts/localize.sh export`, traduire `en.xliff`,
-`scripts/localize.sh import`, et `scripts/localize.sh check` doit passer.
+### Un fournisseur de voix en ligne
 
-**Un outil de développement** (aperçu, démo, sonde) : dans `DevTools` ou un fichier entouré de `#if DEBUG` ; il ne
-doit jamais être dans la version Release (`scripts/check.sh` cherche `DesignPreview` et `DevTools` dans le
-binaire Release ; les autres fichiers `#if DEBUG` ne sont pas contrôlés).
+1. Un cas dans `ProviderID`, avec ses modèles et ses prix dans `Catalog.swift`.
+2. Le flux dans `LiveSpeechSession`, le fichier dans `BatchTranscriber`.
+3. Ses appels dans `UsageAPI`.
 
-## Réglages et mises à jour
+### Un modèle de voix sur ce Mac
 
-Une mise à jour ne doit jamais faire perdre à l'utilisateur ses fournisseurs, ses réglages ni ses clés.
+1. Une entrée dans `VoiceModel.swift` : fichier, taille, empreinte, révision figée, mémoire conseillée.
+2. Une copie du fichier dans la release GitHub des modèles, qui sert de seconde source.
+3. Sa licence dans [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), affichée par l'app.
 
-- Les réglages sont un seul bloc JSON (`AppSettings`, clé `wispad.settings.v1` des préférences de
-  `com.yatofix.wispad`) ; les clés API vivent à part (`APIKeys` : `Application Support/Wispad/api-keys.json` ou le
-  coffre). L'identifiant, le dossier, la base, la clé du bloc et les noms des comptes de clés ne changent pas
-  (`StorageIdentityTests`) ; un changement passe par une reprise comme `LegacyMigration`.
-- **Lecture champ par champ** : `init(from:)` lit chaque réglage à part. Clé absente : valeur par défaut. Valeur
-  illisible, d'un mauvais type, hors limites ou retirée : valeur par défaut de ce seul réglage, ou la plus proche
-  valide (fournisseur retiré → fournisseur par défaut du même rôle, modèle retiré → modèle par défaut du même
-  fournisseur). Un élément illisible d'une liste ou d'un dictionnaire est écarté seul (`Lenient`). Clé inconnue : ignorée.
-- **Écriture par fusion** : `save` relit le bloc et compare chaque réglage à ce que cette version en lit
-  (`StoredJSON.merged`, WispadCore). Inchangé, il garde sa valeur enregistrée telle quelle, même illisible ici
-  (fournisseur, modèle, mode ou champ d'une version plus récente) ; changé, la nouvelle valeur est écrite, un objet
-  gardant ses champs inconnus (une entrée retirée d'une table disparaît). Les clés inconnues restent aussi (réglage
-  retiré ou ajouté par une version plus récente) : un retour en arrière ne fait perdre aucun choix. Garde-fou : un
-  réglage que cette version relirait autrement qu'en mémoire (champs liés, comme la touche et les modificateurs d'un
-  raccourci) est écrit tel quel. Lire ne réécrit jamais le bloc. Exception : les clés de `AppSettings.retiredKeys`
-  (raccourcis vocaux, transcription sur le Mac, serveur de correction compatible OpenAI), retirées volontairement,
-  sont effacées au lancement (`removeRetiredKeys`) et jamais recopiées.
-- **Bloc abîmé** (tronqué, octet invalide, pas un objet JSON) : copié une fois sous `wispad.settings.v1.illisible`
-  avant d'être réécrit, jamais effacé. `StoredJSON.object` en garde les paires complètes, chacune vérifiée seule,
-  jusqu'au premier endroit où sa structure se perd ; les réglages manquants prennent les valeurs d'une installation
-  existante.
-- **Base SQLite** (`HistoryStore`) : elle évolue par colonnes ajoutées à l'ouverture (`ALTER TABLE … ADD COLUMN`
-  si `PRAGMA table_info` ne la trouve pas), jamais retirées ni renommées. Les lignes existantes gardent NULL dans les
-  nouvelles colonnes, lu comme « inconnu » (origine d'un mot du dictionnaire : « Avant le suivi »). Ajoutées en fin
-  de table, elles restent invisibles pour une version précédente. Une reprise ponctuelle des données (prix des appels,
-  valeurs retirées) se fait dans une transaction avec son marqueur (`app_metadata`) ; les marqueurs sont lus d'abord,
-  si bien qu'une base à jour s'ouvre sans rien écrire, même quand une autre connexion tient le verrou d'écriture.
-- Valeur par défaut d'un ancien bloc : la propriété porte celle d'une nouvelle installation ; si une installation
-  existante doit garder l'ancien comportement, `init(from:)` donne une autre valeur quand la clé est absente
-  (`useWindowContext`, `onboardingCompleted`, `language`).
+### Une langue
 
-Les choix d'affichage à retrouver au lancement suivant (périodes de l'Accueil et de Consommation, section ouverte,
-partie dépliée) sont des réglages comme les autres, écrits au changement par `AppModel.setDisplayChoice` (seulement
-s'ils changent). Une recherche ou une saisie en cours reste un `@State` éphémère.
+1. Un cas dans `DictationLanguage`, avec son nom dans sa propre langue.
+2. Son code dans `VoiceModel.languages` si le modèle local l'écrit.
+3. Ses hésitations, négations et mots de reprise dans `LanguageWords`, sa ligne dans `PlainPrompt`.
+4. Sa reconnaissance automatique dans `LanguageGuess`.
+5. Vingt phrases inventées dans `WorldPhrases` (tests), et un exemple dans `WritingSample`.
 
-**Ajouter un réglage** : nouvelle clé, jamais le nom d'une clé retirée ; sa lecture avec `value(...)` (ou `table`,
-`number` avec ses bornes) ; un test qui décode un ancien bloc sans la clé ; une valeur différente de son défaut dans
-la fixture `customized` de `SettingsUpgradeTests`, que les tests de lecture, de bloc tronqué et de retour en arrière
-parcourent réglage par réglage.
+`hasGrammar` reste faux tant que la langue n'a pas ses règles de nombres, de dates et de fidélité.
 
-**Retirer un réglage, un mode ou un fournisseur** : supprimer la propriété ou le cas de l'énumération suffit, la
-lecture tolérante fait le reste ; ne pas réutiliser son nom. Pour effacer ses anciennes valeurs (données
-personnelles sans usage), ajouter sa clé à `retiredKeys`. Si l'ancienne valeur doit se convertir (un mode retiré
-vers le plus proche), le faire dans `init(from:)`, à partir de la valeur brute. Ne jamais supprimer la clé API d'un
-fournisseur retiré : `APIKeys.LocalFile` garde les comptes qu'il ne connaît pas et les entrées d'un autre type, et
-ne réécrit jamais un fichier abîmé (les clés de sa partie intacte servent). Ajouter un test de
-`SettingsUpgradeTests` avec un bloc qui contient encore l'ancienne valeur.
+### Un réglage
 
-**Réinstaller** : `scripts/install.sh` ne remplace que le paquet `.app` ; préférences, dossier
-`Application Support/Wispad` et clés restent en place (vérifié par `StorageIdentityTests`). La mise à jour en un clic
-(`UpdateInstaller`) aussi : seul le paquet `.app` change, jamais effacé avant que la nouvelle version soit en place
-(`UpdateInstallerTests`).
+1. Une propriété dans `AppSettings`, avec le défaut d'une nouvelle installation.
+2. Sa lecture dans `init(from:)` par `value`, `number` (avec ses bornes) ou `table`. Si une installation existante doit
+   garder l'ancien comportement, c'est là que la valeur change.
+3. Dans `deviceOnlyKeys` s'il est propre à ce Mac.
+4. Une rangée `SettingRow` ou `SettingToggle` dans le volet concerné.
+5. Une valeur dans la fixture `customized` de `SettingsUpgradeTests`, et un test qui lit un ancien bloc sans la clé.
 
-## Synchronisation BYOS et réunions
+Ne jamais reprendre le nom d'un réglage retiré. Pour en retirer un, supprimer la propriété suffit ; l'ajouter à
+`retiredKeys` si son ancienne valeur doit être effacée.
 
-- **Moteur multiplateforme (`WispadCore`)** : `SyncCrypto.swift` (HKDF-SHA256 + AES-256-GCM enveloppe `"WSP1"` avec AAD sur le chemin), `SyncModels.swift`, `SyncTransports.swift` (`FolderSyncTransport`, `S3SyncTransport` avec SigV4 pur Swift, `WebDAVSyncTransport`), `SyncEngine.swift` (deltas immuables par appareil dans `devices/<deviceId>/`, fusion LWW + tombstones) et `MeetingEnhancer.swift`. Spécification filaire complète : `docs/SYNC-PROTOCOL.md`.
-- **Intégration macOS (`Wispad`)** : `SyncController.swift` (stockage `0600` `sync-config.json`, QR code `CoreImage`, lien `wispad-sync://v1`, synchro différée + minuteur 60 s dans `AppDelegate`), `SyncSettingsView.swift` (`SettingsTab.sync`), `SystemAudioCapture.swift` (`MeetingAudioRecorder` micro + CoreAudio Process Tap), `MeetingsView.swift` (sous-onglet `Réunions` dans `HomeView`).
-- **Base locale (`HistoryStore`)** : tables `meetings`, `sync_peers`, `sync_tombstones`, index plein texte `dictations_fts` (FTS5), colonnes de provenance sur `dictations`, permissions `0600`, et plafond de 500 traces liées dans `dictation_traces`.
+### Un écran
+
+- Dans la fenêtre : un cas dans l'énumération de `MainScreen.swift` et une page dans `Interface/Main`.
+- Dans les réglages : un cas dans `SettingsPane` et un volet dans `Interface/Settings`.
+- Couleurs, polices et animations viennent de `Interface/Brand`, contrôles communs de `Interface/Controls`.
+- Une image dans le test `*SnapshotTests` correspondant.
+
+L'identité est décrite dans [design/README.md](../design/README.md).
+
+### Un texte d'interface
+
+1. L'écrire en français, comme littéral SwiftUI ou avec `String(localized:)`.
+2. `scripts/localize.sh export`, traduire, puis `scripts/localize.sh import`.
+3. `scripts/localize.sh check` doit passer.
+
+### Un outil de développement
+
+Dans `DevTools` ou un fichier entouré de `#if DEBUG`. Il ne doit jamais être dans la version publiée.
+
+## Synchro
+
+- `SyncCrypto` chiffre, `SyncTransports` parle au stockage, `SyncEngine` échange les lots, `SyncPace` et `SyncRetry`
+  décident du rythme. Tous sont dans `WispadCore`.
+- `HistoryStore+Sync` garde ce qui reste à envoyer et la position de chaque appareil, dans la même base que les dictées.
+- `SyncController` relie le tout à l'app et range l'accès au stockage dans `sync-config.json`, lisible par le seul compte.
+- Le format est dans [SYNC-PROTOCOL.md](SYNC-PROTOCOL.md).
 
 ## Vérifier
 
-- `scripts/test.sh` : tests locaux, sans micro, réseau, clé ni fenêtre visible.
-- `scripts/check.sh` : tests, traductions, compilation Release.
-- Rendu de l'interface hors écran, sans rien afficher ni jamais prendre le premier plan (app d'arrière-plan : une
-  dictée en cours garde son app cible) :
-  `Wispad --design-preview --offscreen --snapshot fichier.png [--section providers] [--dark] [--size 900x700]`
-  avec le build Debug ; options d'état : `--onboarding-step <étape>` (welcome, permissions, microphone, provider,
-  shortcut, trial, finish) avec `--onboarding-state done|failed|progress` (états fictifs, aucune autorisation
-  demandée ni micro ouvert), `--shortcut-preview custom|long|disabled|recording` (Réglages › Raccourci avec des
-  raccourcis fictifs), `--settings-tab general|dictation|formatting|bubble|privacy|permissions|help` (onglet de
-  Réglages, `SettingsTab`), `--glass-bubble` (style Verre et ses réglages ; le verre lui-même ne se rend qu'à
-  l'écran), `--customer-preview`, `--keys-preview`, `-AppleLanguages "(en)"`. Fournisseurs :
-  `--providers-advanced` (réglages avancés dépliés), `--disable-keys openai,xai` (clés fictives coupées),
-  `--cleanup-choice <modèle>`, `--relay` (service en pause), et `--model-picker voice|voiceRelay|correction|
-  correctionRelay` qui rend aussi le sélecteur ouvert (`--expand-models`, `--picker-key-form <compte>`).
-- Toutes les bulles et leurs messages, hors écran : `Wispad --bubble-gallery <dossier>` avec le build Debug. Une
-  planche PNG par famille (dictée, texte prêt, erreurs, messages, survol), rendue avec les vues et les textes de l'app,
-  sans l'effet de verre de macOS 26.
-- Fluidité de l'historique, hors écran : `Wispad --design-preview --offscreen --history-count 1000
-  --performance-probe [--scroll-steps 240]` avec le build Debug. Lignes `PERFORMANCE` : deux ouvertures de l'écran
-  (temps, vues natives, lignes rendues), puis un défilement simulé vers le bas et vers le haut (temps par étape :
-  moyenne, p95, max, étapes de plus de 16 ms ; évaluations de lignes et lignes distinctes).
-- Ouverture de chaque écran, hors écran : `Wispad --design-preview --offscreen --history-count 3300
-  --sections-probe` avec un build Debug optimisé (`SWIFT_OPTIMIZATION_LEVEL=-O`). Lignes `PERFORMANCE` : chaque
-  section deux fois (première ouverture, puis retour), temps du fil principal jusqu'à l'affichage. Les longs écrans
-  (`ScreenScroll` : Accueil, Profil, Consommation, Dictionnaire) sont des piles paresseuses : seules les cartes
-  visibles sont construites à l'ouverture.
-- Banc d'insertion, avec une vraie app au premier plan : `Wispad --insertion-bench --text "…" [--listen-ms 1200]
-  [--settle-ms 3000]` (build Debug signé comme Wispad, pour ses autorisations) joue une dictée complète, transcription
-  simulée, tout le reste réel : contexte lu au départ dans l'app au premier plan, collage, attente d'un champ, carte.
-  Il ne passe jamais au premier plan ; réglages et historique dans un dossier temporaire ; ligne `BENCH status=…`.
-  L'app de test (champs natifs, champ illisible, saisie sécurisée tenue, page web) change elle-même de champ.
-- Ligne d'historique ouverte, hors écran : `--history-expand-preview` (avec `--section history`) ouvre les lignes
-  longues comme après un arrêt du survol.
-- Écrans gardés (`SectionStack`) : `--sections-probe` finit par une fin de dictée simulée, deux fois Wispad au
-  premier plan puis deux fois en arrière-plan (lignes `PERFORMANCE reload` : temps processeur du fil principal pendant
-  la demi-seconde qui suit). `--no-section-cache` rend le comportement d'avant (écran reconstruit à chaque visite),
-  pour comparer.
-- Ouverture du Profil, hors écran : `Wispad --design-preview --offscreen --profile-count 3300 --profile-probe
-  [--profile-brain]` avec le build Debug. Lignes `PERFORMANCE` : le calcul seul (`compute_ms`), puis trois ouvertures
-  du Profil séparées par l'Accueil (temps jusqu'au contenu, écran d'attente vu ou non). Aperçus du Profil :
-  `--profile-preview`, `--profile-brain`, `--profile-hide tics,fixes`, `--profile-topics-intro` (avec `--keys-preview`
-  pour une clé de correction fictive), `--profile-topics-preview`, `--profile-cards-preview` (panneau « Personnaliser »).
-- Tests réseau à la demande, clés de test seulement : `scripts/live-test.sh SelfCorrectionLiveTests`.
-- Champ probable sur une vraie fenêtre ouverte, en lecture seule (candidats et scores, sans leur texte) :
-  `WISPAD_PROBE_FIELDS=<identifiant de l'app> swift test --filter ProbableInputProbeTests`.
-- Sonde de délais (clés de test) : `WISPAD_LATENCY_PROBE=1 scripts/live-test.sh LatencyProbeLiveTests` mesure, sur
-  des phrases synthétiques, le délai entre l'arrêt et le texte final du flux xAI. Elle mesure aussi le fichier
-  complet, le protocole `finalize` / `transcript.done` et la correction Grok. Elle n'affiche que des durées et
-  des comptes de mots.
-- Banc franglais (audios de `Tests/Fixtures/franglais`, clés de test) : `scripts/franglais-bench.sh <nom> [référence]` ;
-  `BENCH_ONLY=h,r,g,l,e,d,n` ne rejoue que les cas de correction seule (champ `transcript` : transcription brute
-  inventée, passée directement à la correction, sans audio ni flux xAI ; `dateFormat` facultatif).
-- Erreurs signalées depuis l'historique (`ErrorReportArchive`) : `scripts/report-bench.sh <nom>` les rejoue et compte
-  les mots faux avant et après un changement de consigne, de garde-fou ou de fournisseur.
-- Banc des modèles de correction (clés de test) : `scripts/model-bench.sh <nom> [compte:modèle:entrée:cache:sortie,...]`
-  corrige les dictées privées du banc du texte (étapes correction et mots) avec chaque modèle à tour de rôle, et
-  compare pièges réparés, témoins gardés, réécriture, délai et coût pour 1 000 dictées. Le 1er novembre 2026,
-  DeepSeek Flash restait le meilleur compromis : Grok 4.20 sans raisonnement répondait 0,4 s plus vite pour 30 fois
-  le prix et abîmait un témoin ; DeepSeek V4 Pro était plus lent sans réparer nettement plus.
+| Commande | Ce qu'elle vérifie |
+| --- | --- |
+| `scripts/test.sh` | Tests locaux, sans micro, réseau, clé ni fenêtre |
+| `scripts/check.sh` | Tests, traductions et compilation Release ; `--fast` sans la compilation |
+| `WISPAD_APERCU=<dossier> scripts/test.sh --filter SnapshotTests` | Images des écrans, clair et sombre, sans rien afficher |
+| `scripts/live-test.sh <filtre>` | Vrais services, avec des clés de test |
+| `scripts/text-bench.sh` | Qualité du texte, voir [BANC-TEXTE.md](BANC-TEXTE.md) |
+| `scripts/voice-bench.py` | Voix sur ce Mac : mots faux et attente, voir [BANC-VOIX.md](BANC-VOIX.md) |
+| `scripts/screens.sh` | Images de tous les écrans, sans fenêtre, en français ou en anglais |
+| `scripts/franglais-bench.sh`, `scripts/model-bench.sh`, `scripts/report-bench.sh` | Franglais, modèles de relecture, erreurs signalées |
+| `WISPAD_REPLAY=60 swift test --filter DictationReplayTests` | Temps entre l'arrêt et le collage, services simulés |
+| `WISPAD_PROBE_FIELDS=<app> swift test --filter ProbableInputProbeTests` | Champ probable d'une vraie fenêtre, en lecture seule |
+
+- `scripts/dev.sh` compile et relance « Wispad Dev », à côté de l'app installée ; `scripts/build.sh` compile seulement.
+- L'app de développement accepte des sondes (`DevTools.swift`). `--self-test` affiche une vraie fenêtre : il exige
+  `--show-window` et une demande explicite.
+- `WISPAD_RELEASE_REHEARSAL=1 scripts/release.sh` répète une publication sans rien publier.

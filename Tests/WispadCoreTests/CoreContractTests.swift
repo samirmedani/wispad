@@ -105,21 +105,29 @@ struct ServiceHealthContractTests {
 
     @Test func onlyConsecutiveFailuresPauseAService() {
         var health = ServiceHealth()
-        health.record(ServiceHealth.deepSeek, succeeded: false, at: start)
-        health.record(ServiceHealth.deepSeek, succeeded: true, at: start)
-        health.record(ServiceHealth.deepSeek, succeeded: false, at: start)
-        #expect(!health.isDown(ServiceHealth.deepSeek, now: start))
-        health.record(ServiceHealth.deepSeek, succeeded: false, at: start)
-        #expect(health.isDown(ServiceHealth.deepSeek, now: start))
+        health.record(ServiceHealth.correction(.deepSeekCleanup), succeeded: false, at: start)
+        health.record(ServiceHealth.correction(.deepSeekCleanup), succeeded: true, at: start)
+        health.record(ServiceHealth.correction(.deepSeekCleanup), succeeded: false, at: start)
+        #expect(!health.isDown(ServiceHealth.correction(.deepSeekCleanup), now: start))
+        health.record(ServiceHealth.correction(.deepSeekCleanup), succeeded: false, at: start)
+        #expect(health.isDown(ServiceHealth.correction(.deepSeekCleanup), now: start))
     }
 
     @Test func pauseLastsAtMostThirtyMinutesAfterTheLastFailure() {
         var health = ServiceHealth()
-        health.record(ServiceHealth.deepSeek, succeeded: false, at: start)
-        health.record(ServiceHealth.deepSeek, succeeded: false, at: start.addingTimeInterval(600))
+        health.record(ServiceHealth.correction(.deepSeekCleanup), succeeded: false, at: start)
+        health.record(ServiceHealth.correction(.deepSeekCleanup), succeeded: false, at: start.addingTimeInterval(600))
         // Compté depuis le dernier échec, pas le premier.
-        #expect(health.isDown(ServiceHealth.deepSeek, now: start.addingTimeInterval(600 + 29 * 60)))
-        #expect(!health.isDown(ServiceHealth.deepSeek, now: start.addingTimeInterval(600 + 31 * 60)))
+        #expect(health.isDown(ServiceHealth.correction(.deepSeekCleanup), now: start.addingTimeInterval(600 + 29 * 60)))
+        #expect(!health.isDown(ServiceHealth.correction(.deepSeekCleanup), now: start.addingTimeInterval(600 + 31 * 60)))
+    }
+
+    /// Une dictée ne sert jamais de contrôle : l'app en refait un avant que la mise de côté n'expire.
+    @Test func probesSpaceOutButAlwaysComeBeforeThePauseExpires() {
+        let delays = (0..<8).map(ServiceHealth.probeDelay)
+        #expect(delays == [60, 120, 300, 900, 900, 900, 900, 900])
+        #expect(delays.allSatisfy { $0 * 1.1 < ServiceHealth.pauseSeconds })
+        #expect(ServiceHealth.probeDelay(after: -1) == 60)
     }
 
     @Test func servicesArePausedIndependently() {
@@ -127,9 +135,9 @@ struct ServiceHealthContractTests {
         let xai = ServiceHealth.voice(.xai)
         health.record(xai, succeeded: false, at: start)
         health.record(xai, succeeded: false, at: start)
-        health.record(ServiceHealth.deepSeek, succeeded: false, at: start)
+        health.record(ServiceHealth.correction(.deepSeekCleanup), succeeded: false, at: start)
         #expect(health.isDown(xai, now: start))
-        #expect(!health.isDown(ServiceHealth.deepSeek, now: start))
+        #expect(!health.isDown(ServiceHealth.correction(.deepSeekCleanup), now: start))
         #expect(!health.isDown(ServiceHealth.voice(.openAI), now: start))
         #expect(health.downServices(now: start) == [xai])
         #expect(ServiceHealth.voice(.xai) != ServiceHealth.voice(.openAI))
@@ -142,13 +150,19 @@ struct TranscriptEventParserContractTests {
             "type": "transcript.partial", "text": "Bonjour", "is_final": true, "speech_final": false,
             "start": 1, "duration": 0.5,
         ])
-        #expect(event == .partial(text: "Bonjour", isFinal: true, speechFinal: false, endSeconds: 1.5))
+        #expect(event == .partial(text: "Bonjour", isFinal: true, speechFinal: false, span: SpeechSpan(start: 1, end: 1.5)))
     }
 
     @Test func xaiPartialReadFromJSONKeepsItsSegmentEnd() throws {
         let data = Data(#"{"type":"transcript.partial","text":"Salut","is_final":false,"speech_final":true,"start":0.25,"duration":1}"#.utf8)
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(TranscriptEventParser.parseXAI(object) == .partial(text: "Salut", isFinal: false, speechFinal: true, endSeconds: 1.25))
+        #expect(TranscriptEventParser.parseXAI(object) == .partial(text: "Salut", isFinal: false, speechFinal: true, span: SpeechSpan(start: 0.25, end: 1.25)))
+    }
+
+    /// Une durée nulle ne situe pas le segment : tous se recouvriraient.
+    @Test func xaiPartialWithoutDurationHasNoStart() {
+        #expect(TranscriptEventParser.parseXAI(["type": "transcript.partial", "text": "a", "start": 2, "duration": 0])
+            == .partial(text: "a", isFinal: false, speechFinal: false, span: SpeechSpan(start: nil, end: 2)))
     }
 
     @Test func xaiPartialWithoutTimingHasNoSegmentEnd() {
@@ -319,5 +333,46 @@ struct SpokenNumbersContractTests {
         #expect(TranscriptEquivalence.equivalent("Il faut soixante-dix-sept serveurs.", "il faut 77 serveurs"))
         #expect(TranscriptEquivalence.equivalent("En mille neuf cent quatre-vingt-quatre", "en 1984"))
         #expect(!TranscriptEquivalence.equivalent("trente serveurs", "13 serveurs"))
+    }
+}
+
+/// Une demande gardée sur ce Mac n'ouvre ni flux ni envoi, même avec une clé valable.
+struct VoiceStaysHereTests {
+    private var request: SpeechRequest {
+        var speech = SpeechRequest(provider: .xai, liveModel: "voix-fictive", fileModel: "voix-fictive", apiKey: "fixture-cle",
+                                   language: .french, keyterms: [], prompt: "", cleanupKey: "fixture-relecture")
+        speech.localModel = ""
+        return speech
+    }
+
+    @Test func noSoundIsSentToAProvider() async throws {
+        let sound = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-ici-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: sound) }
+        try WAVHeader.make(dataBytes: 0, sampleRate: 16_000).write(to: sound)
+        await #expect(throws: SpeechError.self) { try await LiveSpeechSession(request: request).start() }
+        await #expect(throws: SpeechError.self) { try await BatchTranscriber.transcribe(fileURL: sound, request: request) }
+        await #expect(throws: SpeechError.self) {
+            try await BatchTranscriber.transcribe(fileURL: sound, request: request) { _ in
+                Issue.record("une requête est partie")
+                throw URLError(.cancelled)
+            }
+        }
+    }
+
+    /// Seule la relecture est préchauffée : le fournisseur de voix ne sait même pas qu'on dicte.
+    @Test func onlyTheProofreaderIsWarmedUp() {
+        let hosts = TextCleaner.makePrewarmRequests(for: request, ignoreCooldown: true).compactMap { $0.url?.host }
+        #expect(hosts.contains("api.deepseek.com"))
+        #expect(request.heardBy == ("mac", ""))
+    }
+
+    @Test func theSoundOfARecordingIsReadWithoutItsHeader() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-son-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let sound = Data([1, 0, 2, 0, 3, 0])
+        let stream = try WAVStream(url: url, sampleRate: 16_000)
+        stream.append(sound)
+        stream.close()
+        #expect(try Data(WAVStream.pcm(of: url)) == sound)
     }
 }

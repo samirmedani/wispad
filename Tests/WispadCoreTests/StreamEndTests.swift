@@ -69,19 +69,38 @@ struct StreamEndTests {
         session.onOutbound = { log.add($0) }
         session.beforeFinalizeDrain = { session.send(Data([9, 9])) }
         session.handle(.string(#"{"type":"transcript.created"}"#))
-        session.send(Data([1, 2, 3, 4]))
+        session.send(Data(count: LiveSpeechSession.networkBlockBytes))
         session.handle(.string(#"{"type":"transcript.partial","text":"Bonjour","is_final":false,"speech_final":false}"#))
         let task = Task { try await session.finish() }
         let afterFinalize = await log.wait { $0.contains("finalize") }
-        #expect(afterFinalize == ["audio:4", "audio:2", "finalize"])
+        #expect(afterFinalize == ["audio:1920", "audio:2", "finalize"])
         session.handle(.string(#"{"type":"transcript.partial","text":"Bonjour tout le monde.","is_final":true,"speech_final":true,"start":0,"duration":1.6}"#))
         let afterDone = await log.wait { $0.contains("audio.done") }
-        #expect(afterDone == ["audio:4", "audio:2", "finalize", "audio.done"])
+        #expect(afterDone == ["audio:1920", "audio:2", "finalize", "audio.done"])
         session.handle(.string(#"{"type":"transcript.done","text":"Bonjour","duration":1.6}"#))
         let finish = try await task.value
         #expect(finish.text == "Bonjour tout le monde.")
         #expect(finish.endingFinalized)
         #expect(finish.coveredSeconds == 1.6)
+    }
+
+    /// Le micro livre des paquets de 20 ms : le réseau en reçoit trois à la fois, dans l'ordre, et le reste part à l'arrêt.
+    @Test(.timeLimit(.minutes(1))) func microphonePacketsTravelInBlocksAndNothingStaysBehind() async throws {
+        let session = xaiSession()
+        defer { session.cancel() }
+        session.tailFinalWaitSeconds = 0.05
+        let log = OutboundLog()
+        session.onOutbound = { log.add($0) }
+        // Deux paquets reçus avant le branchement partent aussitôt branchés.
+        for index in 0..<2 { session.send(Data(repeating: UInt8(index), count: 640)) }
+        session.handle(.string(#"{"type":"transcript.created"}"#))
+        for index in 2..<10 { session.send(Data(repeating: UInt8(index), count: 640)) }
+        let task = Task { try await session.finish() }
+        let kinds = await log.wait { $0.contains("finalize") }
+        #expect(kinds.prefix(5) == ["audio:1280", "audio:1920", "audio:1920", "audio:1280", "finalize"])
+        #expect(log.audio == Data((0..<10).flatMap { Array(repeating: UInt8($0), count: 640) }))
+        session.handle(.string(#"{"type":"transcript.partial","text":"Bonjour.","is_final":true,"speech_final":true,"start":0,"duration":0.2}"#))
+        #expect(try await task.value.text == "Bonjour.")
     }
 
     @Test func aSpeechFinalCoveringAllTheAudioEndsWithoutWaitingForDone() async throws {
@@ -166,12 +185,15 @@ private func xaiSession() -> LiveSpeechSession {
 private final class OutboundLog: @unchecked Sendable {
     private let lock = NSLock()
     private var kinds: [String] = []
+    private var sound = Data()
+    var audio: Data { lock.withLock { sound } }
 
     func add(_ message: URLSessionWebSocketTask.Message) {
         let kind: String
         switch message {
         case .data(let data):
             kind = "audio:\(data.count)"
+            lock.withLock { sound.append(data) }
         case .string(let text):
             let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
             kind = object?["type"] as? String ?? "text"

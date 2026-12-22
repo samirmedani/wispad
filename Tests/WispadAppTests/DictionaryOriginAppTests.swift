@@ -26,7 +26,7 @@ private final class OriginFixture {
     var keys: [String: String] = [:]
     var model: AppModel!
 
-    init(judge: @escaping ([CorrectionLearner.Candidate], String, SpeechRequest) async -> TermJudgement = { _, _, _ in
+    init(judge: @escaping ([CorrectionLearner.Candidate], String, SpeechRequest?) async -> TermJudgement = { _, _, _ in
         TermJudgement(kept: [])
     }) throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-dictionary-origin-" + UUID().uuidString)
@@ -124,8 +124,7 @@ struct DictionaryOriginAppTests {
         #expect(entry.term == "Vercel")
         #expect(entry.origin == .user)
         #expect(try f.reopened().dictionary().map(\.origin) == [.user])
-        #expect(DictionaryFilter.addedByUser.includes(entry))
-        #expect(!DictionaryFilter.learned.includes(entry))
+        #expect(!entry.origin.isLearned)
     }
 
     @Test func learnedWordsKeepTheJudgeThatRetainedThem() async throws {
@@ -141,7 +140,7 @@ struct DictionaryOriginAppTests {
         await f.model.learning?.value
         let origins = Dictionary(uniqueKeysWithValues: try f.reopened().dictionary().map { ($0.term, $0.origin) })
         #expect(origins == ["Seedance": .learned(jev), "OpenRouter": .learned(deepSeek)])
-        #expect(f.model.dictionary.allSatisfy { DictionaryFilter.learned.includes($0) && !DictionaryFilter.addedByUser.includes($0) })
+        #expect(f.model.dictionary.allSatisfy { $0.origin.isLearned })
     }
 
     /// Juge réel sur un réseau simulé : chaque mot porte le fournisseur et le modèle qui ont répondu pour lui, selon
@@ -149,9 +148,7 @@ struct DictionaryOriginAppTests {
     @Test func learnedWordsFollowTheKeysOfTheMoment() async throws {
         let network = ApprovingModel()
         let f = try OriginFixture(judge: { candidates, dictated, speech in
-            await TermJudge.judge(candidates, dictated: dictated, speech: speech, scoreRequest: { _, _, _ in
-                (nil, UsageEvent(api: .typesafeJudge, model: JevJudge.model, costUSD: nil, succeeded: false))
-            }, transport: { try await network.request($0) })
+            await TermJudge.judge(candidates, dictated: dictated, speech: speech, transport: { try await network.request($0) })
         })
         defer { f.dispose() }
         func learn(_ heard: String, _ corrected: String) async {
@@ -173,65 +170,5 @@ struct DictionaryOriginAppTests {
             "OpenRouter": .learned(DictionaryJudge(kind: .correctionModel, provider: "xAI", model: ProviderID.xai.defaultCleanupModel))
         ])
         #expect(await network.hosts == ["api.deepseek.com", "api.openai.com", "api.x.ai"])
-    }
-
-    /// « Oui » dans la bulle : le mot reste appris par son juge et la confirmation est notée ; sans réponse, rien
-    /// n'est noté.
-    @Test func keepingAWordInTheBubbleNotesTheConfirmation() async throws {
-        let deepSeek = self.deepSeek
-        let f = try OriginFixture(judge: { candidates, _, _ in
-            TermJudgement(kept: candidates.map { LearnedTerm(term: $0.corrected, judge: deepSeek) })
-        })
-        defer { f.dispose() }
-        f.model.considerLearning(
-            [.init(heard: "Sidance", corrected: "Seedance"), .init(heard: "open router", corrected: "OpenRouter")],
-            dictated: "J'ai testé Sidance avec open router.", speech: f.model.speechRequest(context: nil)
-        )
-        await f.model.learning?.value
-        let coordinator = f.model.coordinator
-        #expect(coordinator.learningOfferedTerms == ["Seedance", "OpenRouter"])
-        coordinator.acceptLearning()
-        #expect(coordinator.notice == nil)
-        coordinator.dismissCurrentNotice()
-
-        let entries = try f.reopened().dictionary()
-        let seedance = try #require(entries.first { $0.term == "Seedance" })
-        let openRouter = try #require(entries.first { $0.term == "OpenRouter" })
-        #expect(seedance.origin == .learned(deepSeek))
-        #expect(seedance.confirmedAt != nil)
-        #expect(openRouter.origin == .learned(deepSeek))
-        #expect(openRouter.confirmedAt != nil)
-        #expect(f.model.dictionary.first { $0.term == "Seedance" }?.confirmedAt != nil)
-        // Gardé par « Oui », un mot appris reste dans « Appris automatiquement ».
-        #expect(f.model.dictionary.filter(DictionaryFilter.learned.includes).map(\.term) == ["OpenRouter", "Seedance"])
-    }
-
-    @Test func badgeAndTooltipSayWhoAddedTheWord() {
-        let date = Date(timeIntervalSince1970: 1_791_028_800)
-        let kept = date.addingTimeInterval(60)
-        let french = Locale(identifier: "fr_FR")
-        let added = DictionaryOriginText.date(date, locale: french)
-
-        #expect(DictionaryOriginText.judgeName(jev) == "Jev")
-        #expect(DictionaryOriginText.judgeName(deepSeek) == "DeepSeek")
-        #expect(DictionaryOriginText.summary(.user) == "Ajouté par toi")
-        #expect(DictionaryOriginText.summary(.learned(deepSeek)) == "Appris automatiquement, juge : DeepSeek")
-        #expect(DictionaryOriginText.summary(.unknown) == "Avant le suivi")
-
-        func detail(_ origin: DictionaryOrigin, confirmedAt: Date? = nil) -> String {
-            DictionaryOriginText.detail(DictionaryEntry(term: "Mot", createdAt: date, origin: origin, confirmedAt: confirmedAt), locale: french)
-        }
-        #expect(detail(.user) == "Ajouté par toi le \(added)")
-        #expect(detail(.learned(jev)) == "Appris automatiquement le \(added)\nJuge : Jev (fournisseur TypeSafe, modèle jev-1.13.0)")
-        #expect(detail(.learned(deepSeek), confirmedAt: kept) == [
-            "Appris automatiquement le \(added)",
-            "Juge : modèle de correction (fournisseur DeepSeek, modèle \(CleanupModel.deepSeek))",
-            "Gardé par toi le \(DictionaryOriginText.date(kept, locale: french))"
-        ].joined(separator: "\n"))
-        #expect(detail(.unknown) == "Avant le suivi : origine inconnue\nAjouté le \(added)")
-
-        #expect(DictionaryFilter.allCases.map(\.label) == ["Tous", "Par toi", "Automatique", "Avant le suivi"])
-        #expect(DictionaryOriginText.emptyMessage(.addedByUser) == "Aucun mot ajouté par toi pour l'instant.")
-        #expect(DictionaryOriginText.emptyMessage(.learned) == "Aucun mot appris de tes corrections pour l'instant.")
     }
 }

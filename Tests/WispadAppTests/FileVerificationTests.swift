@@ -295,9 +295,12 @@ struct FileVerificationTests {
         #expect(try f.trace().calls.filter { $0.api == .deepSeekCleanup }.count == 2)
     }
 
-    @Test func oneDivergentWordIsReportedIntoTheStreamCorrection() async throws {
-        let stream = "on se voit mardi à la réunion"
-        let file = "on se voit mercredi à la réunion"
+    /// Un mot changé, ajouté ou retiré par le fichier : son texte est corrigé à part, avec le flux comme autre écoute.
+    @Test(arguments: [
+        ("on se voit mardi à la réunion", "on se voit mercredi à la réunion"),
+        ("je sais pas si on part demain", "je ne sais pas si on part demain"),
+    ])
+    func aFileThatDiffersByOneWordGetsItsOwnCorrection(_ stream: String, _ file: String) async throws {
         let f = try VerifyFixture()
         defer { f.dispose() }
         f.stream.text = stream
@@ -310,42 +313,16 @@ struct FileVerificationTests {
         try await finish(within: 3, task)
 
         let record = try #require(f.model.history.first)
-        // Une seule correction, celle du flux : le mot du fichier y est reporté.
-        #expect(f.cleanTexts == [stream])
+        #expect(f.cleanTexts == [stream, file])
         #expect(f.inserted == [file])
         #expect(record.rawText == file)
         #expect(record.finalText == file)
         #expect(record.alternativeText == stream)
-        #expect(f.model.usage.filter { $0.api == .deepSeekCleanup }.count == 1)
-        let trace = try f.trace()
-        #expect(trace.transcriptChoice == .diverged)
-        #expect(trace.correctionPatched == true)
+        #expect(try f.trace().transcriptChoice == .diverged)
     }
 
-    /// Mot entendu seulement par le fichier, au milieu de la phrase : il entre dans la correction du flux, sans
-    /// second appel.
-    @Test func wordHeardOnlyByTheFileIsAddedToTheStreamCorrection() async throws {
-        let stream = "je sais pas si on part demain"
-        let file = "je ne sais pas si on part demain"
-        let f = try VerifyFixture()
-        defer { f.dispose() }
-        f.stream.text = stream
-        f.fileTexts = [file]
-        f.holdFile = true
-        await f.model.coordinator.begin(.toggle)
-        let task = try #require(f.model.coordinator.endCapture())
-        try await f.cleanEntered.value()
-        f.fileRelease.resolve(.success(file))
-        try await finish(within: 3, task)
-        #expect(f.cleanTexts == [stream])
-        #expect(f.inserted == [file])
-        #expect(f.model.usage.filter { $0.api == .deepSeekCleanup }.count == 1)
-        #expect(try f.trace().correctionPatched == true)
-    }
-
-    /// La correction du flux finit après le fichier mais avant celle du fichier : le mot y est reporté sans attendre
-    /// la seconde, comptée quand elle finit.
-    @Test func aStreamCorrectionFinishingFirstStillReceivesTheFileWord() async throws {
+    /// La correction du flux finit avant celle du fichier : elle porte sur un autre texte, elle n'est jamais collée.
+    @Test func aStreamCorrectionFinishingFirstIsNeverPastedForTheFile() async throws {
         let stream = "on se voit mardi à la réunion"
         let file = "on se voit mercredi à la réunion"
         let f = try VerifyFixture()
@@ -363,61 +340,18 @@ struct FileVerificationTests {
         while f.cleanTexts.count < 2, Date() < started { try await Task.sleep(nanoseconds: 20_000_000) }
         #expect(f.cleanTexts == [stream, file])
         f.cleanRelease.resolve(.success(()))
-        try await finish(within: 2, task)
-        // Collé sans attendre la correction du fichier, toujours bloquée.
-        #expect(f.inserted == [file])
-        #expect(try f.trace().correctionPatched == true)
-        f.secondCleanRelease.resolve(.success(()))
         let billed = Date().addingTimeInterval(15)
-        while f.model.usage.filter({ $0.api == .deepSeekCleanup }).count < 2, Date() < billed {
+        while f.model.usage.filter({ $0.api == .deepSeekCleanup }).isEmpty, Date() < billed {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
+        #expect(f.inserted.isEmpty)
+        f.secondCleanRelease.resolve(.success(()))
+        try await finish(within: 2, task)
+        #expect(f.inserted == [file])
         #expect(f.model.usage.filter { $0.api == .deepSeekCleanup }.count == 2)
     }
 
-    /// Cas réel du 13 octobre 2026 : le fichier ramenait « mètres carrés » dans « 80 m² ». Les mots reportés reprennent
-    /// le format des nombres et des heures.
-    @Test func reportedFileWordsTakeTheNumberAndTimeFormat() async throws {
-        let stream = "Réserve une salle de 80 m carré"
-        let file = "Réserve une salle de 80 mètres carrés"
-        let f = try VerifyFixture()
-        defer { f.dispose() }
-        f.stream.text = stream
-        f.fileTexts = [file]
-        f.holdFile = true
-        await f.model.coordinator.begin(.toggle)
-        let task = try #require(f.model.coordinator.endCapture())
-        try await f.cleanEntered.value()
-        f.fileRelease.resolve(.success(file))
-        try await finish(within: 3, task)
-        #expect(f.cleanTexts == [stream])
-        #expect(f.inserted == ["Réserve une salle de 80\u{00A0}m²"])
-        #expect(try f.trace().correctionPatched == true)
-    }
-
-    @Test(arguments: [DictationTone.natural, .casual])
-    func reportedFileWordsKeepTheChosenWrittenRegister(_ tone: DictationTone) async throws {
-        let stream = "Faut réserver mardi une place au premier rang."
-        let file = "Faut réserver mercredi une place au premier rang."
-        let f = try VerifyFixture()
-        defer { f.dispose() }
-        f.model.settings.language = .french
-        f.model.settings.tones[UsageKind.other.rawValue] = tone
-        f.stream.text = stream
-        f.fileTexts = [file]
-        f.holdFile = true
-        await f.model.coordinator.begin(.toggle)
-        let task = try #require(f.model.coordinator.endCapture())
-        try await f.cleanEntered.value()
-        f.fileRelease.resolve(.success(file))
-        try await finish(within: 3, task)
-        #expect(f.cleanTexts == [stream])
-        #expect(f.inserted == [tone == .casual ? file : "Il faut réserver mercredi une place au premier rang."])
-        #expect(try f.trace().correctionPatched == true)
-        #expect(f.model.usage.filter { $0.api == .deepSeekCleanup }.count == 1)
-    }
-
-    @Test func slowStreamCorrectionIsNotAwaitedForAReport() async throws {
+    @Test func slowStreamCorrectionIsNotAwaited() async throws {
         let stream = "on se voit mardi à la réunion"
         let file = "on se voit mercredi à la réunion"
         let f = try VerifyFixture()
@@ -437,7 +371,6 @@ struct FileVerificationTests {
         #expect(f.cleanTexts == [stream, file])
         f.cleanRelease.resolve(.success(()))
         try await finish(within: 2, task)
-        #expect(try f.trace().correctionPatched == nil)
     }
 
     @Test func fileSlowerThanTheBoundKeepsTheStream() async throws {

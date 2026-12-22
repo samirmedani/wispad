@@ -92,11 +92,9 @@ struct StructuredFidelityTests {
     }
 
     @Test func translationRepairNeverRewritesAnAdjacentNumericToken() {
-        let corrected = "- tools -24"
-        let result = FidelityGuard.check(transcript: "outils -12", corrected: corrected, context: nil)
-        #expect(result.hasSuffix(" -24"))
-        #expect(!result.contains("--24"))
-        #expect(!result.hasSuffix(" 12"))
+        #expect(FidelityGuard.check(transcript: "outils -24", corrected: "- tools -24", context: nil) == "- outils -24")
+        // Un nombre changé par le modèle reprend la valeur dite, avec son signe.
+        #expect(FidelityGuard.check(transcript: "range les outils -12", corrected: "Range les tools -24", context: nil) == "Range les outils -12")
     }
 
     @Test func fencedCodeMarkersAreNotPresentation() {

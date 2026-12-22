@@ -5,86 +5,62 @@ import Testing
 struct OnboardingFlowTests {
     // MARK: Progression
 
-    @Test func stepsFollowTheGuideOrder() {
-        #expect(OnboardingStep.allCases == [.welcome, .permissions, .microphone, .provider, .shortcut, .trial, .finish])
-        #expect(OnboardingStep.welcome.next == .permissions)
-        #expect(OnboardingStep.finish.next == nil)
-        #expect(OnboardingStep.welcome.previous == nil)
-        #expect(OnboardingStep.trial.previous == .shortcut)
+    @Test func theKeyIsAskedOnlyForAnOnlineVoice() {
+        #expect(OnboardingFlow.path(needsKey: false) == [.welcome, .microphone, .trial, .everywhere, .finish])
+        #expect(OnboardingFlow.path(needsKey: true) == [.welcome, .microphone, .key, .trial, .everywhere, .finish])
+        #expect(OnboardingFlow.next(after: .microphone, needsKey: false) == .trial)
+        #expect(OnboardingFlow.next(after: .microphone, needsKey: true) == .key)
+        #expect(OnboardingFlow.previous(before: .trial, needsKey: false) == .microphone)
+        #expect(OnboardingFlow.previous(before: .trial, needsKey: true) == .key)
+        #expect(OnboardingFlow.previous(before: .welcome, needsKey: true) == nil)
+        #expect(OnboardingFlow.next(after: .finish, needsKey: false) == nil)
+        // Reprise sur la clé alors que la voix est repassée sur le Mac : on en sort dans les deux sens.
+        #expect(OnboardingFlow.next(after: .key, needsKey: false) == .trial)
+        #expect(OnboardingFlow.previous(before: .key, needsKey: false) == .microphone)
     }
 
-    @Test func checkedStepsNeedSuccessToContinue() {
-        #expect(OnboardingFlow.canContinue(.welcome, status: .todo))
-        #expect(OnboardingFlow.canContinue(.finish, status: .todo))
-        for step in OnboardingStep.allCases where step.isChecked {
-            #expect(!OnboardingFlow.canContinue(step, status: .todo))
-            #expect(!OnboardingFlow.canContinue(step, status: .inProgress))
-            #expect(!OnboardingFlow.canContinue(step, status: .failed(.silence)))
-            #expect(OnboardingFlow.canContinue(step, status: .succeeded))
-        }
+    /// On dicte une première fois avant que macOS ne demande l'accès aux autres apps.
+    @Test func dictatingComesBeforeTheBigRequest() throws {
+        let path = OnboardingFlow.path(needsKey: true)
+        #expect(try #require(path.firstIndex(of: .trial)) < #require(path.firstIndex(of: .everywhere)))
     }
 
     @Test func laterIsOfferedOnlyWhereDictationStillWorks() {
-        #expect(OnboardingStep.allCases.filter(\.allowsLater) == [.microphone, .shortcut, .trial])
+        #expect(OnboardingStep.allCases.filter(\.allowsLater) == [.microphone, .trial, .everywhere])
+        #expect(OnboardingStep.allCases.filter { !$0.isChecked } == [.welcome, .finish])
     }
 
     @Test func resumeReadsTheSavedStepTolerantly() {
         #expect(OnboardingFlow.resumeStep(saved: nil) == .welcome)
-        #expect(OnboardingFlow.resumeStep(saved: "permissions") == .permissions)
-        #expect(OnboardingFlow.resumeStep(saved: "tryIt") == .welcome)
+        #expect(OnboardingFlow.resumeStep(saved: "everywhere") == .everywhere)
+        // Étapes d'avant la 1.0 : le parcours repart du début.
+        #expect(OnboardingFlow.resumeStep(saved: "permissions") == .welcome)
         #expect(OnboardingFlow.resumeStep(saved: "finish") == .welcome)
-    }
-
-    @Test func eachProblemPointsToTheStepThatFixesIt() {
-        #expect(OnboardingFlow.stepToFix(.permission(.accessibility, .waiting)) == .permissions)
-        #expect(OnboardingFlow.stepToFix(.silence) == .microphone)
-        #expect(OnboardingFlow.stepToFix(.key(.rejected(401))) == .provider)
-        #expect(OnboardingFlow.stepToFix(.noKeyEvent) == .shortcut)
-        #expect(OnboardingFlow.stepToFix(.trial(.paste)) == .permissions)
-        #expect(OnboardingFlow.stepToFix(.trial(.network)) == nil)
     }
 
     // MARK: Autorisations
 
-    @Test func permissionStatesFollowMacOSAnswers() {
-        #expect(PermissionsCheck.microphone(granted: true, denied: false, requested: false) == .granted)
-        #expect(PermissionsCheck.microphone(granted: false, denied: true, requested: false) == .denied)
-        #expect(PermissionsCheck.microphone(granted: false, denied: false, requested: true) == .waiting)
-        #expect(PermissionsCheck.microphone(granted: false, denied: false, requested: false) == .notRequested)
-        #expect(PermissionsCheck.accessibility(trusted: false, requested: true) == .waiting)
-        #expect(PermissionsCheck.accessibility(trusted: true, requested: false) == .granted)
+    @Test func microphoneStatesFollowMacOSAnswers() {
+        #expect(PermissionState.microphone(granted: true, denied: false, requested: false) == .granted)
+        #expect(PermissionState.microphone(granted: false, denied: true, requested: false) == .denied)
+        #expect(PermissionState.microphone(granted: false, denied: false, requested: true) == .waiting)
+        #expect(PermissionState.microphone(granted: false, denied: false, requested: false) == .notRequested)
     }
 
-    @Test func inputMonitoringGrantedWithoutListenerNeedsARelaunch() {
-        #expect(PermissionsCheck.inputMonitoring(trusted: true, listening: true, requested: true) == .granted)
-        #expect(PermissionsCheck.inputMonitoring(trusted: true, listening: false, requested: true) == .needsRelaunch)
-        #expect(PermissionsCheck.inputMonitoring(trusted: false, listening: false, requested: true) == .waiting)
-        #expect(PermissionsCheck.inputMonitoring(trusted: true, listening: false, requested: true, settling: true) == .waiting)
-        let states: [PermissionKind: PermissionState] = [.microphone: .granted, .accessibility: .granted, .inputMonitoring: .needsRelaunch]
-        #expect(PermissionsCheck.needsRelaunch(states))
-        #expect(PermissionsCheck.status(states) == .failed(.permission(.inputMonitoring, .needsRelaunch)))
-    }
-
-    @Test func permissionsSucceedOnlyWhenAllAreGranted() {
-        var states: [PermissionKind: PermissionState] = [:]
-        #expect(PermissionsCheck.status(states) == .todo)
-        #expect(PermissionsCheck.next(states) == .microphone)
-        states[.microphone] = .granted
-        #expect(PermissionsCheck.status(states) == .inProgress)
-        #expect(PermissionsCheck.next(states) == .accessibility)
-        states[.accessibility] = .granted
-        states[.inputMonitoring] = .waiting
-        #expect(PermissionsCheck.status(states) == .inProgress)
-        states[.inputMonitoring] = .granted
-        #expect(PermissionsCheck.status(states) == .succeeded)
-        #expect(PermissionsCheck.next(states) == nil)
-        states[.microphone] = .denied
-        #expect(PermissionsCheck.status(states) == .failed(.permission(.microphone, .denied)))
+    @Test func reachIsDoneOnlyWhenTheKeyReallyArrives() {
+        let none = KeyboardPermissions()
+        #expect(ReachState.of(none, reaches: false, pressed: false, requested: false) == .ask)
+        #expect(ReachState.of(none, reaches: false, pressed: false, requested: true) == .waiting)
+        #expect(ReachState.of(.init(access: .someApps), reaches: false, pressed: false, requested: true) == .someApps)
+        #expect(ReachState.of(.all, reaches: true, pressed: false, requested: true) == .pressKey)
+        #expect(ReachState.of(.all, reaches: true, pressed: true, requested: true) == .done)
+        // Accès donné, mais l'écoute ne reçoit rien : la surveillance de l'entrée est refusée.
+        #expect(ReachState.of(.init(access: .everywhere, listenRefused: true), reaches: false, pressed: false, requested: false) == .deaf)
     }
 
     @Test func settingsPanesAreTheRightOnes() {
         #expect(PermissionKind.microphone.settingsAnchor == "Privacy_Microphone")
-        #expect(PermissionKind.accessibility.settingsAnchor == "Privacy_Accessibility")
+        #expect(PermissionKind.control.settingsAnchor == "Privacy_Accessibility")
         #expect(PermissionKind.inputMonitoring.settingsAnchor == "Privacy_ListenEvent")
     }
 
@@ -137,42 +113,44 @@ struct OnboardingFlowTests {
 
     @Test func microphoneStepSucceedsOnlyWithARealVoice() {
         var detector = VoiceDetector()
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: false, detector: detector) == .todo)
-        #expect(MicrophoneCheck.status(permission: .denied, hasInputDevice: true, meterFailed: false, detector: detector) == .failed(.permission(.microphone, .denied)))
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: false, meterFailed: false, detector: detector) == .failed(.noInputDevice))
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: true, detector: detector) == .failed(.microphoneUnavailable))
+        func status(_ permission: PermissionState, device: Bool = true, failed: Bool = false) -> OnboardingStatus {
+            MicrophoneCheck.status(permission: permission, hasInputDevice: device, meterFailed: failed, detector: detector)
+        }
+        #expect(status(.notRequested) == .todo)
+        #expect(status(.waiting) == .inProgress)
+        #expect(status(.granted) == .todo)
+        #expect(status(.denied) == .failed(.microphoneDenied))
+        #expect(status(.granted, device: false) == .failed(.noInputDevice))
+        #expect(status(.granted, failed: true) == .failed(.microphoneUnavailable))
         detector.add(level: -70, seconds: 1)
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: false, detector: detector) == .inProgress)
+        #expect(status(.granted) == .inProgress)
         detector.add(level: -70, seconds: MicrophoneCheck.silenceTimeout)
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: false, detector: detector) == .failed(.silence))
+        #expect(status(.granted) == .failed(.silence))
         detector.add(level: -25, seconds: 1)
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: false, detector: detector) == .succeeded)
+        #expect(status(.granted) == .succeeded)
     }
 
-    /// Régression : un micro qui ne livre aucun son (aucun paquet), ou dont l'ouverture ne rend jamais la main,
-    /// laissait « Dis quelques mots… » sans fin : le délai ne comptait que l'audio reçu.
+    /// Un micro qui ne livre aucun son (aucun paquet), ou dont l'ouverture ne rend jamais la main, finit en problème
+    /// expliqué, jamais en attente sans fin.
     @Test func microphoneThatDeliversNothingEndsInAnExplainedFailure() {
+        func status(_ detector: VoiceDetector, listening: Double, started: Bool = true, permission: PermissionState = .granted,
+                    device: Bool = true) -> OnboardingStatus {
+            MicrophoneCheck.status(permission: permission, hasInputDevice: device, meterFailed: false, detector: detector,
+                                   listening: listening, meterStarted: started)
+        }
         let nothing = VoiceDetector()
-        let almost = MicrophoneCheck.silenceTimeout - 0.5
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: false, detector: nothing,
-                                       listening: almost, meterStarted: true) == .todo)
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: false, detector: nothing,
-                                       listening: MicrophoneCheck.silenceTimeout, meterStarted: true) == .failed(.silence))
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: false, detector: nothing,
-                                       listening: MicrophoneCheck.silenceTimeout, meterStarted: false) == .failed(.microphoneUnavailable))
+        #expect(status(nothing, listening: MicrophoneCheck.silenceTimeout - 0.5) == .todo)
+        #expect(status(nothing, listening: MicrophoneCheck.silenceTimeout) == .failed(.silence))
+        #expect(status(nothing, listening: MicrophoneCheck.silenceTimeout, started: false) == .failed(.microphoneUnavailable))
         // Un paquet reçu prouve que le micro s'est ouvert ; une voix entendue l'emporte toujours.
         var heard = VoiceDetector()
         heard.add(level: -70, seconds: 1)
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: false, detector: heard,
-                                       listening: MicrophoneCheck.silenceTimeout, meterStarted: false) == .failed(.silence))
+        #expect(status(heard, listening: MicrophoneCheck.silenceTimeout, started: false) == .failed(.silence))
         heard.add(level: -25, seconds: 1)
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: true, meterFailed: false, detector: heard,
-                                       listening: 600, meterStarted: true) == .succeeded)
+        #expect(status(heard, listening: 600) == .succeeded)
         // Sans autorisation ni micro, ces problèmes-là passent d'abord.
-        #expect(MicrophoneCheck.status(permission: .denied, hasInputDevice: true, meterFailed: false, detector: nothing,
-                                       listening: 600) == .failed(.permission(.microphone, .denied)))
-        #expect(MicrophoneCheck.status(permission: .granted, hasInputDevice: false, meterFailed: false, detector: nothing,
-                                       listening: 600) == .failed(.noInputDevice))
+        #expect(status(nothing, listening: 600, permission: .denied) == .failed(.microphoneDenied))
+        #expect(status(nothing, listening: 600, device: false) == .failed(.noInputDevice))
     }
 
     @Test func unpluggedMicrophoneFallsBackToTheSystemOne() {
@@ -181,24 +159,14 @@ struct OnboardingFlowTests {
         #expect(InputDeviceChoice.effectiveUID(saved: nil, available: ["builtin"]) == nil)
     }
 
-    // MARK: Fournisseur
+    // MARK: Clé
 
-    @Test func keyAnswersAreReadLikeTheProvidersScreen() {
+    @Test func keyAnswersSayWhetherTheKeyIsWrong() {
         #expect(KeyCheck.from(httpStatus: 200) == .valid)
-        #expect(KeyCheck.from(httpStatus: 401) == .rejected(401))
-        #expect(KeyCheck.from(httpStatus: 403) == .rejected(403))
-        #expect(KeyCheck.from(httpStatus: 500) == .unverified(500))
-    }
-
-    /// Régression : xAI répond 400 à une clé fausse (« Incorrect API key provided ») ; elle était dite « non vérifiée »
-    /// avec « Réessaie dans un instant », et l'utilisateur réessayait sans fin la même clé.
-    @Test func wrongXAIKeyIsRefusedNotLeftUnverified() {
-        #expect(KeyCheck.from(httpStatus: 400) == .rejected(400))
-        #expect(ProviderCheck.status(voice: .from(httpStatus: 400)) == .failed(.key(.rejected(400))))
-        // Une limite ou une panne passagère reste « non vérifiée » : réessayer plus tard a du sens.
-        for status in [429, 500, 502, 503] {
-            #expect(KeyCheck.from(httpStatus: status) == .unverified(status))
-        }
+        // xAI répond 400 à une clé fausse : refusée, et non « à réessayer ».
+        for status in [400, 401, 403] { #expect(KeyCheck.from(httpStatus: status) == .rejected(status)) }
+        // Une limite ou une panne passagère : réessayer plus tard a du sens.
+        for status in [429, 500, 502, 503] { #expect(KeyCheck.from(httpStatus: status) == .unverified(status)) }
     }
 
     @Test func providerStepNeedsAValidVoiceKey() {
@@ -211,62 +179,54 @@ struct OnboardingFlowTests {
 
     // MARK: Touche
 
-    @Test func anyKeyPressConfirmsTheShortcut() {
-        var probe = ShortcutProbe()
-        #expect(ShortcutCheck.status(probe: probe, waited: 1, inputMonitoring: .granted) == .todo)
-        #expect(ShortcutCheck.status(probe: probe, waited: ShortcutCheck.patience, inputMonitoring: .granted) == .failed(.noKeyEvent))
-        #expect(ShortcutCheck.status(probe: probe, waited: 1, inputMonitoring: .waiting) == .failed(.permission(.inputMonitoring, .waiting)))
-        probe.notePress()
-        #expect(ShortcutCheck.status(probe: probe, waited: 1, inputMonitoring: .granted) == .succeeded)
-        probe.note(.startPushToTalk)
-        probe.note(.startToggle)
-        #expect(probe.sawHold && probe.sawHandsFree)
-    }
-
     @Test func fnSettingMattersOnlyForTheFnShortcut() {
-        #expect(ShortcutCheck.fnSettingMatters(shortcutIsFn: true, fnUsage: 2))
-        #expect(!ShortcutCheck.fnSettingMatters(shortcutIsFn: true, fnUsage: 0))
-        #expect(!ShortcutCheck.fnSettingMatters(shortcutIsFn: true, fnUsage: nil))
-        #expect(!ShortcutCheck.fnSettingMatters(shortcutIsFn: false, fnUsage: 2))
+        #expect(FunctionKey.settingMatters(shortcutIsFn: true, usage: 2))
+        #expect(!FunctionKey.settingMatters(shortcutIsFn: true, usage: 0))
+        #expect(!FunctionKey.settingMatters(shortcutIsFn: true, usage: nil))
+        #expect(!FunctionKey.settingMatters(shortcutIsFn: false, usage: 2))
     }
 
     // MARK: Essai
 
+    private func trial(dictating: Bool = false, _ outcome: DictationOutcome? = nil, route: VoiceRoute = .online, arrived: Bool = false,
+                       waited: Double = 0, stalled: Double = 0, sincePress: Double? = nil) -> OnboardingStatus {
+        TrialCheck.status(dictating: dictating, outcome: outcome, route: route, textArrived: arrived, waited: waited, stalled: stalled,
+                          sincePress: sincePress)
+    }
+
     @Test func trialFailuresNameTheirCause() {
-        #expect(TrialCheck.failure(for: .inserted, online: true) == nil)
-        #expect(TrialCheck.failure(for: .microphoneDenied, online: true) == .microphone)
-        #expect(TrialCheck.failure(for: .keyUnavailable, online: true) == .key)
-        #expect(TrialCheck.failure(for: .transcriptionFailed, online: false) == .network)
-        #expect(TrialCheck.failure(for: .transcriptionFailed, online: true) == .provider)
-        #expect(TrialCheck.failure(for: .noSpeech, online: true) == .noSpeech)
-        #expect(TrialCheck.failure(for: .insertionFailed, online: true) == .paste)
-        #expect(TrialCheck.failure(for: .cancelled, online: true) == .cancelled)
+        #expect(TrialCheck.failure(for: .inserted, route: .online) == nil)
+        #expect(TrialCheck.failure(for: .microphoneDenied, route: .mac) == .microphone)
+        #expect(TrialCheck.failure(for: .keyUnavailable, route: .online) == .key)
+        #expect(TrialCheck.failure(for: .transcriptionFailed, route: .disconnected) == .network)
+        #expect(TrialCheck.failure(for: .transcriptionFailed, route: .online) == .provider)
+        // Sur ce Mac, ni le réseau ni un fournisseur n'y sont pour rien.
+        #expect(TrialCheck.failure(for: .transcriptionFailed, route: .mac) == .voice)
+        #expect(TrialCheck.failure(for: .noSpeech, route: .mac) == .noSpeech)
+        #expect(TrialCheck.failure(for: .insertionFailed, route: .mac) == .paste)
+        #expect(TrialCheck.failure(for: .cancelled, route: .mac) == .cancelled)
+        #expect(TrialCheck.failure(for: .historyFailed, route: .mac) == .storage)
     }
 
-    @Test func trialSucceedsOnlyWhenTheDictationLandsInTheField() {
-        #expect(TrialCheck.status(dictating: false, outcome: nil, online: true, textArrived: true, waited: 0) == .todo)
-        #expect(TrialCheck.status(dictating: true, outcome: nil, online: true, textArrived: false, waited: 0) == .inProgress)
-        #expect(TrialCheck.status(dictating: false, outcome: .inserted, online: true, textArrived: true, waited: 0) == .succeeded)
-        #expect(TrialCheck.status(dictating: false, outcome: .pasteSent, online: true, textArrived: false, waited: 0.5) == .inProgress)
-        #expect(TrialCheck.status(dictating: false, outcome: .pasteSent, online: true, textArrived: false, waited: TrialCheck.pasteGrace) == .failed(.trial(.paste)))
-        #expect(TrialCheck.status(dictating: false, outcome: .transcriptionFailed, online: false, textArrived: false, waited: 0) == .failed(.trial(.network)))
+    @Test func trialSucceedsOnlyWhenTheDictationLandsOnThePage() {
+        // Du texte tapé à la main ne prouve rien.
+        #expect(trial(arrived: true) == .todo)
+        #expect(trial(dictating: true) == .inProgress)
+        #expect(trial(.inserted, arrived: true) == .succeeded)
+        #expect(trial(.pasteSent, waited: 0.5) == .inProgress)
+        #expect(trial(.pasteSent, waited: TrialCheck.pasteGrace) == .failed(.trial(.paste)))
+        #expect(trial(.transcriptionFailed, route: .disconnected) == .failed(.trial(.network)))
     }
 
-    /// Régression : un geste reçu sans qu'aucune écoute ne s'ouvre laissait « Prêt » affiché sans fin.
+    /// Un geste reçu sans qu'aucune écoute ne s'ouvre, ou une dictée qui n'avance plus, finit toujours par se dire.
     @Test func trialNeverWaitsForever() {
-        #expect(TrialCheck.status(dictating: false, outcome: nil, online: true, textArrived: false, waited: 0, sincePress: 1) == .inProgress)
-        #expect(TrialCheck.status(dictating: false, outcome: nil, online: true, textArrived: false, waited: 0,
-                                  sincePress: TrialCheck.startGrace) == .failed(.trial(.notStarted)))
+        #expect(trial(sincePress: 1) == .inProgress)
+        #expect(trial(sincePress: TrialCheck.startGrace) == .failed(.trial(.notStarted)))
         // Une issue arrivée entre-temps l'emporte sur l'attente du geste.
-        #expect(TrialCheck.status(dictating: false, outcome: .keyUnavailable, online: true, textArrived: false, waited: 0,
-                                  sincePress: TrialCheck.startGrace) == .failed(.trial(.key)))
+        #expect(trial(.keyUnavailable, sincePress: TrialCheck.startGrace) == .failed(.trial(.key)))
         // L'écoute elle-même n'a pas de limite ; l'ouverture du micro et la fin de la dictée en ont une.
-        #expect(TrialCheck.status(dictating: true, outcome: nil, online: true, textArrived: false, waited: 0, stalled: 0) == .inProgress)
-        #expect(TrialCheck.status(dictating: true, outcome: nil, online: true, textArrived: false, waited: 0,
-                                  stalled: TrialCheck.stallLimit) == .failed(.trial(.timeout)))
-        #expect(TrialCheck.status(dictating: true, outcome: nil, online: false, textArrived: false, waited: 0,
-                                  stalled: TrialCheck.stallLimit) == .failed(.trial(.network)))
-        #expect(TrialCheck.stepToFix(.notStarted) == nil)
-        #expect(TrialCheck.stepToFix(.timeout) == nil)
+        #expect(trial(dictating: true) == .inProgress)
+        #expect(trial(dictating: true, stalled: TrialCheck.stallLimit) == .failed(.trial(.timeout)))
+        #expect(trial(dictating: true, route: .disconnected, stalled: TrialCheck.stallLimit) == .failed(.trial(.network)))
     }
 }
