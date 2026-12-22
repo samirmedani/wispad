@@ -57,6 +57,7 @@ final class AppModel {
             dayDigestCache = nil
             insightsInputsRevision &+= 1
             historyRevision &+= 1
+            refreshTermScores()
         }
     }
     /// Change à chaque relecture de l'historique : les statistiques se recalculent alors en arrière-plan.
@@ -88,8 +89,15 @@ final class AppModel {
     // MARK: - Dictionnaire
 
     var dictionary: [DictionaryEntry] = [] {
-        didSet { insightsInputsRevision &+= 1 }
+        didSet {
+            insightsInputsRevision &+= 1
+            refreshTermScores(now: true)
+        }
     }
+    /// Utilité de chaque mot, quand le dictionnaire dépasse ce qu'un service accepte ; vide sinon.
+    @ObservationIgnored var termScores: [String: Double] = [:]
+    @ObservationIgnored var termScoresTask: Task<Void, Never>?
+    @ObservationIgnored var termScoresDate = Date.distantPast
     /// Mots appris seuls depuis le lancement, du plus récent au plus ancien : le menu propose de les retirer.
     var recentlyLearned: [String] = []
     /// Jugement en cours sur des mots corrigés (exposé pour les tests).

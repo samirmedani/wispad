@@ -208,5 +208,20 @@ struct DictionaryInsightsAppTests {
         #expect(f.model.renameTerm(codex, to: "Codex"))
         #expect(f.model.dictionary.map(\.term).sorted() == ["Codex", "Figma"])
     }
-}
 
+    /// Plus de 100 mots : un mot souvent dicté de la fin de l'alphabet part avec la dictée, à l'écoute comme à la relecture.
+    @Test func aBigDictionarySendsTheWordsSaidMost() async throws {
+        let f = try InsightsFixture()
+        defer { f.dispose() }
+        let old = Date().addingTimeInterval(-300 * 86_400)
+        for index in 0..<120 { try f.model.store.addTerm("Mot\(String(format: "%03d", index))", createdAt: old) }
+        try f.model.store.addTerm("Zustand", createdAt: old)
+        f.model.reloadDictionary()
+        try await f.dictate("un", raw: "Le panier utilise Zustand.", final: "Le panier utilise Zustand.")
+        f.model.refreshTermScores(now: true)
+        await f.model.termScoresTask?.value
+        #expect(f.model.termScores["Zustand", default: 0] > f.model.termScores["Mot000", default: 0])
+        let sent = f.model.speechRequest(context: nil).keyterms
+        #expect(sent.count == 100 && sent.contains("Zustand"))
+    }
+}

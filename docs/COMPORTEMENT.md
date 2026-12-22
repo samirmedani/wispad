@@ -219,7 +219,7 @@ La relecture met au propre un texte déjà transcrit. Seul du texte est envoyé,
 
 ### Ce que le service voit
 
-- La dictée, la langue, le nom de l'app, les mots du dictionnaire.
+- La dictée, la langue, le nom de l'app, 100 mots du dictionnaire au plus ([lesquels](#mots)).
 - 500 caractères avant le curseur au plus.
 - Les 5 dernières dictées faites dans la même app depuis moins de 30 minutes, 1 500 caractères au plus.
 - Le texte visible de la fenêtre, 2 000 caractères au plus, seulement si « Lire la conversation autour » est actif.
@@ -235,13 +235,18 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Un mot utile supprimé est remis (« pas », « vraiment », « si »).
 - Un nombre changé reprend la valeur dite. Un « % » perdu revient.
 - Une négation ajoutée est retirée.
-- Un mot remplacé n'est accepté que s'il se prononce pareil, vient d'une autre écoute, du dictionnaire ou du vocabulaire
-  technique.
+- Un mot remplacé n'est accepté que s'il se prononce pareil, vient d'une autre écoute, ou ressemble à un mot du dictionnaire
+  ou du vocabulaire technique.
+- Un mot du dictionnaire ne prend jamais la place d'un mot dit qui ne lui ressemble pas : « FreeJS » ne devient pas
+  « Firecrawl », « update » ne devient pas « MAJ ».
 - Un changement de personne ou un contraire est refusé.
 - Une marque, une référence ou une année que personne n'a dite est retirée.
 - Une dictée de trois mots ou moins n'accepte aucun mot qui ne ressemble pas à ce qui a été dit.
 - Au-delà d'un tiers du texte à réparer, la transcription est collée à la place.
 - Une reprise orale est respectée : « mardi, non, mercredi » donne « mercredi ».
+- Une question suivie de la même phrase affirmée garde les deux : « On ferme ? On ferme. »
+- Un petit mot remis (« je », « le ») se place après la virgule, contre le mot qu'il annonce.
+- « Il y a » écrit « y a » par la relecture est accepté : le ton remet le « il », sauf en Détendu.
 - Un texte vide n'est jamais collé.
 
 ### Garde-fou des douze autres langues
@@ -257,7 +262,12 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Elles passent toujours, avec ou sans relecture. Les repasser sur un texte fini ne change rien.
 - Sans relecture : hésitations et répétitions retirées, adresses épelées réunies, ponctuation dictée, reprises, mots du
   dictionnaire, dates, nombres, listes évidentes.
-- Après une relecture, seuls les formats et la grammaire sont repris.
+- Après une relecture, seuls les formats, la grammaire et les redites sont repris.
+- Au ton Détendu, un « il » ou un « ne » ajouté par la relecture repart : « y a », « faut », « je vais pas », « c'est pas »
+  restent comme ils ont été entendus.
+- « Deux ou trois » reste en lettres devant un mot courant, si les petits nombres s'écrivent en lettres.
+- Quatre mots ou plus redits aussitôt, d'un trait ou après « et », ne s'écrivent qu'une fois. Une redite après une virgule
+  ou un point, ou qui contient un nombre, reste.
 - Les douze autres langues : espaces, hésitations propres à la langue, mots du dictionnaire, majuscule de début. Ni nombre,
   ni date, ni liste.
 - Une dictée faite d'une seule hésitation est gardée : c'était peut-être un vrai mot.
@@ -266,7 +276,10 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 - Un vocabulaire technique intégré corrige les termes anglais mal entendus dans une phrase française.
 - Il passe avant et après la relecture.
-- Avec les mots du dictionnaire et du contexte, il guide aussi l'écoute de xAI, 100 mots au plus.
+- Avec les mots du dictionnaire et du contexte, il guide aussi l'écoute de xAI, 100 mots au plus. Le modèle du Mac n'accepte
+  aucun mot d'aide : seules la relecture et les finitions s'en servent.
+- « FreeJS » et « Free.js » deviennent « Three.js ». « Free JS » aussi quand la dictée parle de code, et « Three Jews » quand sa
+  phrase nomme un outil du web. « free » et « Jews » ne changent jamais ailleurs.
 
 ### Consigne sur une sélection
 
@@ -308,6 +321,7 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Dans un navigateur, le titre de la fenêtre dit quel site est ouvert.
 - Le ton agit sur la ponctuation et la tenue de la phrase. Il ne change pas les mots choisis, sauf un mot familier que
   Soigné peut rendre plus soutenu.
+- Détendu demande de garder les tournures et les tics dits une fois (« du coup », « en fait », « tu vois »).
 - Détendu enlève le point final d'un message d'une phrase de 15 mots au plus.
 
 ### Accord quand on parle de soi
@@ -384,6 +398,8 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 - Un mot s'ajoute à la main, par une liste collée, par un fichier (texte, CSV, TSV, moins de 5 Mo) ou par apprentissage.
 - 80 caractères au plus par mot.
+- Un service reçoit 100 mots au plus. Au-delà, Wispad choisit : d'abord les mots que la dictée ou le texte voisin appellent,
+  puis les plus dictés depuis 90 jours et les plus récents. L'ordre alphabétique ne compte pas.
 - Un point vermillon marque un mot appris. Sa fiche dit d'où il vient, quand, et comment il avait été entendu.
 - Un mot se corrige ou se retire depuis sa fiche. Le dictionnaire s'exporte.
 

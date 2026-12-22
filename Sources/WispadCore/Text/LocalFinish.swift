@@ -54,6 +54,11 @@ public enum LocalFinish {
             if source == .transcript { text = ObviousLists.format(text, english: english) }
         }
         text = DictationStructure.collapseLoneItem(text, transcript: request.transcript)
+        text = WrittenGrammar.removeRetakenPhrases(text)
+        if source == .correction, !english {
+            if request.tone == .casual { text = SpokenTurns.restoreCasual(text, transcript: request.transcript) }
+            if request.numberFormat.smallNumbersInWords { text = SpokenTurns.restoreApproximations(text, transcript: request.transcript) }
+        }
         text = TextCleaner.completeWrittenGrammar(text, language: english ? .english : .french, tone: request.tone)
         if !english, request.tone != .casual { text = WrittenNegation.complete(text) }
         switch request.tone {

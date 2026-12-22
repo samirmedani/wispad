@@ -130,6 +130,28 @@ enum WrittenGrammar {
         }
     }
 
+    /// Morceau d'au moins quatre mots redit aussitôt, d'un trait ou après « et » : la personne se reprend, une fois suffit.
+    /// Une virgule ou un point peut marquer l'insistance, et un nombre redit compte : ils restent.
+    static func removeRetakenPhrases(_ text: String) -> String {
+        transformingUnprotected(text) { fragment in
+            let source = fragment as NSString
+            let result = NSMutableString(string: fragment)
+            for match in retakenPhrasePattern.matches(in: fragment, range: NSRange(location: 0, length: source.length)).reversed() {
+                let phrase = source.substring(with: match.range(at: 1))
+                let words = phrase.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+                if phrase.contains(where: \.isNumber) || words.contains(where: isSpokenNumber) { continue }
+                result.replaceCharacters(in: match.range, with: phrase)
+            }
+            return result as String
+        }
+    }
+
+    /// Après « et », le morceau redit doit finir la phrase : « la cuisine et la cuisine d'été » compte deux choses.
+    private static let retakenPhrasePattern = try! NSRegularExpression(
+        pattern: #"(?<![\p{L}\p{N}'’-])((?:[\p{L}\p{N}'’-]++[ \t]++){3,11}[\p{L}\p{N}'’-]++)(?:[ \t]+\1(?![\p{L}\p{N}'’-])|,?[ \t]+(?:et|and)[ \t]+\1(?=[ \t\u00A0\u202F]*(?:[.,;:!?…\n]|$)))"#,
+        options: [.caseInsensitive]
+    )
+
     /// « le code est quatre quatre deux » : un nombre dit deux fois compte deux fois. « un un manteau » reste un bégaiement.
     private static func isSpokenNumber(_ word: String) -> Bool {
         let parts = word.split(separator: "-").map { CorrectionLearner.key(String($0)) }

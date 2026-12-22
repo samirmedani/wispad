@@ -3,6 +3,21 @@
 Les versions publiées de Wispad, de la plus récente à la plus ancienne. Le fichier `Wispad.dmg` de chaque version
 est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 
+## 1.0.1 (22 décembre 2026)
+
+Wispad garde mieux tes mots.
+
+**Corrigé**
+- **Un mot remplacé par un autre** : la relecture pouvait mettre un mot de ton dictionnaire à la place d'un mot qui ne lui ressemble pas, comme « MAJ » pour « update ». Le mot dit revient.
+- **« Three.js »** : il s'écrivait « FreeJS », « Free.js » ou « Three Jews ».
+- **Grand dictionnaire** : au-delà de 100 mots, les mots envoyés sont ceux que tu dis le plus, les plus récents et ceux qui ressemblent à ta dictée. Avant, c'étaient les premiers de l'alphabet.
+- **Phrase reprise** : quand tu redis un morceau pour te reprendre, il ne s'écrit plus deux fois.
+- **Virgule mal placée** : un petit mot remis par Wispad pouvait tomber avant la virgule (« Bon je, vais »).
+- **Question et réponse** : « On ferme ? On ferme. » garde ses deux phrases.
+
+**Mieux**
+- **Ton Détendu** : « y a », « faut » ou « je vais pas » restent comme tu les dis. La relecture a aussi pour consigne de garder tes tournures, même « du coup » ou « tu vois ».
+
 ## 1.0.0 (22 décembre 2026)
 
 Wispad 1.0 écrit ta voix sur ton Mac : gratuit, sans compte, sans clé et sans connexion.

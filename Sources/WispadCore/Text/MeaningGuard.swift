@@ -81,7 +81,7 @@ struct MeaningGuard {
                     let edge = gap.said.lowerBound == 0 || gap.said.upperBound == said.tokens.count
                     // Un à trois mots retirés à l'intérieur : `restoringShortInternalWords` les juge déjà, sauf un nombre.
                     let number = lost.contains { said.tokens[$0].isNumber }
-                    guard edge || gap.rewritten || gap.said.count >= 4 || number || touchesRewriting(gap) else { continue }
+                    guard edge || gap.rewritten || gap.said.count >= 4 || number || touchesRewriting(gap) || answersQuestion(gap) else { continue }
                     if isRetaken(gap, lost: lost, gaps: gaps) { continue }
                     // Un code ou un numéro amputé ne se recolle pas morceau par morceau.
                     if lost.contains(where: isInCode) { return nil }
@@ -186,7 +186,16 @@ struct MeaningGuard {
             func cost(_ offset: Int) -> Int {
                 form.opensSentence(range.lowerBound + offset) ? (form.opensSentence(range.upperBound + offset) ? 0 : 1) : 2
             }
-            guard let best = offsets.min(by: { (cost($0), $0) < (cost($1), $1) }), best != 0 else { continue }
+            /// « On ferme ? On ferme. » écrit « On ferme ? » a perdu la seconde phrase : la ponctuation gardée le dit.
+            func misplaced(_ offset: Int) -> Int {
+                guard removal, answersQuestion(Gap(said: (range.lowerBound + offset)..<(range.upperBound + offset), wrote: 0..<0)) else { return 0 }
+                let written = gaps[index].wrote.lowerBound + offset
+                return [(range.lowerBound + offset, written), (range.upperBound + offset + range.count, written + range.count)].contains { heard, kept in
+                    (1...said.tokens.count).contains(heard) && (1...max(1, wrote.tokens.count)).contains(kept) && !wrote.tokens.isEmpty
+                        && asks(before: heard, in: said, saidText) != asks(before: kept, in: wrote, wroteText)
+                } ? 1 : 0
+            }
+            guard let best = offsets.min(by: { (cost($0), misplaced($0), $0) < (cost($1), misplaced($1), $1) }), best != 0 else { continue }
             func moved(_ range: Range<Int>) -> Range<Int> { (range.lowerBound + best)..<(range.upperBound + best) }
             gaps[index].said = moved(gaps[index].said)
             gaps[index].wrote = moved(gaps[index].wrote)
@@ -286,7 +295,7 @@ struct MeaningGuard {
         if b.contains(where: { heardKeys.contains($0.key) }),
            b.allSatisfy({ heardKeys.contains($0.key) || Self.isLight($0.key) }) { return true }
         if changesPerson(heard, written) { return false }
-        guard heard.count == 1, written.count == 1 else { return close || spelling >= 0.8 || isTerm(second, for: first, spelling) }
+        guard heard.count == 1, written.count == 1 else { return close || spelling >= 0.8 || isTerm(second, for: first, spelling, sounds: (x, y)) || spellsTerm(second, a) }
         if Self.englishLetters[first] == second || Self.englishLetters[second] == first { return true }
         if WordKinship.opposed(first, second) { return false }
         // Deux petits mots ne se comparent qu'à la personne et au sens : l'accord les change (« le » → « la »).
@@ -301,7 +310,7 @@ struct MeaningGuard {
         if first.first == second.first, spelling >= 0.6,
            !(isCapitalized(said, saidText, heard) && isCapitalized(wrote, wroteText, written)) { return true }
         if !keepRegister, FidelityGuard.registerWords[first] != nil || Self.familiar.contains(first) { return !Self.isLight(second) }
-        return isTerm(second, for: first, spelling)
+        return isTerm(second, for: first, spelling, sounds: (x, y))
     }
 
     /// « j'ai push » écrit « j'ai pushé » : un verbe anglais dit tel quel ne prend pas de terminaison française, sauf si le
@@ -316,10 +325,32 @@ struct MeaningGuard {
             && lexicon.kind(of: heard, english: true) != .unknown
     }
 
-    /// Terme choisi par la personne, écrit pour des mots qui n'en sont pas un autre ; ou vocabulaire technique qui ressemble.
-    private func isTerm(_ written: String, for heard: String, _ spelling: Double) -> Bool {
-        if terms.personal.contains(written), !terms.personal.contains(heard) { return true }
+    /// Terme choisi par la personne, écrit pour un mot qui n'en est pas un autre et qui lui ressemble, à l'œil ou à l'oreille :
+    /// « kouenne » → « Qwen », mais « FreeJS » n'est pas « Firecrawl », ni « update » « MAJ ». Ou vocabulaire technique qui ressemble.
+    private func isTerm(_ written: String, for heard: String, _ spelling: Double, sounds: (heard: String, written: String)) -> Bool {
+        if terms.personal.contains(written), !terms.personal.contains(heard) {
+            let length = max(sounds.heard.count, sounds.written.count)
+            if spelling >= 0.45 { return true }
+            let loose = (Self.loose(heard), Self.loose(written))
+            if CorrectionLearner.levenshtein(loose.0, loose.1) * 2 <= max(loose.0.count, loose.1.count) { return true }
+            return min(sounds.heard.count, sounds.written.count) >= 2 && CorrectionLearner.levenshtein(sounds.heard, sounds.written) * 2 <= length
+        }
         return spelling >= 0.45 && FidelityGuard.technicalKeys.contains(written)
+    }
+
+    /// Écritures d'un même son ramenées à une seule : « kouenne » et « Qwen » donnent « kwen ».
+    private static func loose(_ key: String) -> String {
+        var text = key
+        for (from, to) in [("qu", "k"), ("q", "k"), ("ch", "S"), ("c", "k"), ("ou", "w"), ("oo", "w"), ("ph", "f"), ("y", "i")] {
+            text = text.replacingOccurrences(of: from, with: to)
+        }
+        text = text.reduce(into: "") { if $0.last != $1 { $0.append($1) } }
+        return text.count > 3 && text.hasSuffix("e") ? String(text.dropLast()) : text
+    }
+
+    /// Sigle du dictionnaire dit lettre à lettre, à l'anglaise ou à la française : « ci air aime » → « CRM ».
+    private func spellsTerm(_ written: String, _ heard: ArraySlice<SpokenForm.Token>) -> Bool {
+        terms.personal.contains(written) && heard.count == written.count && heard.allSatisfy { $0.key.count <= 4 }
     }
 
     private func isCapitalized(_ form: SpokenForm, _ text: NSString, _ range: Range<Int>) -> Bool {
@@ -615,6 +646,7 @@ struct MeaningGuard {
     /// Redite ou faux départ : ce qui manque est écrit juste à côté, ou la phrase recommence par les mêmes mots (« je voulais
     /// te dire, je voulais te demander »).
     private func isRepeated(_ gap: Gap, lost: [Int]) -> Bool {
+        if answersQuestion(gap) { return false }
         let tokens = said.tokens
         if !said.opensSentence(gap.said.upperBound) {
             let restart = zip(gap.said, gap.said.upperBound..<tokens.count).prefix { tokens[$0].key == tokens[$1].key }.count
@@ -624,6 +656,24 @@ struct MeaningGuard {
         let reach = gap.said.count + 3
         let window = max(0, gap.wrote.lowerBound - reach)..<min(wrote.tokens.count, gap.wrote.upperBound + reach)
         return lost.allSatisfy { index in window.contains { WordKinship.sameFamily(tokens[index].key, wrote.tokens[$0].key) } }
+    }
+
+    /// « On ferme ? On ferme. » : la même phrase, une fois demandée, une fois affirmée. Ce n'est pas une redite.
+    private func answersQuestion(_ gap: Gap) -> Bool {
+        let count = gap.said.count, start = gap.said.lowerBound, end = gap.said.upperBound
+        guard count > 0, said.opensSentence(start), end == said.tokens.count || said.opensSentence(end) else { return false }
+        return [start - count, end].contains { twin in
+            twin >= 0 && twin + count <= said.tokens.count && said.opensSentence(twin)
+                && (0..<count).allSatisfy { said.tokens[twin + $0].key == said.tokens[start + $0].key }
+                && asks(before: twin + count, in: said, saidText) != asks(before: end, in: said, saidText)
+        }
+    }
+
+    /// Un point d'interrogation suit le mot qui précède `index`.
+    private func asks(before index: Int, in form: SpokenForm, _ text: NSString) -> Bool {
+        let from = NSMaxRange(form.tokens[index - 1].range)
+        let to = index < form.tokens.count ? form.tokens[index].range.location : text.length
+        return to > from && text.substring(with: NSRange(location: from, length: to - from)).contains("?")
     }
 
     // MARK: Nombres

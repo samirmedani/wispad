@@ -10,7 +10,7 @@ public enum TechVocabulary {
     public static let products = [
         "OAuth", "OAuth 2.0", "MCP", "REST", "WebSocket", "gRPC", "GraphQL", "GitHub", "GitLab", "Vercel",
         "Cloudflare Workers", "TypeScript", "JavaScript", "PostgreSQL", "OpenTelemetry", "Redis", "S3", "JSON",
-        "CI/CD", "Next.js", "React", "Docker", "Kubernetes", "Node.js", "npm", "pnpm", "SDK", "API", "LLM",
+        "CI/CD", "Next.js", "Three.js", "React", "Docker", "Kubernetes", "Node.js", "npm", "pnpm", "SDK", "API", "LLM",
     ]
 
     /// Expressions techniques anglaises de plusieurs mots ou peu ambiguës.
@@ -75,7 +75,8 @@ public enum TechVocabulary {
 /// texte voisin, puis ceux des dictées précédentes, puis le vocabulaire technique, dans la limite d'xAI
 /// (100 termes de 50 caractères).
 public enum RecognitionHints {
-    public static func keyterms(dictionary: [String], context: [String], prior: [String] = []) -> [String] {
-        KeytermList.sanitize(dictionary + context + prior + TechVocabulary.all)
+    /// Un dictionnaire plus long que la limite n'envoie que ses mots les plus utiles (`DictionaryChoice`).
+    public static func keyterms(dictionary: [String], context: [String], prior: [String] = [], scores: [String: Double] = [:]) -> [String] {
+        KeytermList.sanitize(DictionaryChoice.pick(dictionary, scores: scores, near: context + prior) + context + prior + TechVocabulary.all)
     }
 }

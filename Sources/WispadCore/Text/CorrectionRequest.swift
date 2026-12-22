@@ -4,6 +4,8 @@ public struct CorrectionRequest: Equatable, Sendable {
     public static let cursorContextLimit = 500
     public var transcript: String
     public var dictionary: [String]
+    /// Utilité de chaque mot du dictionnaire (`DictionaryChoice.scores`), pour choisir ceux à envoyer quand il y en a trop.
+    public var termScores: [String: Double] = [:]
     public var appName: String?
     public var selectedText: String?
     public var nearbyText: String?

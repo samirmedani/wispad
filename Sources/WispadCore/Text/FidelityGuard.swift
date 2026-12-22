@@ -195,7 +195,8 @@ public enum FidelityGuard {
     /// Une dictée de trois mots au plus n'offre aucun contexte au modèle : il ne peut qu'y deviner.
     static let shortDictationWords = 3
 
-    /// Remet les mots utiles retirés juste après le mot écrit qui les précédait, avant sa ponctuation : le reste de
+    /// Remet les mots utiles retirés juste après le mot écrit qui les précédait, avant sa ponctuation (après elle pour un
+    /// mot qui tient à la suite : « je », « le », ou un mot que la personne a dit après une pause) : le reste de
     /// la correction (hésitations retirées, négation, ponctuation) est gardé. nil si un trou ne se situe pas.
     static func restoringShortInternalWords(heard: [String], corrected: String) -> String? {
         restoringShortInternalWords(heard: heard, corrected: corrected, prelocatedCorrected: nil)
@@ -222,6 +223,17 @@ public enum FidelityGuard {
             let previous = located[deletion.gap - 1]
             let token = text.substring(with: previous.range)
             let closing = token.reversed().prefix { closingMarks.contains($0) }
+            if deletion.leads, !closing.isEmpty, deletion.gap < located.count {
+                // « Bon, y a » dit « bon je vais » : le mot tient à la suite, il revient après la virgule.
+                let next = located[deletion.gap].range, opens = closing.contains { ".!?…".contains($0) }
+                let words = deletion.words.joined(separator: " ")
+                if opens, deletion.nextIsLowercase {
+                    let first = text.rangeOfComposedCharacterSequence(at: next.location)
+                    result.replaceCharacters(in: first, with: text.substring(with: first).lowercased())
+                }
+                result.insert((opens ? words.capitalizedStart : words) + " ", at: next.location)
+                continue
+            }
             let location = NSMaxRange(previous.range) - String(closing).utf16.count
             result.insert(" " + deletion.words.joined(separator: " "), at: location)
         }
@@ -234,6 +246,9 @@ public enum FidelityGuard {
     struct ShortDeletion: Equatable {
         var gap: Int
         var words: [String]
+        /// Le groupe tient au mot qui le suit, pas à celui qui le précède.
+        var leads = false
+        var nextIsLowercase = false
     }
 
     static func shortInternalDeletions(heard: [String], corrected: String) -> [ShortDeletion] {
@@ -268,6 +283,8 @@ public enum FidelityGuard {
             if removed.allSatisfy({ word in written.filter { $0 == word }.count >= said.filter { $0 == word }.count }) {
                 continue
             }
+            // « il y a » et « y a » s'entendent pareil : le ton choisit, pas le garde-fou.
+            if removed == ["il"], SpokenTurns.impersonal.contains(said[hunk.oldEnd]) { continue }
             if repeatsNominalSubject(removed, at: hunk.oldStart, heard: said) { continue }
             if let repeated = removed.first, removed.allSatisfy({ $0 == repeated }),
                said[hunk.oldStart - 1] == repeated || said[hunk.oldEnd] == repeated { continue }
@@ -332,7 +349,10 @@ public enum FidelityGuard {
                       word.dropFirst() == word.dropFirst().lowercased() else { return word }
                 return word.prefix(1).lowercased() + word.dropFirst()
             }
-            deletions.append(ShortDeletion(gap: hunk.newStart, words: words))
+            let leads = subjectPronouns.contains(removed[count - 1]) || lightWords.contains(removed[count - 1])
+                || (breaks[hunk.oldStart] && !breaks[hunk.oldEnd])
+            deletions.append(ShortDeletion(gap: hunk.newStart, words: words, leads: leads,
+                                           nextIsLowercase: saidWords[hunk.oldEnd].text.first?.isLowercase == true))
         }
         return deletions
     }

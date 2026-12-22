@@ -57,7 +57,9 @@ struct CorrectionGuardTests {
         let invented = "Ajoute G.Skill de mémoire."
         #expect(FidelityGuard.check(transcript: heard, corrected: invented) == heard)
         // Seul un terme choisi par l'utilisateur l'autorise ; le contexte sert à orthographier, pas à remplacer.
-        #expect(FidelityGuard.check(transcript: heard, corrected: invented, dictionary: ["G.Skill"]) == invented)
+        // Être au dictionnaire ne suffit pas : il faut aussi ressembler à ce qui a été dit.
+        #expect(FidelityGuard.check(transcript: heard, corrected: invented, dictionary: ["G.Skill"]) == heard)
+        #expect(FidelityGuard.check(transcript: "Ajoute gé skil de mémoire.", corrected: invented, dictionary: ["G.Skill"]) == invented)
         #expect(FidelityGuard.check(transcript: heard, corrected: invented, context: "référence G.Skill") == heard)
         #expect(FidelityGuard.check(transcript: heard, corrected: invented, previousDictations: ["On a noté G.Skill hier."]) == heard)
         // Un nom proche de ce qui a été entendu reste corrigé, avec ou sans contexte.

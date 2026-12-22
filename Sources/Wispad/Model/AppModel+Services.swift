@@ -121,7 +121,7 @@ extension AppModel {
             fileModel: chosen.fileModel,
             apiKey: apiKey() ?? "",
             language: settings.language,
-            keyterms: RecognitionHints.keyterms(dictionary: dictionary.map(\.term), context: nearbyTerms, prior: priorTerms),
+            keyterms: RecognitionHints.keyterms(dictionary: dictionary.map(\.term), context: nearbyTerms, prior: priorTerms, scores: termScores),
             prompt: CorrectionPrompt.recognitionPrompt(appName: context?.appName, nearby: context?.nearbyText, language: settings.language),
             cleanupKey: key(CleanupModel.deepSeekAccount),
             fallbackKey: settings.provider == .openAI ? nil : key(ProviderID.openAI.rawValue),

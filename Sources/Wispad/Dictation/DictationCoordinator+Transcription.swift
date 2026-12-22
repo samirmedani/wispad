@@ -344,6 +344,7 @@ extension DictationCoordinator {
             structureDictation: model.settings.structureDictation,
             language: model.settings.language
         )
+        request.termScores = model.termScores
         request.autoParagraphs = model.settings.autoParagraphs
         request.tone = model.tone(bundleID: context.bundleID, appName: context.appName, windowTitle: context.windowTitle)
         // Un champ lu vide a sa propre valeur : il ne reprend jamais un collage d'un brouillon précédent.

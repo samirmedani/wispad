@@ -111,7 +111,7 @@ struct CorrectionPromptPropertyTests {
         let selection = Self.overhead { $0.selectedText = "x" } + 300
         let nearby = Self.overhead { $0.nearbyText = "x" } + 500
         let window = Self.overhead { $0.windowText = "x" } + 2_000
-        let dictionary = Self.overhead { $0.dictionary = ["x"] } + 80 * (50 + 2)
+        let dictionary = Self.overhead { $0.dictionary = ["x"] } + 100 * (50 + 2)
         let labels = Self.overhead { $0.appName = "x" } + Self.overhead { $0.alternativeTranscript = "x" } + Self.overhead { $0.previousDictations = ["x"] }
         let bound = base + selection + nearby + window + dictionary + labels
         forAll(300, seed: 0x5553_5231, { g in
@@ -138,7 +138,7 @@ struct CorrectionPromptPropertyTests {
         }
     }
 
-    /// Le dictionnaire envoyé : 80 termes au plus, de 50 caractères au plus, sans balise ni retour à la ligne, sans
+    /// Le dictionnaire envoyé : 100 termes au plus, de 50 caractères au plus, sans balise ni retour à la ligne, sans
     /// doublon à la casse près, dans l'ordre d'origine.
     @Test func keytermsAreBoundedCleanAndUnique() {
         forAll(500, seed: 0x4B45_5931, { g in
@@ -146,8 +146,8 @@ struct CorrectionPromptPropertyTests {
                 g.chance(30) ? SampleText.unicode(&g, length: 0...70) : g.pick(SampleText.frenchWords + SampleText.englishWords + ["<b>", "a\nb", "  OAuth  ", "OAUTH"])
             }
         }) { terms in
-            let kept = KeytermList.sanitize(terms, limit: 80, maxCharacters: 50)
-            if kept.count > 80 { return "\(kept.count) termes" }
+            let kept = KeytermList.sanitize(terms, limit: 100, maxCharacters: 50)
+            if kept.count > 100 { return "\(kept.count) termes" }
             if let bad = kept.first(where: { $0.count > 50 || $0.contains("<") || $0.contains(">") || $0.contains("\n") || $0.contains("\r") || $0.isEmpty }) {
                 return "terme « \(bad) »"
             }
