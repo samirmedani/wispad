@@ -215,6 +215,28 @@ extension AppModel {
         sync.scheduleSyncIfEnabled(model: self)
     }
 
+    /// Compte, hors du fil principal, les dictées récentes où revient chaque mot : une fois par heure au plus, ou quand le
+    /// dictionnaire change (`now`). Sous la limite, tous les mots partent et il n'y a rien à compter.
+    func refreshTermScores(now isUrgent: Bool = false) {
+        guard dictionary.count > DictionaryChoice.limit else {
+            termScoresTask?.cancel()
+            termScores = [:]
+            return
+        }
+        guard isUrgent || Date().timeIntervalSince(termScoresDate) > 3_600 else { return }
+        // L'historique arrive après le dictionnaire au lancement : son arrivée relance le compte.
+        termScoresDate = history.isEmpty ? .distantPast : Date()
+        termScoresTask?.cancel()
+        let entries = dictionary, start = Date().addingTimeInterval(-DictionaryInsights.window)
+        let texts = history.filter { $0.createdAt >= start }.map(\.finalText)
+        termScoresTask = Task {
+            let scores = await Task.detached(priority: .utility) {
+                DictionaryChoice.scores(for: entries, usage: DictionaryInsights.usage(of: entries, in: texts))
+            }.value
+            if !Task.isCancelled { termScores = scores }
+        }
+    }
+
     /// Recalcule suggestions et usage hors du fil principal ; un calcul en cours est abandonné au profit du nouveau.
     func refreshDictionaryInsights() {
         guard insightsRequestedRevision != insightsInputsRevision else { return }

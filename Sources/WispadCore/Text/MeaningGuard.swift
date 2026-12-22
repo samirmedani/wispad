@@ -286,7 +286,7 @@ struct MeaningGuard {
         if b.contains(where: { heardKeys.contains($0.key) }),
            b.allSatisfy({ heardKeys.contains($0.key) || Self.isLight($0.key) }) { return true }
         if changesPerson(heard, written) { return false }
-        guard heard.count == 1, written.count == 1 else { return close || spelling >= 0.8 || isTerm(second, for: first, spelling) }
+        guard heard.count == 1, written.count == 1 else { return close || spelling >= 0.8 || isTerm(second, for: first, spelling, sounds: (x, y)) || spellsTerm(second, a) }
         if Self.englishLetters[first] == second || Self.englishLetters[second] == first { return true }
         if WordKinship.opposed(first, second) { return false }
         // Deux petits mots ne se comparent qu'à la personne et au sens : l'accord les change (« le » → « la »).
@@ -301,7 +301,7 @@ struct MeaningGuard {
         if first.first == second.first, spelling >= 0.6,
            !(isCapitalized(said, saidText, heard) && isCapitalized(wrote, wroteText, written)) { return true }
         if !keepRegister, FidelityGuard.registerWords[first] != nil || Self.familiar.contains(first) { return !Self.isLight(second) }
-        return isTerm(second, for: first, spelling)
+        return isTerm(second, for: first, spelling, sounds: (x, y))
     }
 
     /// « j'ai push » écrit « j'ai pushé » : un verbe anglais dit tel quel ne prend pas de terminaison française, sauf si le
@@ -316,10 +316,32 @@ struct MeaningGuard {
             && lexicon.kind(of: heard, english: true) != .unknown
     }
 
-    /// Terme choisi par la personne, écrit pour des mots qui n'en sont pas un autre ; ou vocabulaire technique qui ressemble.
-    private func isTerm(_ written: String, for heard: String, _ spelling: Double) -> Bool {
-        if terms.personal.contains(written), !terms.personal.contains(heard) { return true }
+    /// Terme choisi par la personne, écrit pour un mot qui n'en est pas un autre et qui lui ressemble, à l'œil ou à l'oreille :
+    /// « kouenne » → « Qwen », mais « FreeJS » n'est pas « Firecrawl », ni « update » « MAJ ». Ou vocabulaire technique qui ressemble.
+    private func isTerm(_ written: String, for heard: String, _ spelling: Double, sounds: (heard: String, written: String)) -> Bool {
+        if terms.personal.contains(written), !terms.personal.contains(heard) {
+            let length = max(sounds.heard.count, sounds.written.count)
+            if spelling >= 0.45 { return true }
+            let loose = (Self.loose(heard), Self.loose(written))
+            if CorrectionLearner.levenshtein(loose.0, loose.1) * 2 <= max(loose.0.count, loose.1.count) { return true }
+            return min(sounds.heard.count, sounds.written.count) >= 2 && CorrectionLearner.levenshtein(sounds.heard, sounds.written) * 2 <= length
+        }
         return spelling >= 0.45 && FidelityGuard.technicalKeys.contains(written)
+    }
+
+    /// Écritures d'un même son ramenées à une seule : « kouenne » et « Qwen » donnent « kwen ».
+    private static func loose(_ key: String) -> String {
+        var text = key
+        for (from, to) in [("qu", "k"), ("q", "k"), ("ch", "S"), ("c", "k"), ("ou", "w"), ("oo", "w"), ("ph", "f"), ("y", "i")] {
+            text = text.replacingOccurrences(of: from, with: to)
+        }
+        text = text.reduce(into: "") { if $0.last != $1 { $0.append($1) } }
+        return text.count > 3 && text.hasSuffix("e") ? String(text.dropLast()) : text
+    }
+
+    /// Sigle du dictionnaire dit lettre à lettre, à l'anglaise ou à la française : « ci air aime » → « CRM ».
+    private func spellsTerm(_ written: String, _ heard: ArraySlice<SpokenForm.Token>) -> Bool {
+        terms.personal.contains(written) && heard.count == written.count && heard.allSatisfy { $0.key.count <= 4 }
     }
 
     private func isCapitalized(_ form: SpokenForm, _ text: NSString, _ range: Range<Int>) -> Bool {

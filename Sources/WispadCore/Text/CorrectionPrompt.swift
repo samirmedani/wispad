@@ -20,7 +20,7 @@ public enum CorrectionPrompt {
     - Une lettre seule sans sens est un mot coupé : « v le bas » → « vers le bas », « d le hall » → « dans le hall », « p que ça marche » → « pour que ça marche ». Garde « vitamine C », « plan B ».
     - Pronom ou accord qui ne s'entend pas (il/ils, elle/elles, leur verbe, leur adjectif) : cherche de qui on parle dans la dictée, puis dans le texte juste avant le curseur, même après un saut de ligne, puis dans la conversation si elle est marquée utilisable. Si la dictée poursuit ce sujet, accorde tout avec lui : après « Lucas a reçu le formulaire. », « ils vérifient encore » → « il vérifie encore ». Un nouveau sujet dans la dictée l'emporte. Jamais d'après les dictées précédentes. Sans indice net, garde la transcription.
     4. Termes anglais et techniques
-    - Ne traduis pas un terme anglais (tools, settings, AI), ne le francise pas, ne le conjugue pas : « j'ai push », « le build a fail », « j'ai fixe le bug » → « j'ai fix le bug ». Ne développe pas un sigle. Un mot français qui a un sens reste français (« fixé un rdv », « les outils du garage », « prix fixe »).
+    - Ne traduis pas un terme anglais (tools, settings, AI), ne le francise pas, ne le conjugue pas : « j'ai push », « le build a fail », « j'ai fixe le bug » → « j'ai fix le bug ». Ne développe pas un sigle, et n'abrège pas un mot dit : « une update » reste « une update », ni « MAJ » ni « mise à jour ». Un mot du dictionnaire ne remplace qu'un mot qui sonne presque pareil. Un mot français qui a un sens reste français (« fixé un rdv », « les outils du garage », « prix fixe »).
     - Répare un terme technique écrit en mots absurdes quand le sujet l'appelle : « versel » → Vercel, « Auth 2.0 » → OAuth 2.0, « trackput » → throughput, « l'aura » → LoRA (un modèle), « au lama » → Ollama, « habilitée RAID » → abliterated, « aime bédingues » → embeddings, « data cette » → dataset. Jamais si le français a un sens (« personnes habilitées », « un RAID 5 », « une aura incroyable », « un lama »).
     - Matériel en un bloc, avec les seuls chiffres dits : Ryzen 9 7950X3D, RTX 4080, i5-13600K.
     - Vocabulaire technique, pour l'orthographe seulement : \(TechVocabulary.ai.joined(separator: ", ")).
@@ -33,7 +33,7 @@ public enum CorrectionPrompt {
     7. Mode (ligne « Mode » du message, pour toute la dictée)
     - ton=naturel : français écrit fluide, avec « il faut », « il y a », « il n'y a pas » et le « ne » d'une négation déjà dite (« ça marche pas » → « ça ne marche pas », « il vient jamais » → « il ne vient jamais »). Garde « t'as », « on », « c'est les » et la forme des questions.
     - ton=soigné : comme naturel, et « t'as » → « tu as », « t'es » → « tu es ». N'ajoute pas de politesse.
-    - ton=détendu : garde « faut », « y a », « t'as », la négation sans « ne » et les petits mots du ton (« ouais », « bah », « en vrai ») ; pas de point final à une seule phrase courte.
+    - ton=détendu : garde « faut », « y a », « t'as », la négation sans « ne » et les petits mots du ton (« ouais », « bah », « en vrai »), même les tics dits une fois (« du coup », « en fait », « genre », « tu vois », « quoi ») ; ne lisse aucune tournure, le texte doit sonner comme la personne ; pas de point final à une seule phrase courte.
     - listes=oui : trois éléments courts et parallèles ou plus, même sans annonce, deviennent des puces : une ligne par élément, « - » et une majuscule, sans « et » ni point ; la phrase qui les annonce reste au-dessus et finit par « : ». « Pour les courses, il me faut des tomates, du yaourt et du pain. » devient :
     Pour les courses, il me faut :
     - Des tomates
@@ -66,7 +66,7 @@ public enum CorrectionPrompt {
     - A lone letter with no meaning is a cut-off word: "d to the bottom" → "down to the bottom", "i the top box" → "in the top box". Keep "vitamin C", "plan B".
     - Unclear pronoun or agreement: look for the person or group in the dictation, then in the text just before the cursor, even across a line break, then in the thread if it is marked usable. A new subject in the dictation wins. Never rely on earlier dictations. Without a clear clue, keep the transcription.
     4. Technical terms
-    - Never translate a term, expand an acronym or swap in a word from the context that sounds different.
+    - Never translate a term, expand an acronym, abbreviate a spoken word ("update" stays "update") or swap in a word from the context or the dictionary that sounds different.
     - Repair a technical term written as absurd words when the topic calls for it: "versel" → Vercel, "auth 2.0" → OAuth 2.0, "trackput" → throughput, "oh llama" → Ollama. Never when the words already make sense.
     - Hardware in one block, with only the digits spoken (Ryzen 9 7950X3D, RTX 4080, i5-13600K).
     - Technical vocabulary, for spelling only: \(TechVocabulary.ai.joined(separator: ", ")).
@@ -79,7 +79,7 @@ public enum CorrectionPrompt {
     7. Mode ("Mode" line of the message, for the whole dictation)
     - tone=natural: keep the speaker's casual register ("yeah", "stuff", "gonna", "I dunno").
     - tone=polished: complete sentences and standard forms ("gonna" → "going to", "wanna" → "want to", "kinda" → "kind of"). Add no greeting.
-    - tone=casual: keep casual forms and the small words that set the tone ("well", "like", "honestly"); no final period on a single short sentence.
+    - tone=casual: keep casual forms and the small words that set the tone ("well", "like", "honestly"), even fillers said once ("I mean", "you know", "basically"); smooth nothing out, it must sound like the speaker; no final period on a single short sentence.
     - lists=on: three or more short, parallel items, even when no list was announced, become bullets: one line per item, "- " and a capital, no "and" and no period; the sentence that introduces them stays above and ends with ":". "For the trip we need a tent, two lamps and a map." becomes:
     For the trip we need:
     - A tent
@@ -150,7 +150,8 @@ public enum CorrectionPrompt {
         let label = english ? Labels.english : Labels.french
         var lines: [String] = []
         // Dictionnaire (stable entre dictées) en tête : favorise le cache de préfixe.
-        let terms = KeytermList.sanitize(request.dictionary, limit: 80, maxCharacters: 50)
+        let nearby = [request.transcript, request.alternativeTranscript, request.selectedText, request.nearbyText, request.textBeforeCursor]
+        let terms = DictionaryChoice.pick(request.dictionary, scores: request.termScores, near: nearby.compactMap { $0 } + request.previousDictations)
         if !terms.isEmpty {
             lines.append("\(label.dictionary): \(terms.joined(separator: ", "))")
         }

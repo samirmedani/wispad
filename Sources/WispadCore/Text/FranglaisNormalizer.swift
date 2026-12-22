@@ -22,6 +22,7 @@ public enum FranglaisNormalizer {
         result = keepEnglishPastParticiple(result)
         result = restoreEnvironmentVariable(result)
         result = fixKnownMishearings(result)
+        result = restoreThreeJS(result)
         return result
     }
 
@@ -191,6 +192,47 @@ public enum FranglaisNormalizer {
         (try? NSRegularExpression(pattern: #"(?i)(?<![\p{L}\p{N}])day inference(?![\p{L}\p{N}])"#), "AI inference"),
     ]
 
+    // MARK: - Three.js
+
+    /// Three.js, dit à la française, s'entend « FreeJS », « Free.js », « Free JS » ou « Three Jews » (22 décembre 2026).
+    /// Collé à « js », le mot ne peut être qu'une bibliothèque. En deux mots, il faut que la dictée parle de code ; et pour
+    /// « Three Jews », que sa phrase nomme un outil du web, sans verbe derrière. « free » et « Jews » restent intacts ailleurs.
+    static func restoreThreeJS(_ text: String) -> String {
+        var result = rewrite(text, ThreeJS.joined) { match, text in
+            ThreeJS.isFile(before: match.range, in: text) ? nil : "Three.js"
+        }
+        result = rewrite(result, ThreeJS.spaced) { match, text in
+            let word = group(match, 1, in: text), before = (text as NSString).substring(to: match.range.location)
+            // « a free JS library », « three JS files » : en minuscules, l'anglais dit bien « gratuit » ou « trois ».
+            if word.first?.isLowercase == true, ThreeJS.englishBefore.firstMatch(in: before, range: NSRange(location: 0, length: (before as NSString).length)) != nil
+                || TranscriptLanguage.guess(text) == .english { return nil }
+            return ThreeJS.speaksOfCode(text) ? "Three.js" : nil
+        }
+        return rewrite(result, ThreeJS.people) { match, text in
+            ThreeJS.namesWebTool(sentenceAround(match.range, in: text as NSString)) ? "Three.js" : nil
+        }
+    }
+
+    private enum ThreeJS {
+        /// Ni dans une adresse ni dans un chemin : « threejs.org », « src/free.js ».
+        static let joined = try! NSRegularExpression(pattern: #"(?i)(?<![\p{L}\p{N}@/\\._-])(?:free|three)\.?js(?![\p{L}\p{N}/\\_-]|\.\p{L})"#)
+        static let spaced = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}@/\\._-])([Ff]ree|[Tt]hree)[ -](?:JS|Js|js)(?![\p{L}\p{N}/\\_-]|\.\p{L})"#)
+        static let people = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])[Tt]hree [Jj]ews(?![\p{L}\p{N}]| (?:who|were|are|have|had|from|in|at|and their|founded|wrote|built|made|walk\w*|qui|sont|étaient|ont|avaient)\b)"#)
+        static let englishBefore = try! NSRegularExpression(pattern: #"(?i)\b(?:an?|the|some|any|these|those|my|your|our)(?: \p{L}+)? $"#)
+        static let file = try! NSRegularExpression(pattern: #"(?i)\b(?:fichiers?|files?)(?: \p{L}+)? [«"“]?\s?$"#)
+        static let webTool = try! NSRegularExpression(pattern: #"(?i)(?<![\p{L}\p{N}])(?:webgl|webgpu|shaders?|mesh(?:es)?|gltf|canvas|npm|pnpm|vite|javascript|typescript|react|next\.?js|node\.?js|svelte|vue\.?js|tailwind|blender|sc[èe]nes? (?:en )?3d|3d scenes?)(?![\p{L}\p{N}])"#)
+        static let code = try! NSRegularExpression(pattern: #"(?i)(?<![\p{L}\p{N}])(?:3d|sc[èe]nes?|cam[ée]ras?|textures?|code|coder|librairies?|biblioth[èe]ques?|library|libraries|framework|frontend|import|composants?|components?|github|animations?|rendu|renderer|site web|website|navigateur|browser)(?![\p{L}\p{N}])"#)
+
+        static func isFile(before range: NSRange, in text: String) -> Bool {
+            let source = text as NSString
+            guard source.substring(with: range).contains(".") else { return false }
+            return file.firstMatch(in: source.substring(to: range.location), range: NSRange(location: 0, length: range.location)) != nil
+        }
+
+        static func namesWebTool(_ text: String) -> Bool { webTool.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
+        static func speaksOfCode(_ text: String) -> Bool { namesWebTool(text) || code.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
+    }
+
     /// `regex` nil (expression invalide) : le texte reste tel quel.
     private static func replace(_ text: String, _ regex: NSRegularExpression?, _ template: String) -> String {
         guard let regex else { return text }
@@ -238,6 +280,7 @@ public enum FranglaisNormalizer {
             OAuth.spaced, OAuth.candidates, OAuth.product, OAuth.version, OAuth.strong, OAuth.weak,
             PastParticiple.beforeObject, PastParticiple.afterPronoun,
             EnvironmentVariable.singular, EnvironmentVariable.plural, sentenceBoundary,
+            ThreeJS.joined, ThreeJS.spaced, ThreeJS.people, ThreeJS.englishBefore, ThreeJS.file, ThreeJS.webTool, ThreeJS.code,
         ]
         return all.compactMap { $0 } + mishearings.compactMap { $0.0 }
     }
