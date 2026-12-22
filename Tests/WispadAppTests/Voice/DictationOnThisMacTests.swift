@@ -251,7 +251,7 @@ struct DictationOnThisMacTests {
     }
 
     /// Proposé une fois, à qui dictait en ligne avant la 1.0, jamais à une nouvelle installation.
-    @Test(.enabled(if: VoiceModel.runsWell)) func theOfferComesOnce() throws {
+    @Test func theOfferComesOnce() throws {
         let f = try fixture(ready: [], keys: true, settings: {
             $0.voiceSource = .online
             $0.voiceOfferAnswered = false

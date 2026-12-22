@@ -128,7 +128,7 @@ Sommaire : [Raccourci](#raccourci) · [Dictée](#dictée) · [Bulle](#bulle) · 
 
 ### Sur ce Mac
 
-- C'est le choix d'une nouvelle installation sur un Mac à puce Apple. Un Mac Intel transcrit en ligne.
+- C'est le choix d'une nouvelle installation. Wispad demande une puce Apple : un Mac Intel garde la 1.0.1.
 - **Dans ce mode, la voix ne part jamais en ligne**, même en cas d'échec : ni secours, ni contrôle, ni seconde écoute
   en ligne.
 - Le secours de la voix, facultatif, n'appartient qu'au mode en ligne. Le changer ne fait jamais sortir une voix de ce mode.

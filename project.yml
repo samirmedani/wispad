@@ -38,6 +38,13 @@ targets:
       - name: Textes français
         script: "\"$SRCROOT/scripts/french-strings.py\" \"$SRCROOT\"/Sources/Wispad/*.xcstrings \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\""
         basedOnDependencyAnalysis: false
+      # Le moteur de voix est livré pour deux processeurs : la moitié Intel ne sert à personne. Chaque moitié a sa propre
+      # signature, donc celle qui reste est valable.
+      - name: Moteur de voix pour puce Apple
+        script: |
+          engine="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/CTranscribe.framework/Versions/A/CTranscribe"
+          [ "$(lipo -archs "$engine")" = arm64 ] || lipo "$engine" -thin arm64 -output "$engine"
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yatofix.wispad
@@ -50,6 +57,8 @@ targets:
         CURRENT_PROJECT_VERSION: "106"
         SWIFT_VERSION: "6.0"
         MACOSX_DEPLOYMENT_TARGET: "14.0"
+        # Puce Apple seulement : aucun Mac Intel.
+        ARCHS: arm64
         CODE_SIGN_STYLE: Automatic
         ENABLE_APP_SANDBOX: NO
         GENERATE_INFOPLIST_FILE: YES

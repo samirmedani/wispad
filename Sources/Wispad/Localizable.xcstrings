@@ -1738,18 +1738,18 @@
         }
       }
     },
-    "Ce Mac : Wispad %@, %@, %@. Voix : %@.": {
+    "Ce Mac : Wispad %@, %@. Voix : %@.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This Mac: Wispad %1$@, %2$@, %3$@. Voice: %4$@."
+            "value": "This Mac: Wispad %1$@, %2$@. Voice: %3$@."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "new",
-            "value": "Ce Mac : Wispad %1$@, %2$@, %3$@. Voix : %4$@."
+            "value": "Ce Mac : Wispad %1$@, %2$@. Voix : %3$@."
           }
         }
       }
@@ -2936,16 +2936,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dates and times"
-          }
-        }
-      }
-    },
-    "Demande une puce Apple : ce Mac écrirait trop lentement.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Needs Apple silicon: this Mac would write too slowly."
           }
         }
       }
@@ -5693,18 +5683,12 @@
         }
       }
     },
-    "Moteur de voix : %@. Type de Mac : %@.": {
+    "Moteur de voix : %@.": {
       "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "new",
-            "value": "Moteur de voix : %1$@. Type de Mac : %2$@."
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice engine: %@. Type of Mac: %@."
+            "value": "Voice engine: %@."
           }
         }
       }

@@ -21,10 +21,8 @@ struct EnginesPane: View {
         let source = model.chosenVoiceSource
         return SettingGroup(String(localized: "Ta voix")) {
             SettingChoice(String(localized: "Sur ce Mac"),
-                          VoiceModel.runsWell ? String(localized: "Gratuit et sans connexion. Ta voix ne sort pas d'ici.")
-                              : String(localized: "Demande une puce Apple : ce Mac écrirait trop lentement."),
+                          String(localized: "Gratuit et sans connexion. Ta voix ne sort pas d'ici."),
                           isOn: source == .mac) { model.chooseVoiceSource(.mac) }
-                .disabled(!VoiceModel.runsWell)
             if source == .mac {
                 LocalVoiceRows().padding(.leading, SettingChoice.indent)
             } else if !model.needsLocalVoice, let kept = model.voice.keptSize {
@@ -205,7 +203,6 @@ private struct OnlineVoiceRows: View {
                     CheckedItem(title: String(localized: "Ce Mac"), detail: String(localized: "Marche sans connexion"), isOn: here) {
                         model.chooseVoiceRelay(AppSettings.voiceRelayMac)
                     }
-                    .disabled(!VoiceModel.runsWell)
                     CheckedItem(title: String(localized: "Aucun"), isOn: relay == nil && !here) { model.chooseVoiceRelay(AppSettings.voiceRelayOff) }
                     Section(model.hasKey(provider.other) ? provider.other.displayName : String(localized: "\(provider.other.displayName), sans clé")) {
                         ForEach(ProviderCatalog.models(for: provider.other)) { other in

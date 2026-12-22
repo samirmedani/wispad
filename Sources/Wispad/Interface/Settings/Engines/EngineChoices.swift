@@ -16,8 +16,7 @@ extension AppModel {
     /// Relais de la voix : ce Mac, un modèle de l'autre fournisseur si sa clé est active, ou `AppSettings.voiceRelayOff`.
     func chooseVoiceRelay(_ choice: String) {
         switch choice {
-        case AppSettings.voiceRelayOff: break
-        case AppSettings.voiceRelayMac: guard VoiceModel.runsWell else { return }
+        case AppSettings.voiceRelayOff, AppSettings.voiceRelayMac: break
         default: guard hasKey(settings.provider.other) else { return }
         }
         settings.voiceRelay = choice

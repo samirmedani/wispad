@@ -50,7 +50,7 @@ if [[ "${1:-}" != "--fast" ]]; then
   step "Compilation Release (sans outils de développement, avec ses ressources)"
   xcodegen generate --quiet
   xcodebuild -project Wispad.xcodeproj -scheme Wispad -configuration Release -destination 'platform=macOS' \
-    -derivedDataPath build/DerivedData build 2>&1 | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" | sort -u
+    -derivedDataPath build/DerivedData ARCHS=arm64 build 2>&1 | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" | sort -u
   app=build/DerivedData/Build/Products/Release/Wispad.app
   require_no_development_tools "$app/Contents/MacOS/Wispad"
   require_app_resources "$app"

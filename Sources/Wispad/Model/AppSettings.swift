@@ -263,12 +263,12 @@ struct AppSettings: Codable, Equatable {
         return decoded(storedBlock(in: defaults) ?? [:]) ?? existingInstallDefaults
     }
 
-    /// Nouvelle installation : on dicte sur ce Mac, sans clé ni compte, dès que sa puce le permet.
+    /// Nouvelle installation : on dicte sur ce Mac, sans clé ni compte.
     static var firstInstall: AppSettings { firstInstall(in: .current) }
 
     static func firstInstall(in locale: Locale) -> AppSettings {
         var settings = AppSettings()
-        if VoiceModel.runsWell { settings.voiceSource = .mac }
+        settings.voiceSource = .mac
         // Une date s'écrit comme elle se dit : « 3 novembre », « November 3 ». « 03/11 » se lit de deux façons.
         settings.dateFormat.monthInWords = true
         let region = locale.region?.identifier ?? "GB"

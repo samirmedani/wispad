@@ -3,6 +3,14 @@
 Les versions publiées de Wispad, de la plus récente à la plus ancienne. Le fichier `Wispad.dmg` de chaque version
 est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 
+## Prochaine version
+
+**Corrigé**
+- **Mots familiers, sans relecture** : « géga » redevient « giga » quand le Mac entend mal une voyelle.
+
+**Changé**
+- **Puce Apple seulement** : Wispad ne contient plus de version pour les Mac Intel, et pèse moins lourd. Un Mac Intel garde la 1.0.1.
+
 ## 1.0.1 (22 décembre 2026)
 
 Wispad garde mieux tes mots.

@@ -38,8 +38,7 @@ L'app est signée et notarisée par Apple, et se met à jour en un clic. L'accue
 demande à macOS le droit d'écrire dans tes autres apps. macOS présente cette étape de façon inquiétante :
 [voici ce qu'elle veut dire](https://yatofix.com/wispad/installer).
 
-Il faut macOS 14 ou plus récent. Dicter sans connexion demande un Mac à puce Apple ; sur un Mac Intel, Wispad passe par un
-service en ligne, avec ta clé.
+Il faut un Mac à puce Apple (M1 ou plus récent) et macOS 14 ou plus récent.
 
 ## S'en servir
 

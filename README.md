@@ -38,8 +38,7 @@ The app is signed and notarized by Apple, and updates itself in one click. A sho
 try it, then asks macOS for permission to type in your other apps. macOS words that last step alarmingly:
 [here is what it means](https://yatofix.com/wispad/en/install).
 
-You need macOS 14 or later. Dictating without a connection takes an Apple silicon Mac; on an Intel Mac, Wispad works with
-an online service and your own key.
+You need an Apple silicon Mac (M1 or later) and macOS 14 or later.
 
 ## Use it
 

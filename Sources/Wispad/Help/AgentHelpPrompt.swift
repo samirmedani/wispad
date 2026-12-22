@@ -36,8 +36,6 @@ enum AgentHelpPrompt {
         var version: String
         /// « macOS 26.0.1 ».
         var macOS: String
-        /// « Apple Silicon » ou « Intel ».
-        var mac: String
         /// Qui transcrit : « sur ce Mac », « xAI ».
         var voice: String
         /// Formulaire de bug prérempli (version de Wispad et de macOS).
@@ -52,7 +50,6 @@ enum AgentHelpPrompt {
         return Context(
             version: version.isEmpty ? "—" : version,
             macOS: "macOS \(system.majorVersion).\(system.minorVersion).\(system.patchVersion)",
-            mac: AppDiagnostics.macKind,
             voice: model.settings.voiceSource == .mac ? String(localized: "sur ce Mac") : model.settings.provider.displayName,
             bugReportURL: status.bugReportURL(system: system)
         )
@@ -69,7 +66,7 @@ enum AgentHelpPrompt {
         \(String(localized: "Le problème : [décris ici ce qui se passe, ce que tu faisais et depuis quand]"))
         \(String(localized: "Si je n'ai rien décrit, demande-le-moi d'abord."))
 
-        \(String(localized: "Ce Mac : Wispad \(context.version), \(context.macOS), \(context.mac). Voix : \(context.voice)."))
+        \(String(localized: "Ce Mac : Wispad \(context.version), \(context.macOS). Voix : \(context.voice)."))
 
         \(String(localized: "Règles, à chaque étape :"))
         - \(String(localized: "Dans ~/Library/Application Support/Wispad, lis seulement latence.log. La base wispad.sqlite, les dossiers Audio et benchmarks et le fichier api-keys.json contiennent mes dictées et mes clés : n'y touche pas, et ne me demande aucune clé API."))
@@ -96,7 +93,7 @@ enum AgentHelpPrompt {
         - \(String(localized: "Pour le reproduire : étapes numérotées."))
         - \(String(localized: "Ce que j'attendais."))
         - \(String(localized: "Version de Wispad : \(context.version). Version de macOS : \(context.macOS)."))
-        - \(String(localized: "Moteur de voix : \(context.voice). Type de Mac : \(context.mac)."))
+        - \(String(localized: "Moteur de voix : \(context.voice)."))
         - \(String(localized: "Les extraits utiles des journaux et du diagnostic, dans un bloc <details>."))
         - \(String(localized: "Les captures d'écran utiles : dis-moi lesquelles faire, sans rien de personnel à l'écran."))
 

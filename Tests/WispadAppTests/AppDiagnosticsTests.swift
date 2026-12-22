@@ -221,20 +221,20 @@ struct AppDiagnosticsTests {
         defer { fixture.dispose() }
         let system = OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 1)
         let context = AgentHelpPrompt.Context(
-            version: "0.7.7 · 1e861a2", macOS: "macOS 26.0.1", mac: "Apple Silicon", voice: "xAI",
+            version: "0.7.7 · 1e861a2", macOS: "macOS 26.0.1", voice: "xAI",
             bugReportURL: FeedbackLinks.bugReportURL(version: "0.7.7", commit: "1e861a2", system: system)
         )
         let report = AppDiagnostics.report(snapshot: AppDiagnostics.snapshot(model: fixture.model),
                                            traces: [DictationTrace(origin: .toggle, outcome: .noSpeech)])
         let prompt = AgentHelpPrompt.make(context, report: report)
         for expected in [
-            "Ce Mac : Wispad 0.7.7 · 1e861a2, macOS 26.0.1, Apple Silicon. Voix : xAI.",
+            "Ce Mac : Wispad 0.7.7 · 1e861a2, macOS 26.0.1. Voix : xAI.",
             "/usr/bin/log show --last 1h --style compact --predicate 'subsystem == \"\(AppIdentity.bundleID)\"'",
             "lis seulement latence.log", "wispad.sqlite", "Audio", "benchmarks", "api-keys.json",
             "Ne change rien sur ce Mac sans mon accord",
             "gh issue list --repo samirmedani/wispad --state all",
             "Version de Wispad : 0.7.7 · 1e861a2. Version de macOS : macOS 26.0.1.",
-            "Moteur de voix : xAI. Type de Mac : Apple Silicon.",
+            "Moteur de voix : xAI.",
             "Anonymise tout", "chemins personnels",
             "gh issue create --repo samirmedani/wispad",
             context.bugReportURL.absoluteString
@@ -255,7 +255,6 @@ struct AppDiagnosticsTests {
         #expect(context.version == "0.7.7 · 1e861a2")
         #expect(context.macOS == "macOS 26.0.1")
         #expect(context.voice == fixture.model.settings.provider.displayName)
-        #expect(["Apple Silicon", "Intel"].contains(context.mac))
         #expect(context.bugReportURL == status.bugReportURL(system: system))
     }
 

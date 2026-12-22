@@ -59,7 +59,7 @@ scripts/check.sh
 - `scripts/check.sh` is what GitHub runs on a pull request: tests, translations, Release build.
 - To see the screens without opening the app: `WISPAD_APERCU=/tmp/wispad scripts/test.sh --filter SnapshotTests` writes
   an image of each one.
-- To dictate without a key: on Apple silicon, a new copy uses the voice recognition of your Mac. It downloads its model
+- To dictate without a key: a new copy uses the voice recognition of your Mac. It downloads its model
   once: 335 MB, then 1.4 GB more on a Mac with 16 GB of memory or more.
 - Tests that call online services need keys created for them (`scripts/test-keys.sh`), never the keys of the app. They
   cost a few cents and nobody asks you to run them.
