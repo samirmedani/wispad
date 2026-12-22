@@ -175,26 +175,7 @@ final class TextPipelineTests: XCTestCase {
     }
 }
 
-final class StatsAndRetentionTests: XCTestCase {
-    func testWordsPerMinuteAndTimeSaved() {
-        let sample = DictationSample(createdAt: Date(), wordCount: 80, durationSeconds: 60)
-        let summary = StatsCalculator.summary(samples: [sample], typingWordsPerMinute: 40)
-        XCTAssertEqual(summary.words, 80)
-        XCTAssertEqual(summary.wordsPerMinute ?? 0, 80, accuracy: 0.001)
-        XCTAssertEqual(summary.savedSeconds, 60, accuracy: 0.001)
-        XCTAssertEqual(DurationFormat.saved(45_240), "12h 34m")
-    }
-
-    func testPeriodFilterUsesLocalDay() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let today = DictationSample(createdAt: now.addingTimeInterval(-60), wordCount: 1, durationSeconds: 1)
-        let old = DictationSample(createdAt: now.addingTimeInterval(-3 * 86_400), wordCount: 1, durationSeconds: 1)
-        let filtered = StatsCalculator.filter(samples: [today, old], period: .today, now: now, calendar: calendar)
-        XCTAssertEqual(filtered.count, 1)
-    }
-
+final class RetentionTests: XCTestCase {
     func testRetentionDeletesExpiredThenOldest() {
         let now = Date()
         let files = [
@@ -261,25 +242,6 @@ final class AudioAndStoreTests: XCTestCase {
         try store.deleteDictation(id: record.id)
         XCTAssertTrue(try store.dictations().isEmpty)
         try? FileManager.default.removeItem(at: url)
-    }
-
-    func testInsertionRouteRefusesSecureFields() {
-        XCTAssertEqual(
-            InsertionPlanner.route(isSecureField: true, secureInputActive: false, accessibilityTrusted: true),
-            .refuseSecure
-        )
-        XCTAssertEqual(
-            InsertionPlanner.route(isSecureField: false, secureInputActive: true, accessibilityTrusted: true),
-            .refuseSecure
-        )
-        XCTAssertEqual(
-            InsertionPlanner.route(isSecureField: false, secureInputActive: false, accessibilityTrusted: false),
-            .keepOnly
-        )
-        XCTAssertEqual(
-            InsertionPlanner.route(isSecureField: false, secureInputActive: false, accessibilityTrusted: true),
-            .paste
-        )
     }
 
     func testInsertionCheckNeedsAVisibleChange() {
@@ -362,23 +324,26 @@ final class ChordAndSpendTests: XCTestCase {
         XCTAssertNil(down.edge)
     }
 
-    func testRecordingCapturesShortcutAndIgnoresFunctionAlone() {
+    /// Pendant « Modifier », la fenêtre de Wispad lit elle-même la touche : l'accord la laisse passer sans rien démarrer.
+    func testRecordingLetsTheTypedShortcutThrough() {
+        for (key, flags) in [(49, ModifierMask.option), (123, fnLeft)] {
+            let typed = ChordMatcher.step(
+                phase: .down, keyCode: key, flags: flags,
+                configuredKey: 123, configuredFlags: fnLeft,
+                autorepeat: false, chordIsDown: false, recording: true
+            )
+            XCTAssertNil(typed.edge)
+            XCTAssertFalse(typed.swallow)
+            XCTAssertFalse(typed.chordIsDown)
+        }
+        // fn reste avalée : macOS ouvrirait les emojis ou sa dictée.
         let fn = ChordMatcher.step(
-            phase: .down, keyCode: 63, flags: fnLeft,
+            phase: .flags, keyCode: 63, flags: fnLeft,
             configuredKey: 123, configuredFlags: fnLeft,
             autorepeat: false, chordIsDown: false, recording: true
         )
-        XCTAssertNil(fn.capturedKeyCode)
-        XCTAssertFalse(fn.swallow)
-        let captured = ChordMatcher.step(
-            phase: .down, keyCode: 49, flags: ModifierMask.option,
-            configuredKey: 123, configuredFlags: fnLeft,
-            autorepeat: false, chordIsDown: false, recording: true
-        )
-        XCTAssertEqual(captured.capturedKeyCode, 49)
-        XCTAssertEqual(captured.capturedFlags, ModifierMask.option)
-        XCTAssertTrue(captured.swallow)
-        XCTAssertNil(captured.edge)
+        XCTAssertNil(fn.edge)
+        XCTAssertTrue(fn.swallow)
     }
 
     func testReleasingFunctionEndsTheChord() {
@@ -421,19 +386,9 @@ final class ChordAndSpendTests: XCTestCase {
             configuredKey: fnKey, configuredFlags: fnLeft,
             autorepeat: false, chordIsDown: true, recording: false
         )
-        XCTAssertEqual(combo.edge, .up)
+        // Une combinaison, et non un relâchement : elle ne compte jamais comme un appui.
+        XCTAssertEqual(combo.edge, .combined)
         XCTAssertFalse(combo.swallow)
-    }
-
-    func testRecordingCapturesFunctionAloneOnRelease() {
-        let fnKey = ChordMatcher.functionKeyCode
-        let released = ChordMatcher.step(
-            phase: .flags, keyCode: fnKey, flags: 0,
-            configuredKey: 123, configuredFlags: fnLeft,
-            autorepeat: false, chordIsDown: false, recording: true
-        )
-        XCTAssertEqual(released.capturedKeyCode, fnKey)
-        XCTAssertEqual(released.capturedFlags, fnLeft)
     }
 
     func testSpendLedgerStopsAtFiveDollars() throws {
@@ -521,10 +476,8 @@ final class UsageTests: XCTestCase {
         XCTAssertNil(TokenUsage.parse(nil))
     }
 
-    func testSummaryGroupsByAPIAndPeriod() {
+    func testSummaryGroupsByAPI() {
         let now = utc("2026-10-01T12:00:00Z")
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
         let events = [
             UsageEvent(createdAt: now, api: .deepSeekCleanup, model: CleanupModel.deepSeek, tokens: TokenUsage(input: 10, output: 5), costUSD: 0.001),
             UsageEvent(createdAt: now, api: .deepSeekCleanup, model: CleanupModel.deepSeek, costUSD: 0, succeeded: false),
@@ -532,17 +485,14 @@ final class UsageTests: XCTestCase {
             UsageEvent(createdAt: now, api: .openAICleanup, model: "gpt-5.6-luna", costUSD: nil),
             UsageEvent(createdAt: utc("2026-09-20T12:00:00Z"), api: .xaiStreaming, model: "grok-voice-transcribe-2.0", audioSeconds: 60, costUSD: 0.5)
         ]
-        let today = UsageSummary.make(events: events, period: .today, now: now, calendar: calendar)
-        XCTAssertEqual(today.totalUSD, 0.003, accuracy: 0.000001)
-        XCTAssertEqual(today.cost(provider: "xAI"), 0.002, accuracy: 0.000001)
-        XCTAssertTrue(today.hasUnpricedCalls)
-        let deepSeek = today.rows.first { $0.api == .deepSeekCleanup }!
+        let summary = UsageSummary.make(events: events)
+        XCTAssertEqual(summary.totalUSD, 0.503, accuracy: 0.000001)
+        XCTAssertEqual(summary.rows.first?.api, .xaiStreaming)
+        XCTAssertTrue(summary.hasUnpricedCalls)
+        let deepSeek = summary.rows.first { $0.api == .deepSeekCleanup }!
         XCTAssertEqual(deepSeek.requests, 2)
         XCTAssertEqual(deepSeek.failures, 1)
         XCTAssertEqual(deepSeek.tokens.output, 5)
-        let all = UsageSummary.make(events: events, period: .all, now: now, calendar: calendar)
-        XCTAssertEqual(all.totalUSD, 0.503, accuracy: 0.000001)
-        XCTAssertEqual(all.rows.first?.api, .xaiStreaming)
     }
 
     func testStoreKeepsUsageIncludingUnknownCost() throws {
@@ -644,12 +594,21 @@ final class CorrectionLearnerTests: XCTestCase {
             [CorrectionLearner.Candidate(heard: "open router", corrected: "OpenRouter")]
         )
     }
+
+    func testTheNameIsLearnedWithoutTheSmallWordsAroundIt() {
+        func fix(_ before: String, _ after: String) -> [CorrectionLearner.Candidate] {
+            CorrectionLearner.candidates(inserted: before, before: before, after: after, known: [])
+        }
+        XCTAssertEqual(fix("On déploie a versel demain.", "On déploie à Vercel demain."), [.init(heard: "versel", corrected: "Vercel")])
+        XCTAssertEqual(fix("La clé d'openai a changé.", "La clé d'OpenAI a changé."), [.init(heard: "openai", corrected: "OpenAI")])
+        XCTAssertEqual(fix("On ouvre clod code ce soir.", "On ouvre Claude Code ce soir."), [.init(heard: "clod code", corrected: "Claude Code")])
+    }
 }
 
 final class RelayTests: XCTestCase {
     private func speech(deepSeek: Bool, openAI: Bool, down: Bool = false) -> SpeechRequest {
         SpeechRequest(provider: .xai, liveModel: "m", fileModel: "m", apiKey: "xai", language: .french, keyterms: [], prompt: "",
-                      cleanupKey: deepSeek ? "ds" : nil, fallbackKey: openAI ? "oa" : nil, cleanupPrimaryDown: down)
+                      cleanupKey: deepSeek ? "ds" : nil, fallbackKey: openAI ? "oa" : nil, pausedCleanups: down ? [.deepSeekCleanup] : [])
     }
 
     func testCleanupOrderDeepSeekThenOpenAI() {
@@ -673,7 +632,7 @@ final class RelayTests: XCTestCase {
         return request
     }
 
-    /// Un modèle choisi dans Fournisseurs passe en premier, avec sa clé ; l'ordre automatique reste son relais, sans doublon.
+    /// Un modèle choisi dans Moteurs passe en premier, avec sa clé ; l'ordre automatique reste son relais, sans doublon.
     func testChosenModelGoesFirstThenAutomaticRelay() {
         let grok = TextCleaner.routes(chosen(.grok))
         XCTAssertEqual(grok.map(\.model), ["grok-4.7", CleanupModel.deepSeek, CleanupModel.openAIFallback])
@@ -797,35 +756,10 @@ final class TermJudgeTests: XCTestCase {
         XCTAssertLessThanOrEqual(excerpt.count, 102)
     }
 
-    func testJevDecidesClearCasesAndAsksForDoubtfulOnes() {
-        let words = ["Seedance", "Commande", "Notion", "Cursor"].map { CorrectionLearner.Candidate(heard: $0.lowercased(), corrected: $0) }
-        let scores = [0.9, 0.05, 0.8, 0.4]
-        let jev = DictionaryJudge(kind: .jev, provider: "TypeSafe", model: "jev-fixture")
-        let model = DictionaryJudge(kind: .correctionModel, provider: "DeepSeek", model: "modele-fixture")
-        func kept(secondOpinion approved: [String]?) -> [String] {
-            let answer = approved.map { TermJudge.ModelAnswer(approved: $0, judge: model) }
-            return TermJudge.decide(words, scores: scores, jev: jev, secondOpinion: answer).map(\.term)
-        }
-        // Second avis : oui à Notion et Cursor ; Cursor reste refusé car Jev est sous 0,5.
-        XCTAssertEqual(kept(secondOpinion: ["Notion", "Cursor"]), ["Seedance", "Notion"])
-        XCTAssertEqual(kept(secondOpinion: []), ["Seedance"])
-        // Pas de second avis : Jev seul, seuil 0,7.
-        XCTAssertEqual(kept(secondOpinion: nil), ["Seedance", "Notion"])
-    }
-
-    func testJevAnswerIsReadInCandidateOrder() throws {
-        let data = Data(#"{"model":"jev-1.13.0","answers":{"c1":{"type":"noul","noul":0.04},"c0":{"type":"noul","noul":0.93}},"usage":{"input_tokens":500,"output_tokens":20}}"#.utf8)
-        let parsed = try XCTUnwrap(JevJudge.parse(data, count: 2))
-        XCTAssertEqual(parsed.scores, [0.93, 0.04])
-        XCTAssertEqual(parsed.inputTokens, 500)
-        XCTAssertNil(JevJudge.parse(data, count: 3))
-        XCTAssertEqual(Pricing.tokenCost(model: "jev-1.13.0", tokens: TokenUsage(input: 1_000_000, output: 50), at: Date()), 0.042)
-    }
-
-    func testNoKeyMeansNoCallAndNothingLearned() async {
+    func testNoKeyMeansNoCallAndALocalVerdict() async {
         let speech = SpeechRequest(provider: .xai, liveModel: "m", fileModel: "m", apiKey: "", language: .french, keyterms: [], prompt: "")
-        let judgement = await TermJudge.judge(candidates, dictated: "x", speech: speech)
-        XCTAssertEqual(judgement, TermJudgement(kept: []))
+        let judgement = await TermJudge.judge(candidates, dictated: "J'ai testé Sidance, passe la commande.", speech: speech)
+        XCTAssertEqual(judgement, TermJudgement(kept: [LearnedTerm(term: "Seedance", judge: LocalTermJudge.judge)]))
     }
 }
 

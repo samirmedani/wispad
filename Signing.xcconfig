@@ -1,8 +1,12 @@
 // Signature de l'app. Par défaut, signature locale (ad hoc) : aucun compte Apple Developer requis.
-// Avec un compte, crée Signing.local.xcconfig (ignoré par Git) à côté de ce fichier :
+// Avec un compte, même gratuit, crée Signing.local.xcconfig (ignoré par Git) à côté de ce fichier :
 //   DEVELOPMENT_TEAM = ABCDE12345
 //   CODE_SIGN_IDENTITY = Apple Development
+//   ENABLE_HARDENED_RUNTIME = YES
 // Garder la même signature d'une version à l'autre évite de redonner les autorisations macOS (micro, accessibilité).
 CODE_SIGN_IDENTITY = -
 DEVELOPMENT_TEAM =
+// Signature locale : pas de runtime renforcé. macOS y refuse toute bibliothèque sans équipe Apple, dont le moteur de voix
+// embarqué, et l'app s'arrêterait avant de s'ouvrir. Les releases l'ont toujours (scripts/release.sh).
+ENABLE_HARDENED_RUNTIME = NO
 #include? "Signing.local.xcconfig"

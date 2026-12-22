@@ -54,7 +54,7 @@ final class UsagePricingAccuracyTests: XCTestCase {
             audioSeconds: 60, succeeded: false, at: date
         )
         XCTAssertNil(failed.costUSD)
-        let summary = UsageSummary.make(events: [failed], period: .all, now: date)
+        let summary = UsageSummary.make(events: [failed])
         XCTAssertTrue(summary.hasUnpricedCalls)
         XCTAssertTrue(summary.rows.first!.hasUnpricedCalls)
         XCTAssertEqual(summary.rows.first!.failures, 1)
@@ -177,7 +177,6 @@ final class UsagePricingAccuracyTests: XCTestCase {
         XCTAssertNil(Pricing.deepSeekPeakStatus(potentialPeak))
         XCTAssertNil(Pricing.tokenRate(model: CleanupModel.deepSeek, at: potentialPeak))
         XCTAssertNil(Pricing.tokenCost(model: CleanupModel.deepSeek, tokens: TokenUsage(input: 100), at: potentialPeak))
-        XCTAssertFalse(Pricing.isDeepSeekPeak(potentialPeak))
         XCTAssertEqual(Pricing.deepSeekPeakStatus(utc("2027-01-03T08:00:00Z")), false)
         XCTAssertEqual(Pricing.deepSeekPeakStatus(utc("2027-01-04T12:00:00Z")), false)
         XCTAssertNotNil(Pricing.tokenRate(model: CleanupModel.deepSeek, at: utc("2027-01-04T12:00:00Z")))

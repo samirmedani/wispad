@@ -1,5 +1,7 @@
 import AppKit
+import Carbon
 import Testing
+import os
 @testable import WispadApp
 @testable import WispadCore
 
@@ -10,12 +12,21 @@ private final class InsertionFixture {
     var field = InsertionField(element: AXUIElementCreateApplication(42_424), value: "Avant ", before: "Avant ",
                                role: "AXTextArea", hasTextCursor: true, selection: NSRange(location: 6, length: 0))
     var pid: pid_t? = 42_424
+    /// Panneau flottant qui a le clavier au-dessus de l'app au premier plan.
+    var panel: pid_t?
     var keys = 0
     var reads = 0
     var sent = 0
     var deliver = true
     var modifiers = true
-    var hold = 0.0
+    /// Le même d'une dictée à l'autre, comme dans l'app.
+    lazy var clipboard = ClipboardKeeper(board)
+    /// Attentes nulles, sauf celles qu'un test demande.
+    var hold = {
+        var hold = ClipboardHold()
+        (hold.unread, hold.unreadable, hold.unchanged, hold.grace, hold.late) = (0, 0, 0.3, 0, 0)
+        return hold
+    }()
     var events: [String] = []
     /// Écriture de secours (champ qui ignore ⌘V) : jamais la vraie accessibilité ni le vrai clavier.
     var editable = true
@@ -28,10 +39,11 @@ private final class InsertionFixture {
         var s = InsertionSystem()
         s.trusted = { true }
         s.frontmostPID = { self.pid }
+        s.keyboardPID = { self.panel }
         s.bundleID = { _ in "com.google.Chrome" }
         s.appName = { _ in "Navigateur fictif" }
         s.secureInput = { false }
-        s.modifiersStillHeld = { self.modifiers ? 0 : ModifierMask.shift }
+        s.modifiersStillHeld = { _ in self.modifiers ? 0 : ModifierMask.shift }
         s.read = { _ in self.reads += 1; return self.field }
         s.postPaste = { _ in
             self.keys += 1
@@ -40,7 +52,12 @@ private final class InsertionFixture {
             return true
         }
         s.locate = { _ in self.events.append("locate"); return CGRect(x: 100, y: 40, width: 600, height: 80) }
-        s.deleteBackward = { _ in self.events.append("delete"); return true }
+        s.deleteBackward = { _ in
+            self.events.append("delete")
+            _ = self.field.value?.popLast()
+            _ = self.field.before?.popLast()
+            return true
+        }
         s.editable = { _ in self.editable }
         s.replaceSelection = { _, text in
             self.axWrites.append(text)
@@ -61,13 +78,15 @@ private final class InsertionFixture {
         s.latestClick = { nil }
         s.pointer = { nil }
         s.remember = { _, _, _ in }
-        s.pasteboard = board
+        s.clipboard = clipboard
         s.confirmationLimit = 0.09
         s.lateConfirmationLimit = 0.3
         s.clipboardHold = hold
         return s
     }
     init() {
+        // Le texte collé par un autre test n'est pas une dictée précédente de celui-ci.
+        TextInserter.last = nil
         context.pid = pid
         board.setString("Copie conservée", forType: .string)
     }
@@ -75,6 +94,23 @@ private final class InsertionFixture {
         await TextInserter.insert(text, context: context, didSendPaste: { self.sent += 1 }, system: custom ?? system)
     }
     func dispose() { board.releaseGlobally() }
+    /// L'app prend ⌘V sans montrer le texte à l'accessibilité.
+    func readsWithoutShowing() -> InsertionSystem {
+        var s = system
+        s.postPaste = { _ in self.keys += 1; _ = self.board.string(forType: .string); return true }
+        return s
+    }
+}
+
+/// Attend une condition, sans dépendre de la vitesse de la machine.
+@MainActor
+private func until(_ condition: () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(15)
+    while !condition() {
+        guard Date() < deadline else { return false }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    return true
 }
 
 @MainActor
@@ -241,7 +277,7 @@ struct TextInsertionTests {
             if change == "app" { f.pid = 51_515 }
             return true
         }
-        #expect(await f.insert(system: system) == (change == "app" ? .pasteSent : .failed))
+        #expect(await f.insert(system: system) == .failed)
         #expect(f.keys == 1)
     }
 
@@ -310,6 +346,88 @@ struct TextInsertionTests {
         }
         #expect(await f.insert(system: system) == .noTarget)
         #expect(f.keys == 0 && f.sent == 0)
+    }
+
+    /// L'utilisateur se met à écrire pendant la recherche : son curseur dit où va le texte, aucun champ n'est choisi à sa
+    /// place. La dictée restait jusque-là dans la carte.
+    @Test func typingDuringTheSearchSendsTheTextWhereTheUserWrites() async throws {
+        let f = InsertionFixture(); defer { f.dispose() }
+        let node = try #require(f.field.element)
+        let textArea = f.field
+        f.field = InsertionField(element: AXUIElementCreateApplication(51_515), role: "AXWindow")
+        var typed = 4
+        f.context.probableInputKeys = typed
+        var system = f.system
+        system.typingKeys = { typed }
+        system.findProbableInput = { _ in
+            typed += 1
+            f.field = textArea
+            return self.target(node)
+        }
+        system.focusProbableInput = { _, _, _ in Issue.record("Focus déplacé sous l'utilisateur"); return false }
+        #expect(await f.insert(system: system) == .inserted)
+        #expect(f.keys == 1 && f.field.value == "Avant Bonjour." && !f.context.usedProbableInput)
+    }
+
+    /// Champ lu pendant la correction. Rien n'a bougé : ⌘V part sans le relire. Une frappe, une autre app ou un curseur
+    /// déplacé depuis : il est relu.
+    @Test(arguments: [nil, "frappe", "app", "curseur"] as [String?])
+    func theFieldIsReadDuringTheCorrection(change: String?) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        var readBeforePaste: Int?
+        var system = f.system
+        let paste = system.postPaste
+        system.postPaste = { pid in readBeforePaste = f.reads; return await paste(pid) }
+        system.probeConfirmation = { _, _ in f.keys == 0 && change != "curseur" ? .unchanged : .changed }
+        let preparation = InsertionPreparation(system: system)
+        preparation.start(f.context)
+        f.context.preparation = preparation
+        #expect(await until { f.reads == 1 })
+        if change == "frappe" { f.keystrokeCount += 1 }
+        if change == "app" { f.pid = 51_515 }
+        #expect(await f.insert(system: system) == .inserted)
+        #expect(readBeforePaste == (change == nil ? 1 : 2))
+        #expect(f.field.value == "Avant Bonjour." && f.context.pid == f.pid)
+    }
+
+    /// Curseur hors d'un champ : le champ probable est cherché pendant la correction, et reçoit le texte sans nouvelle
+    /// recherche. Curseur placé ailleurs depuis : ce choix ne vaut plus.
+    @Test(arguments: [false, true])
+    func theProbableFieldIsFoundDuringTheCorrection(moves: Bool) async throws {
+        let f = InsertionFixture(); defer { f.dispose() }
+        let composer = try #require(f.field.element)
+        let textArea = f.field
+        f.field = InsertionField(element: AXUIElementCreateApplication(51_515), role: "AXWindow")
+        f.context.probableInputKeys = KeyboardTap.typingKeys
+        var searches = 0
+        var system = f.system
+        system.findProbableInput = { _ in searches += 1; return self.target(composer) }
+        system.focusProbableInput = { _, _, _ in f.field = textArea; return true }
+        let preparation = InsertionPreparation(system: system)
+        preparation.start(f.context)
+        f.context.preparation = preparation
+        #expect(await until { searches == 1 })
+        if moves { f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXWindow") }
+        #expect(await f.insert(system: system) == .inserted)
+        #expect(searches == (moves ? 2 : 1))
+        #expect(f.keys == 1 && f.field.value == "Avant Bonjour." && f.context.usedProbableInput)
+    }
+
+    /// Ce que l'utilisateur avait copié se lit dès le début de la dictée.
+    @Test func theClipboardIsReadWhileTheUserSpeaks() async throws {
+        let f = InsertionFixture(); defer { f.dispose() }
+        let readings = OSAllocatedUnfairLock(initialState: 0)
+        f.clipboard = ClipboardKeeper(f.board) { name in
+            readings.withLock { $0 += 1 }
+            return ClipboardReading.system(name)
+        }
+        let preparation = InsertionPreparation(system: f.system)
+        #expect(await until { readings.withLock { $0 } == 1 })
+        preparation.start(f.context)
+        f.context.preparation = preparation
+        #expect(await f.insert() == .inserted)
+        #expect(readings.withLock { $0 } == 1)
+        #expect(f.board.string(forType: .string) == "Copie conservée")
     }
 
     /// Commencée dans un champ, curseur parti sur la page : le champ du début est proposé à la recherche, et le texte
@@ -385,6 +503,41 @@ struct TextInsertionTests {
         #expect(f.field.value == "Avant  demain on se voit.")
     }
 
+    /// Point effacé, puis ⌘V perdu : le champ sans son point sert de référence, et l'écriture de secours y met le texte.
+    /// Comparé au champ d'avant l'effacement, il passait pour arrivé, et la dictée se perdait sans rien dire.
+    @Test func aLostPasteAfterTheErasedPeriodIsWrittenAnotherWay() async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        #expect(await f.insert("Je voulais te dire que.") == .inserted)
+        f.field.before = f.field.value
+        f.deliver = false
+        f.axWorks = true
+        #expect(await f.insert("demain on se voit.") == .inserted)
+        #expect(f.axWrites == [" demain on se voit."])
+        #expect(f.field.value == "Avant je voulais te dire que demain on se voit.")
+    }
+
+    /// Dictées enchaînées dans une app illisible : une espace les sépare si l'app a lu la première et si rien n'a été tapé
+    /// ni cliqué depuis. Rien ne prouve ce qui précède le curseur : la casse et le point restent, et Entrée ne part pas.
+    @Test(arguments: [nil, "frappe", "jamais lue"] as [String?])
+    func chainedDictationsInAnUnreadableAppAreSeparated(change: String?) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.field = InsertionField(element: f.field.element, role: "AXGroup")
+        var pasted: [String] = []
+        var system = f.system
+        system.postPaste = { _ in
+            f.keys += 1
+            if change != "jamais lue" || f.keys > 1 { pasted.append(f.board.string(forType: .string) ?? "") }
+            return true
+        }
+        system.postReturn = { Issue.record("Entrée envoyée sans texte constaté"); return true }
+        #expect(await f.insert("Je voulais te dire que.", system: system) == (change == "jamais lue" ? .failed : .pasteSent))
+        #expect(await !TextInserter.pressReturn(pid: 42_424, system: system))
+        if change == "frappe" { f.keystrokeCount += 1 }
+        #expect(await f.insert("demain on se voit.", system: system) == .pasteSent)
+        #expect(pasted.last == (change == nil ? " demain on se voit." : "demain on se voit."))
+        #expect(!f.events.contains("delete"))
+    }
+
     /// Au milieu d'une phrase, un premier mot courant passe en minuscule ; aucune touche Effacer n'est envoyée.
     @Test func aDictationInsideASentenceStartsLowercase() async {
         let f = InsertionFixture(); defer { f.dispose() }
@@ -420,6 +573,73 @@ struct TextInsertionTests {
         #expect(f.board.string(forType: .string) == "Copie conservée")
     }
 
+    /// Panneau flottant (recherche du Mac, lanceur) ouvert au-dessus d'un document : il a le clavier sans passer au
+    /// premier plan. Le texte y va une fois, et le document derrière n'est ni lu ni écrit.
+    @Test func aFloatingPanelGetsTheTextAndTheDocumentBehindNothing() async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.panel = 71_717
+        var search = InsertionField(element: AXUIElementCreateApplication(71_717), value: "", before: "", role: "AXTextField",
+                                    hasTextCursor: true, selection: NSRange(location: 0, length: 0))
+        var readPIDs: Set<pid_t> = []
+        var system = f.system
+        system.bundleID = { $0 == 71_717 ? "test.lanceur" : "com.google.Chrome" }
+        system.appName = { $0 == 71_717 ? "Lanceur fictif" : "Navigateur fictif" }
+        system.read = { readPIDs.insert($0); return search }
+        system.postPaste = { _ in f.keys += 1; search.value = f.board.string(forType: .string); return true }
+        #expect(await f.insert(system: system) == .inserted)
+        #expect(search.value == "Bonjour." && f.keys == 1)
+        #expect(readPIDs == [71_717])
+        #expect(f.context.pid == 71_717 && f.context.appName == "Lanceur fictif" && f.context.bundleID == "test.lanceur")
+        #expect(f.axWrites.isEmpty && f.typed.isEmpty)
+    }
+
+    /// Panneau ouvert pendant que ⌘V partait, et qui l'a pris : le champ du document, resté identique, ne prouve aucun
+    /// échec et ne reçoit pas le texte en double.
+    @Test(arguments: [true, false]) func aPanelOpenedDuringThePasteCausesNoSecondWrite(readsTheClipboard: Bool) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.axWorks = true
+        var system = f.system
+        system.postPaste = { _ in
+            f.keys += 1
+            f.panel = 71_717
+            if readsTheClipboard { _ = f.board.string(forType: .string) }
+            return true
+        }
+        #expect(await f.insert(system: system) == (readsTheClipboard ? .pasteSent : .failed))
+        #expect(f.axWrites.isEmpty && f.typed.isEmpty)
+        #expect(f.field.value == "Avant ")
+    }
+
+    /// Contexte, ton et majuscule viennent du panneau qui a le clavier, même s'il n'expose aucun champ.
+    @Test func thePanelWithTheKeyboardGivesTheContext() {
+        #expect(ContextProbe.keyboardOwner(71_717, frontmost: 42_424) == 71_717)
+        // Sans réponse de macOS, ou pour une bulle de Wispad : l'app au premier plan.
+        #expect(ContextProbe.keyboardOwner(nil, frontmost: 42_424) == 42_424)
+        #expect(ContextProbe.keyboardOwner(ContextProbe.ownPID, frontmost: 42_424) == 42_424)
+        let context = DictationContext()
+        context.pid = 42_424
+        context.appName = "Navigateur fictif"
+        context.apply(FieldSnapshot(panel: .init(pid: 71_717, name: "Lanceur fictif", bundleID: "test.lanceur")))
+        #expect(context.pid == 71_717 && context.appName == "Lanceur fictif" && context.bundleID == "test.lanceur")
+        #expect(context.fieldRead && context.element == nil)
+    }
+
+    /// Maj pour envoyer : Entrée suit le texte constaté dans le champ, sans autre attente, et jamais dans un panneau ouvert
+    /// entre-temps.
+    @Test func returnGoesOnlyWhereTheTextArrived() async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        var returns = 0
+        var system = f.system
+        system.postReturn = { returns += 1; return true }
+        #expect(await f.insert(system: system) == .inserted)
+        f.panel = 71_717
+        #expect(await !TextInserter.pressReturn(pid: 42_424, system: system))
+        f.panel = nil
+        #expect(await TextInserter.pressReturn(pid: 42_424, system: system))
+        #expect(await !TextInserter.pressReturn(pid: 42_424, system: system))
+        #expect(returns == 1)
+    }
+
     @Test func startingOnAPageThenChoosingAFieldInTheSameAppPastes() async {
         let f = InsertionFixture(); defer { f.dispose() }
         f.context.apply(FieldSnapshot(element: AXUIElementCreateApplication(51_515)))
@@ -431,8 +651,8 @@ struct TextInsertionTests {
     @Test func anUnreadableEditorCanAlsoBeChosenAfterTheStart() async {
         let f = InsertionFixture(); defer { f.dispose() }
         f.pid = 42_425
-        f.field = InsertionField(); f.deliver = false
-        #expect(await f.insert() == .pasteSent)
+        f.field = InsertionField()
+        #expect(await f.insert(system: f.readsWithoutShowing()) == .pasteSent)
         #expect(f.keys == 1 && f.sent == 1)
         #expect(f.context.pid == 42_425)
     }
@@ -522,6 +742,25 @@ struct TextInsertionTests {
         #expect(f.field.value == "Avant Bonjour.")
     }
 
+    /// Terminal, celui de VS Code compris : la fin de ligne qui lancerait la commande ne part pas, et plusieurs lignes ne
+    /// se tapent jamais une à une quand ⌘V est ignoré. Une seule ligne, si : elle attend Entrée.
+    @Test(arguments: [("com.apple.Terminal", false), ("com.microsoft.VSCode", true)])
+    func aTerminalNeverRunsTheDictation(bundle: String, web: Bool) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.field.isWebTerminal = web
+        f.typingWorks = true
+        var system = f.system
+        system.bundleID = { _ in bundle }
+        #expect(await f.insert("première ligne\nseconde ligne\n", system: system) == .inserted)
+        #expect(f.field.value == "Avant première ligne\nseconde ligne")
+        f.field.value = "Avant "
+        f.deliver = false
+        #expect(await f.insert("première ligne\nseconde ligne", system: system) == .failed)
+        #expect(f.axWrites.isEmpty && f.typed.isEmpty && f.field.value == "Avant ")
+        #expect(await f.insert("une seule ligne\n", system: system) == .inserted)
+        #expect(f.typed == ["une seule ligne"])
+    }
+
     /// Antigravity, 22 novembre 2026 : l'app lit la dictée, mais son champ ne la montre à l'accessibilité qu'après la
     /// seconde de confirmation. Le texte est confirmé sans carte ni seconde écriture.
     @Test func aPasteReadButShownLateIsConfirmedWithoutABackupWrite() async {
@@ -601,9 +840,13 @@ struct TextInsertionTests {
         f.editable = true
         var system = f.system
         var reads = 0
-        // Après ⌘V, l'utilisateur passe dans une autre app : rien n'est écrit nulle part, ni signalé en échec.
+        // Après ⌘V, l'utilisateur passe dans une autre app : rien n'est écrit nulle part. Dictée lue : elle a pu arriver,
+        // aucune alerte. Jamais lue : la carte la garde.
         system.frontmostPID = { reads > 1 ? 7_777 : 42_424 }
         system.read = { _ in reads += 1; return f.field }
+        #expect(await f.insert(system: system) == .failed)
+        reads = 0
+        system.postPaste = f.readsWithoutShowing().postPaste
         #expect(await f.insert(system: system) == .pasteSent)
         #expect(f.axWrites.isEmpty && f.typed.isEmpty)
     }
@@ -663,6 +906,46 @@ struct TextInsertionTests {
         #expect(f.axWrites.isEmpty && f.typed.isEmpty)
     }
 
+    /// Long texte tapé : entre deux parties, une autre app, un autre champ ou une frappe l'arrêtent, au lieu d'écrire la
+    /// suite ailleurs. Une app trop occupée pour répondre n'arrête rien.
+    @Test(arguments: [nil, "sans réponse", "app", "champ", "frappe"] as [String?])
+    func aLongTypedTextStopsOnceTheUserMovedOn(change: String?) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.deliver = false
+        let text = String(repeating: "Texte assez long pour plusieurs parties. ", count: 9) + "Fin."
+        var system = f.system
+        system.typeText = { part in
+            f.typed.append(part)
+            f.field.value = (f.field.value ?? "") + part
+            guard f.typed.count == 1 else { return true }
+            if change == "app" { f.pid = 51_515 }
+            if change == "champ" { f.field.element = AXUIElementCreateApplication(51_515) }
+            if change == "frappe" { f.keystrokeCount += 1 }
+            return true
+        }
+        system.read = { _ in change == "sans réponse" && f.typed.count == 1 ? InsertionField() : f.field }
+        let finished = change == nil || change == "sans réponse"
+        #expect(await f.insert(text, system: system) == (finished ? .inserted : .failed))
+        #expect(finished ? f.typed.joined() == text && f.typed.count > 1 : f.typed.count == 1)
+    }
+
+    /// App figée : l'écriture directe dans un champ natif est abandonnée à temps, et ne part plus ensuite. Déjà commencée,
+    /// elle compte comme envoyée, sans second envoi.
+    @Test(arguments: [false, true])
+    func aFrozenAppDoesNotHoldTheDirectWrite(started: Bool) async throws {
+        let frozen = DispatchSemaphore(value: 0)
+        let allowedLate = AsyncResult<Bool>()
+        let status = await ProbableInput.boundedWrite(within: started ? 2 : 0.05) { mayWrite in
+            if started { #expect(mayWrite()) }
+            frozen.wait()
+            allowedLate.resolve(.success(mayWrite()))
+            return .inserted
+        }
+        #expect(status == (started ? .pasteSent : .noTarget))
+        frozen.signal()
+        #expect(try await allowedLate.value() == started)
+    }
+
     @Test func typedTextKeepsCharactersWholeAndNewlinesApart() {
         #expect(TextInserter.typingChunks("Bonjour") == ["Bonjour"])
         #expect(TextInserter.typingChunks("Ligne une\nLigne deux") == ["Ligne une", "\n", "Ligne deux"])
@@ -675,9 +958,22 @@ struct TextInsertionTests {
     /// Codex et les apps Electron n'exposent pas leur champ : le collage est envoyé, sans alerte à chaque dictée.
     @Test func anUnreadableFieldIsSentWithoutAlert() async {
         let f = InsertionFixture(); defer { f.dispose() }
-        f.field = InsertionField(); f.deliver = false
-        #expect(await f.insert() == .pasteSent)
-        #expect(f.keys == 1)
+        f.field = InsertionField()
+        #expect(await f.insert(system: f.readsWithoutShowing()) == .pasteSent)
+        #expect(f.keys == 1 && !f.context.pasteIgnored)
+    }
+
+    /// Personne n'a jamais lu la dictée, dans n'importe quel champ : elle n'est nulle part. La carte la garde au lieu
+    /// d'annoncer un collage « envoyé », et ce que l'utilisateur avait copié revient.
+    @Test(arguments: [nil, "AXGroup", "AXTextArea"] as [String?])
+    func aPasteNobodyReadIsNeverAnnouncedAsSent(role: String?) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.field = role.map { InsertionField(element: AXUIElementCreateApplication(61_616), role: $0) } ?? InsertionField()
+        f.deliver = false
+        #expect(await f.insert() == .failed)
+        #expect(f.keys == 1 && f.context.pasteIgnored)
+        #expect(f.axWrites.isEmpty && f.typed.isEmpty)
+        #expect(f.board.string(forType: .string) == "Copie conservée")
     }
 
     /// Curseur sorti du champ pendant la dictée, dans une app native : elle avait commencé dans un champ de texte, le
@@ -700,20 +996,20 @@ struct TextInsertionTests {
     /// dictée commencée hors d'un champ de texte, ou même élément qu'au début.
     @Test func noProofOfLeavingTheFieldStillPastes() async {
         let f = InsertionFixture(); defer { f.dispose() }
-        f.deliver = false
+        let system = f.readsWithoutShowing()
         f.context.startedInTextField = true
         f.field = InsertionField()
-        #expect(await f.insert() == .pasteSent)
+        #expect(await f.insert(system: system) == .pasteSent)
 
         f.context.startedInTextField = false
         f.field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXGroup")
-        #expect(await f.insert() == .pasteSent)
+        #expect(await f.insert(system: system) == .pasteSent)
 
         let page = AXUIElementCreateApplication(61_616)
         f.context.startedInTextField = true
         f.context.element = page
         f.field = InsertionField(element: page, role: "AXGroup")
-        #expect(await f.insert() == .pasteSent)
+        #expect(await f.insert(system: system) == .pasteSent)
         #expect(f.keys == 3)
         #expect(!f.context.leftTextField)
     }
@@ -734,7 +1030,7 @@ struct TextInsertionTests {
         #expect(DictationCoordinator.readyReason(for: .failed, waitsForField: true) == "Clique dans un champ : le texte s'y écrira")
 
         f.field.editable = true
-        #expect(await f.insert() == .pasteSent)
+        #expect(await f.insert(system: f.readsWithoutShowing()) == .pasteSent)
         #expect(f.keys == 2)
     }
 
@@ -804,75 +1100,120 @@ struct TextInsertionTests {
     @Test func onlyARealFieldEndsTheWaitForAField() async {
         var field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXWebArea", hasTextCursor: true,
                                    selection: NSRange(location: 0, length: 0))
+        var panel: pid_t?
         var system = InsertionSystem()
         system.trusted = { true }
         system.frontmostPID = { 61_616 }
+        system.keyboardPID = { panel }
         system.bundleID = { _ in "com.google.Chrome" }
         system.read = { _ in field }
         #expect(await !TextInserter.frontmostFocusTakesText(system: system))
         field = InsertionField(element: AXUIElementCreateApplication(61_616), role: "AXTextArea", hasTextCursor: true,
                                selection: NSRange(location: 0, length: 0))
         #expect(await TextInserter.frontmostFocusTakesText(system: system))
+        // Recherche du Mac ouverte au-dessus : la dictée n'y part pas toute seule.
+        panel = 71_717
+        #expect(await !TextInserter.frontmostFocusTakesText(system: system))
     }
 
-    /// Une app occupée lit le presse-papiers tard : sans confirmation, la dictée y reste le temps prévu.
-    @Test func aSlowAppStillFindsTheDictationOnTheClipboard() async throws {
+    /// Une app occupée lit le presse-papiers tard : sans lecture, la dictée y reste le temps prévu.
+    @Test func aSlowAppStillFindsTheDictationOnTheClipboard() async {
         let f = InsertionFixture(); defer { f.dispose() }
-        f.field = InsertionField(); f.deliver = false; f.hold = 0.25
-        #expect(await f.insert() == .pasteSent)
-        #expect(f.board.string(forType: .string) == "Bonjour.")
-        try await Task.sleep(nanoseconds: 350_000_000)
-        #expect(f.board.string(forType: .string) == "Copie conservée")
-    }
-
-    /// L'app a lu la dictée : le presse-papiers revient aussitôt, sans attendre le délai prévu pour une app lente.
-    /// Un ⌘V fait juste après colle à nouveau ce que l'utilisateur avait copié (lien recollé en dictée le 31 octobre).
-    @Test func theClipboardComesBackAsSoonAsTheAppReadTheDictation() async throws {
-        let f = InsertionFixture(); defer { f.dispose() }
-        f.field = InsertionField(); f.deliver = false; f.hold = 5
+        f.field = InsertionField()
+        f.hold.unread = 15
         var pasted: String?
         var system = f.system
-        system.postPaste = { _ in pasted = f.board.string(forType: .string); return true }
-        let started = Date()
+        system.postPaste = { _ in
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                pasted = f.board.string(forType: .string)
+            }
+            return true
+        }
         #expect(await f.insert(system: system) == .pasteSent)
         #expect(pasted == "Bonjour.")
-        try await Task.sleep(nanoseconds: 400_000_000)
-        #expect(f.board.string(forType: .string) == "Copie conservée")
-        #expect(Date().timeIntervalSince(started) < 2)
+        #expect(await until { f.board.string(forType: .string) == "Copie conservée" })
     }
 
-    /// Lecture d'avance (service système, presse-papiers universel) : ce n'est pas le collage, le délai prévu reste.
-    @Test func aReadBeforeThePasteDoesNotGiveTheClipboardBackEarly() async throws {
-        let board = NSPasteboard(name: .init("wispad-insertion-" + UUID().uuidString))
-        defer { board.releaseGlobally() }
-        board.setString("https://exemple.fr/lien", forType: .string)
-        let transaction = try #require(PasteboardTransaction(text: "Dictée.", pasteboard: board))
-        // Marquée temporaire : les gestionnaires de presse-papiers ne la gardent pas dans leur historique.
-        #expect(board.types?.contains(PasteboardTransaction.transientType) == true)
-        #expect(board.string(forType: .string) == "Dictée.")
-        transaction.expectPaste()
-        #expect(await transaction.waitForPasteRead(within: 0.05) == false)
-        #expect(!transaction.wasDefinitelyUnread)
-        transaction.restoreIfUnchanged()
-        #expect(board.string(forType: .string) == "https://exemple.fr/lien")
-        // Sans lecture d'avance, la lecture qui suit ⌘V est bien celle du collage.
-        let next = try #require(PasteboardTransaction(text: "Dictée.", pasteboard: board))
-        next.expectPaste()
-        #expect(board.string(forType: .string) == "Dictée.")
-        #expect(await next.waitForPasteRead(within: 1))
-        next.restoreIfUnchanged()
-        #expect(board.string(forType: .string) == "https://exemple.fr/lien")
+    /// Le texte se voit dans le champ : le presse-papiers revient aussitôt, sans attendre aucun délai. Un ⌘V fait juste
+    /// après colle à nouveau ce que l'utilisateur avait copié (lien recollé en dictée le 31 octobre).
+    @Test func theClipboardComesBackAsSoonAsTheFieldShowsTheDictation() async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        (f.hold.unread, f.hold.unreadable, f.hold.unchanged, f.hold.grace) = (15, 15, 15, 15)
+        #expect(await f.insert() == .inserted)
+        #expect(f.board.string(forType: .string) == "Copie conservée")
+    }
+
+    /// Un presse-papiers partagé (machine virtuelle, bureau à distance) lit la dictée avant l'app visée. Cette lecture
+    /// passait pour le collage : l'app, plus lente, trouvait l'ancien contenu et le collait à la place de la dictée.
+    @Test(arguments: [true, false])
+    func anotherProgramReadingFirstDoesNotGiveTheClipboardBackEarly(readable: Bool) async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        if !readable { f.field = InsertionField() }
+        (f.hold.unreadable, f.hold.unchanged) = (15, 15)
+        var pasted: String?
+        var system = f.system
+        system.lateConfirmationLimit = 15
+        system.postPaste = { _ in
+            _ = f.board.string(forType: .string)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                pasted = f.board.string(forType: .string)
+                if readable { f.field.value = "Avant " + (pasted ?? "") }
+            }
+            return true
+        }
+        #expect(await f.insert(system: system) == (readable ? .inserted : .pasteSent))
+        #expect(await until { pasted != nil })
+        #expect(pasted == "Bonjour.")
+        // Une copie de l'utilisateur met fin à l'attente, et reste la sienne.
+        f.board.clearContents()
+        f.board.setString("Nouvelle copie", forType: .string)
+        _ = await f.insert()
+        #expect(await until { f.board.string(forType: .string) == "Nouvelle copie" })
+    }
+
+    /// Page figée : ⌘V attend encore dans sa file quand le texte s'écrit autrement. Il ne trouve alors plus rien à
+    /// coller, ni la dictée une seconde fois, ni ce que l'utilisateur avait copié, qui revient ensuite.
+    @Test func aPasteStillQueuedFindsNothingOnceTheTextIsWrittenOtherwise() async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.deliver = false
+        (f.hold.unread, f.hold.late) = (15, 0.5)
+        var system = f.system
+        var late: [String?] = []
+        system.replaceSelection = { _, text in
+            late.append(f.board.string(forType: .string))
+            f.field.value = "Avant " + text
+            return true
+        }
+        #expect(await f.insert(system: system) == .inserted)
+        #expect(late == [nil])
+        #expect(f.field.value == "Avant Bonjour.")
+        #expect(await until { f.board.string(forType: .string) == "Copie conservée" })
+    }
+
+    /// La dictée suivante n'attend pas ce retour tardif, et rend bien ce que l'utilisateur avait copié.
+    @Test func aDictationRightAfterAnIgnoredPasteStillGivesTheUserCopyBack() async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.deliver = false
+        f.axWorks = true
+        f.hold.late = 60
+        #expect(await f.insert("Premier.") == .inserted)
+        #expect(f.board.string(forType: .string) == nil)
+        f.deliver = true
+        #expect(await f.insert("Second.") == .inserted)
+        #expect(f.board.string(forType: .string) == "Copie conservée")
     }
 
     @Test func theNextInsertionWaitsForTheClipboardToBeGivenBack() async {
         let f = InsertionFixture(); defer { f.dispose() }
-        f.field = InsertionField(); f.deliver = false; f.hold = 0.2
+        f.field = InsertionField(); f.deliver = false; f.hold.unreadable = 0.2
         var seen: [String?] = []
         var system = f.system
         system.postPaste = { _ in seen.append(f.board.string(forType: .string)); return true }
         #expect(await f.insert("Premier.", system: system) == .pasteSent)
         #expect(await f.insert("Second.", system: system) == .pasteSent)
-        #expect(seen == ["Premier.", "Second."])
+        #expect(seen == ["Premier.", " Second."])
     }
 
     @Test func heldModifiersDoNotTurnTheRecoveryShortcutIntoAnotherCommand() async {
@@ -901,7 +1242,6 @@ struct TextInsertionTests {
         // La carte a déjà le titre « Texte prêt à copier » : sa ligne ne le répète pas.
         #expect(DictationCoordinator.readyReason(for: .failed, heldModifiers: ModifierMask.shift) == "Touche ⇧ maintenue")
         #expect(DictationCoordinator.readyReason(for: .noTarget) == "Pas de champ où écrire")
-        #expect(DictationCoordinator.readyReason(for: .pending, accessibilityRefused: true) == "Accessibilité non autorisée")
     }
 
     @Test func failureToSendIsStillAnActualFailure() async {
@@ -913,22 +1253,29 @@ struct TextInsertionTests {
         #expect(f.board.string(forType: .string) == "Copie conservée")
     }
 
-    /// Accessibilité retirée dans Réglages Système : ni ⌘V ni lecture du champ, le presse-papiers reste tel quel, et
-    /// la cause est notée pour que la bulle la dise.
-    @Test func withoutAccessibilityNothingIsSentAndTheCauseIsKept() async {
+    /// Aucun accès aux autres apps : ni ⌘V ni lecture du champ, le texte attend dans le presse-papiers.
+    @Test func withoutTheAccessTheTextIsLeftOnTheClipboard() async {
         let f = InsertionFixture(); defer { f.dispose() }
         var system = f.system
         system.trusted = { false }
-        #expect(await f.insert(system: system) == .failed)
+        #expect(await f.insert(system: system) == .copied)
         #expect(f.keys == 0 && f.reads == 0 && f.sent == 0)
-        #expect(f.context.accessibilityRefused)
-        #expect(f.board.string(forType: .string) == "Copie conservée")
-        // Rendue : le collage repart normalement.
+        #expect(f.board.string(forType: .string) == "Bonjour.")
+        // Accès donné : le collage repart normalement.
         let context = DictationContext()
         context.pid = f.pid
         #expect(await TextInserter.insert("Bonjour.", context: context, system: f.system) == .inserted)
-        #expect(!context.accessibilityRefused)
         #expect(f.keys == 1)
+    }
+
+    /// macOS 27.3, « Choisir des apps » : l'accès est donné, mais pas à cette app. ⌘V y serait ignoré en silence : rien ne
+    /// part, et le texte attend dans le presse-papiers.
+    @Test func anAppLeftOutOfTheAccessGetsTheTextOnTheClipboard() async {
+        let f = InsertionFixture(); defer { f.dispose() }
+        f.field = InsertionField(refused: true)
+        #expect(await f.insert() == .copied)
+        #expect(f.keys == 0 && f.sent == 0)
+        #expect(f.board.string(forType: .string) == "Bonjour.")
     }
 
     /// Commencée dans un champ, puis un clic dans un champ d'une autre app : le texte suit l'utilisateur, même s'il a
@@ -969,7 +1316,8 @@ struct TextInsertionTests {
         var system = f.system
         system.secureInput = { true }
         system.secureInputHolder = { 42_424 }
-        f.field = InsertionField(); f.deliver = false
+        f.field = InsertionField()
+        system.postPaste = f.readsWithoutShowing().postPaste
         #expect(await f.insert(system: system) == .pasteSent)
         #expect(f.keys == 1)
     }
@@ -1008,6 +1356,7 @@ struct TextInsertionTests {
         let f = InsertionFixture(); defer { f.dispose() }
         var system = f.system
         system.postPaste = { _ in
+            _ = f.board.string(forType: .string)
             f.field.element = AXUIElementCreateApplication(42_426)
             f.field.value = "Ancien brouillon Bonjour."
             return true
@@ -1060,7 +1409,11 @@ struct TextInsertionTests {
         let f = InsertionFixture(); defer { f.dispose() }
         f.field.value = nil
         var system = f.system
-        system.postPaste = { _ in f.field.value = "Valeur partielle"; return true }
+        system.postPaste = { _ in
+            _ = f.board.string(forType: .string)
+            f.field.value = "Valeur partielle"
+            return true
+        }
         #expect(await f.insert(system: system) == .pasteSent)
     }
 
@@ -1100,6 +1453,15 @@ struct TextInsertionTests {
         #expect(await second.value == .inserted)
         #expect(f.keys == 2)
         #expect(f.board.string(forType: .string) == "Copie conservée")
+    }
+
+    /// « Dvorak – QWERTY ⌘ » revient à QWERTY tant que ⌘ est tenue : la touche V de Dvorak y envoyait ⌘. au lieu de coller.
+    @Test(arguments: [("com.apple.keylayout.DVORAK-QWERTYCMD", 9), ("com.apple.keylayout.Dvorak", 47), ("com.apple.keylayout.French", 9)])
+    func theVKeyIsTheOneThatPastes(layout: String, key: Int) throws {
+        let wanted = [kTISPropertyInputSourceID: layout] as CFDictionary
+        let sources = TISCreateInputSourceList(wanted, true)?.takeRetainedValue() as? [TISInputSource]
+        let source = try #require(sources?.first)
+        #expect(KeyboardLayout.keyCode(for: "v", in: source).map(Int.init) == key)
     }
 
     /// ⌘V comme au clavier : ⌘ enfoncée, V, puis ⌘ relâchée ; marqués pour l'écoute du clavier de Wispad.

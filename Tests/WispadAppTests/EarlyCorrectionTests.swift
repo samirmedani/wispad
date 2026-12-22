@@ -3,22 +3,6 @@ import Testing
 @testable import WispadApp
 @testable import WispadCore
 
-private final class EarlyAudio: AudioRecording, @unchecked Sendable {
-    var onPCM: (@Sendable (Data) -> Void)?
-    let bands = Array(repeating: Float(0), count: SpectrumAnalyzer.bandCount)
-    private var url: URL?
-
-    func start(directory: URL) async throws -> URL {
-        let url = directory.appendingPathComponent(UUID().uuidString + ".wav")
-        try Data(repeating: 0, count: 128).write(to: url)
-        self.url = url
-        onPCM?(Data(repeating: 0, count: 1_024))
-        return url
-    }
-
-    func stop() -> (url: URL?, duration: Double) { (url, 3) }
-}
-
 private final class EarlyStream: SpeechStreaming, @unchecked Sendable {
     var onPartial: (@Sendable (String) -> Void)?
     var onSettled: (@Sendable (String) -> Void)?
@@ -53,7 +37,7 @@ private final class EarlyLocalHearing: LocalHearingSession, @unchecked Sendable 
 @MainActor
 private final class EarlyFixture {
     let directory: URL
-    let audio = EarlyAudio()
+    let audio = EndAudio()
     let stream = EarlyStream()
     var fileText = ""
     var fileDelay: Double = 0
@@ -68,7 +52,6 @@ private final class EarlyFixture {
     /// Synchronisation des scénarios où la correction doit commencer avant la réponse du fichier.
     var fileWaitsForCleanText: String?
     let fileRelease = AsyncResult<Void>()
-    var pastedAt: Date?
     var cleanTexts: [String] = []
     var cleanStartedBeforeFile: [Bool] = []
     var cleanAlternatives: [String?] = []
@@ -129,7 +112,6 @@ private final class EarlyFixture {
         dependencies.judgeTerms = { _, _, _ in TermJudgement(kept: []) }
         dependencies.insert = { [weak self] text, _, allowed, _ in
             guard allowed() else { return .cancelled }
-            self?.pastedAt = Date()
             self?.inserted.append(text)
             return .inserted
         }
@@ -143,12 +125,21 @@ private final class EarlyFixture {
         model.overlay.displaysPanel = false
     }
 
-    /// Le flux annonce une pause, puis le temps passe sans nouvelle parole.
-    func pause(after text: String, waiting seconds: Double = 0.45) async {
+    /// La personne parle, se tait, et le flux donne le texte qui va jusque-là.
+    func pause(after text: String, waiting seconds: Double = 0.05) async {
+        audio.speak(0.2)
+        audio.pause()
         stream.text = text
         stream.onPartial?(text)
         stream.onSettled?(text)
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    /// La parole reprend : le flux donne un texte plus long, encore provisoire.
+    func resume(_ text: String) async {
+        audio.speak(0.2)
+        stream.onPartial?(text)
+        try? await Task.sleep(for: .milliseconds(20))
     }
 
     /// Une pause simulée ne prouve pas que sa préparation a pu démarrer sous la charge des autres suites.
@@ -177,24 +168,107 @@ private final class EarlyFixture {
 @MainActor
 @Suite(.serialized)
 struct EarlyCorrectionTests {
-    @Test func repeatedPausesReserveOnlyOnePreparation() async throws {
-        let f = try EarlyFixture()
+    /// Une pause prépare le texte s'il porte au moins trois mots nouveaux ; en dessous, l'arrêt s'en charge.
+    @Test(.timeLimit(.minutes(1))) func aPausePreparesOnlyThreeNewWordsOrMore() async throws {
+        let f = try EarlyFixture(verifyWithFile: false)
         defer { f.dispose() }
-        f.fileText = "Le train part demain"
         await f.model.coordinator.begin(.toggle)
-        for text in ["Le train", "Le train part", "Le train part demain"] {
-            await f.pause(after: text)
-            // Les autres suites peuvent occuper le fil principal au-delà du délai de pause simulé.
-            let deadline = Date().addingTimeInterval(15)
-            while f.cleanTexts.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-            #expect(f.cleanTexts == ["Le train"])
-        }
+        await f.pause(after: "Le train")
+        #expect(f.cleanTexts.isEmpty)
+        await f.pause(after: "Le train part demain")
+        try await f.waitForPreparation(of: "Le train part demain")
+        await f.pause(after: "Le train part demain matin")
+        #expect(f.cleanTexts == ["Le train part demain"])
+        let last = "Le train part demain matin de la gare du nord"
+        await f.pause(after: last)
+        try await f.waitForPreparation(of: last)
         await f.model.coordinator.end()
-        #expect(f.cleanTexts == ["Le train", f.fileText])
-        #expect(f.inserted == [f.fileText.uppercased()])
-        #expect(f.cleanupCount() == 2)
-        #expect((try f.trace().earlyCorrections ?? 0) <= 2)
-        #expect(try f.trace().calls.filter { $0.api == .deepSeekCleanup }.count == 2)
+        #expect(f.cleanTexts == ["Le train part demain", last])
+        #expect(f.inserted == [last.uppercased()])
+        #expect(try f.trace().preparations?.map(\.reason) == [.pause, .pause])
+        #expect(try f.trace().preparations?.map(\.fate) == [.otherText, .used])
+    }
+
+    /// Une pause après « la » ou « et » : la phrase n'est pas finie, l'appel serait perdu. Le mot attendu la relance.
+    @Test(.timeLimit(.minutes(1))) func aPauseThatCallsForAnotherWordPreparesNothing() async throws {
+        let f = try EarlyFixture(verifyWithFile: false)
+        defer { f.dispose() }
+        await f.model.coordinator.begin(.toggle)
+        await f.pause(after: "On a repeint le couloir et la.")
+        #expect(f.cleanTexts.isEmpty)
+        await f.pause(after: "On a repeint le couloir et la cuisine.")
+        try await f.waitForPreparation(of: "On a repeint le couloir et la cuisine.")
+        #expect(f.cleanTexts == ["On a repeint le couloir et la cuisine."])
+    }
+
+    /// La pause est celle du micro : un texte déclaré final par le flux en pleine phrase ne prépare rien (380 appels sur
+    /// 386 partaient ainsi pour rien, du 18 au 21 décembre 2026).
+    @Test(.timeLimit(.minutes(1))) func aSettledTextInTheMiddleOfSpeechPreparesNothing() async throws {
+        let f = try EarlyFixture(verifyWithFile: false)
+        defer { f.dispose() }
+        await f.model.coordinator.begin(.toggle)
+        f.audio.speak(1)
+        f.stream.onSettled?("Le train part demain matin.")
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(f.cleanTexts.isEmpty)
+        // Le micro se tait et le flux n'a rien d'autre à dire : le texte connu part au bout de l'attente.
+        f.audio.pause()
+        try await f.waitForPreparation(of: "Le train part demain matin.")
+    }
+
+    /// Un seul appel en vol : un mot nouveau annule celui qui n'a plus de sens, et la pause en relance un.
+    @Test(.timeLimit(.minutes(1))) func aNewWordDuringThePauseReplacesTheCallInFlight() async throws {
+        let f = try EarlyFixture(verifyWithFile: false)
+        defer { f.dispose() }
+        let cancelled = AsyncResult<Void>()
+        f.cleanOverride = { text in
+            if text == "Le train part demain" {
+                do { try await Task.sleep(for: .seconds(50)) } catch { cancelled.resolve(.success(())) }
+            }
+            return EndFixture.corrected(text)
+        }
+        await f.model.coordinator.begin(.toggle)
+        await f.pause(after: "Le train part demain")
+        try await f.waitForPreparation(of: "Le train part demain")
+        f.stream.text = "Le train part demain matin"
+        f.stream.onPartial?(f.stream.text)
+        try await cancelled.value()
+        try await f.waitForPreparation(of: f.stream.text)
+        await f.model.coordinator.end()
+        #expect(f.cleanTexts == ["Le train part demain", "Le train part demain matin"])
+        #expect(f.inserted == ["LE TRAIN PART DEMAIN MATIN"])
+        #expect(try f.trace().preparations?.map(\.fate) == [.newWords, .used])
+    }
+
+    /// Le flux final pose un « ? » là où la préparation avait un point : elle ne sert pas.
+    @Test(.timeLimit(.minutes(1))) func aQuestionFoundAtTheEndIsNotAnsweredByAStatement() async throws {
+        let f = try EarlyFixture(verifyWithFile: false)
+        defer { f.dispose() }
+        await f.model.coordinator.begin(.toggle)
+        await f.pause(after: "Tu viens demain.")
+        try await f.waitForPreparation(of: "Tu viens demain.")
+        f.stream.text = "Tu viens demain ?"
+        await f.model.coordinator.end()
+        #expect(f.cleanTexts == ["Tu viens demain.", "Tu viens demain ?"])
+        #expect(f.inserted == ["TU VIENS DEMAIN ?"])
+    }
+
+    /// Une préparation restée sans réponse à une pause est refaite à l'arrêt.
+    @Test(.timeLimit(.minutes(1))) func aPreparationThatFailedDuringSpeechIsTriedAgainAtRelease() async throws {
+        let f = try EarlyFixture(verifyWithFile: false)
+        defer { f.dispose() }
+        f.cleanOverride = { [weak f] text in
+            guard f?.cleanTexts.count == 1 else { return EndFixture.corrected(text) }
+            return CleanupOutcome(text: text, usage: UsageEvent(api: .deepSeekCleanup, model: CleanupModel.deepSeek, costUSD: nil,
+                                                               succeeded: false, failureCause: .offline))
+        }
+        await f.model.coordinator.begin(.toggle)
+        await f.pause(after: "Le train part demain.")
+        try await f.waitForPreparation(of: "Le train part demain.")
+        try await Task.sleep(for: .milliseconds(50))
+        await f.model.coordinator.end()
+        #expect(f.cleanTexts == ["Le train part demain.", "Le train part demain."])
+        #expect(f.inserted == ["LE TRAIN PART DEMAIN."])
     }
 
     /// Seconde écoute sur le Mac : ses passages divergents accompagnent la correction faite à l'arrêt, puis elle se
@@ -202,9 +276,9 @@ struct EarlyCorrectionTests {
     @Test func theSecondHearingJoinsTheCorrectionAtRelease() async throws {
         let f = try EarlyFixture()
         defer { f.dispose() }
-        let local = EarlyLocalHearing("Il fait noir le matin, si t'as un souci, tu vois.")
+        let local = EarlyLocalHearing("Il fait noir le matin dans la grange du haut, si t'as un souci, tu vois.")
         f.localHearing = local
-        f.fileText = "Il fait voir le matin, c'est un souci, tu vois."
+        f.fileText = "Il fait voir le matin dans la grange du haut, c'est un souci, tu vois."
         await f.model.coordinator.begin(.pushToTalk)
         f.stream.onPartial?(f.fileText)
         f.stream.text = f.fileText
@@ -212,7 +286,7 @@ struct EarlyCorrectionTests {
         await f.model.coordinator.end()
 
         #expect(f.cleanTexts == [f.fileText])
-        #expect(f.cleanLocal.last?.map(\.local) == ["fait noir le", "matin, si t'as un"])
+        #expect(f.cleanLocal.last?.map(\.local) == ["fait noir le", "haut, si t'as un"])
         #expect(try f.trace().localPassages == 2)
         #expect(local.finished)
     }
@@ -226,7 +300,12 @@ struct EarlyCorrectionTests {
 
         #expect(f.cleanTexts == ["Bonjour à tous"])
         #expect(f.inserted == ["BONJOUR À TOUS"])
-        #expect(try f.trace().earlyCorrectionUsed == true)
+        let trace = try f.trace()
+        #expect(trace.earlyCorrectionUsed == true)
+        // La trace dit pourquoi l'appel est parti, quand, et qu'il a servi : jamais son texte.
+        #expect(trace.preparations?.map(\.reason) == [.pause])
+        #expect(trace.preparations?.map(\.fate) == [.used])
+        #expect((trace.preparations?.first?.startMs ?? 0) < 0)
     }
 
     /// Pas de pause : la correction part à l'arrêt sur ce qui a été entendu, pendant que le flux finalise.
@@ -246,8 +325,8 @@ struct EarlyCorrectionTests {
         #expect(f.cleanupCount() == 1)
     }
 
-    /// Le fichier déjà revenu évite de corriger un partiel avant de connaître le texte final.
-    @Test func readyFileAvoidsPreparingThePartialWhileStreamFinalizes() async throws {
+    /// Le meilleur texte connu part à l'arrêt, sans attendre le texte final : s'il est le même, au point près, il sert.
+    @Test func thePartialPreparedAtReleaseServesTheSameFinalText() async throws {
         let f = try EarlyFixture()
         defer { f.dispose() }
         f.fileText = "On se voit mardi"
@@ -260,28 +339,29 @@ struct EarlyCorrectionTests {
         try? await Task.sleep(nanoseconds: 50_000_000)
         await f.model.coordinator.end()
 
-        #expect(startedBeforeFinal.isEmpty)
-        #expect(f.cleanTexts == [f.stream.text])
-        #expect(f.inserted == [f.stream.text.uppercased()])
+        #expect(startedBeforeFinal == ["On se voit mardi"])
+        #expect(f.cleanTexts == ["On se voit mardi"])
+        #expect(f.inserted == ["ON SE VOIT MARDI"])
         #expect(f.cleanupCount() == 1)
+        #expect(try f.trace().preparations?.map(\.reason) == [.release])
     }
 
-    /// Les mots encore en cours ne déclenchent pas une correction inutile du partiel.
+    /// Le texte final apporte les derniers mots : il a sa propre correction, celle de l'arrêt ne sert pas.
     @Test func aFinalTextThatAddsWordsGetsItsOwnCorrection() async throws {
         let f = try EarlyFixture()
         defer { f.dispose() }
         f.fileText = "Bonjour à tous"
+        f.fileWaitsForCleanText = f.fileText
         await f.model.coordinator.begin(.pushToTalk)
         f.stream.onPartial?("Bonjour à")
         f.stream.text = "Bonjour à tous"
         try? await Task.sleep(nanoseconds: 50_000_000)
         await f.model.coordinator.end()
 
-        #expect(f.cleanTexts == ["Bonjour à tous"])
+        #expect(f.cleanTexts == ["Bonjour à", "Bonjour à tous"])
         #expect(f.inserted == ["BONJOUR À TOUS"])
-        try? await Task.sleep(nanoseconds: 100_000_000)
-        #expect(f.cleanupCount() == 1)
-        #expect((try f.trace().earlyCorrections ?? 0) <= 1)
+        #expect(try f.trace().preparations?.map(\.reason) == [.release, .final])
+        #expect(try f.trace().preparations?.last?.fate == .used)
     }
 
     @Test func wordsAddedAfterAPauseAreIncludedInTheDefinitiveCorrection() async throws {
@@ -300,8 +380,9 @@ struct EarlyCorrectionTests {
         try? await Task.sleep(nanoseconds: 100_000_000)
         #expect(f.cleanupCount() == 2)
         let trace = try f.trace()
-        #expect(trace.earlyCorrections == 1)
-        #expect(trace.earlyCorrectionUsed == false)
+        #expect(trace.earlyCorrections == 2)
+        #expect(trace.earlyCorrectionUsed == true)
+        #expect(trace.preparations?.map(\.fate) == [.otherText, .used])
     }
 
     @Test(.timeLimit(.minutes(1))) func resumedSpeechCancelsTheOldCorrectionWithoutPausingDeepSeek() async throws {
@@ -334,7 +415,7 @@ struct EarlyCorrectionTests {
         #expect(f.inserted == [final.uppercased()])
         #expect(f.cleanupCount() == 2)
         #expect(f.model.usage.filter { $0.api == .openAICleanup }.count == 1)
-        #expect(!f.model.health.isDown(ServiceHealth.deepSeek))
+        #expect(!f.model.health.isDown(ServiceHealth.correction(.deepSeekCleanup)))
     }
 
     @Test func cancelledPreparedDictationAccountsItsSinglePreparation() async throws {
@@ -371,14 +452,14 @@ struct CorrectionBudgetTests {
         f.fileText = "Le colis part demain matin"
         f.fileDelay = 0.5
         await f.model.coordinator.begin(.toggle)
-        await f.pause(after: "Le colis")
-        try await f.waitForPreparation(of: "Le colis")
+        await f.pause(after: "Le colis part")
+        try await f.waitForPreparation(of: "Le colis part")
         await f.pause(after: f.fileText)
         f.stream.finishDelay = 0.3
         var preparedBeforeFinal: [String] = []
         f.stream.onFinish = { preparedBeforeFinal = f.cleanTexts }
         await f.model.coordinator.end()
-        #expect(preparedBeforeFinal == ["Le colis", f.fileText])
+        #expect(preparedBeforeFinal == ["Le colis part", f.fileText])
         #expect(f.inserted == [f.fileText.uppercased()])
         #expect(f.cleanupCount() == 2)
     }
@@ -409,16 +490,15 @@ struct CorrectionBudgetTests {
         f.fileText = "Le colis part demain matin"
         f.fileWaitsForCleanText = f.fileText
         await f.model.coordinator.begin(.toggle)
-        await f.pause(after: "Le colis")
-        try await f.waitForPreparation(of: "Le colis")
-        f.stream.onPartial?("Le colis part demain")
+        await f.pause(after: "Le colis part")
+        try await f.waitForPreparation(of: "Le colis part")
+        await f.resume("Le colis part demain")
         f.stream.text = f.fileText
-        try await Task.sleep(for: .milliseconds(20))
         await f.model.coordinator.end()
-        #expect(f.cleanTexts == ["Le colis", f.fileText])
-        #expect(f.cleanStartedBeforeFile == [true, true])
+        #expect(f.cleanTexts == ["Le colis part", "Le colis part demain", f.fileText])
+        #expect(f.cleanStartedBeforeFile == [true, true, true])
         #expect(f.inserted == [f.fileText.uppercased()])
-        #expect(f.cleanupCount() == 2)
+        #expect(f.cleanupCount() == 3)
     }
 
     /// Le 2 novembre 2026 : texte ponctué préparé au relâchement, puis derniers mots arrivés dans le flux final. Le texte
@@ -455,34 +535,27 @@ struct CorrectionBudgetTests {
         f.stream.onPartial?("Le colis")
         try await Task.sleep(for: .milliseconds(20))
         await f.model.coordinator.end()
-        #expect(f.cleanTexts == [f.fileText])
-        #expect(f.cleanStartedBeforeFile == [true])
+        #expect(f.cleanTexts == ["Le colis", f.fileText])
+        #expect(f.cleanStartedBeforeFile == [true, true])
         #expect(f.inserted == [f.fileText.uppercased()])
-        #expect(f.cleanupCount() == 1)
     }
 
-    @Test func manyPausesAndThreeDifferentTranscriptsNeedAtMostThreeCorrections() async throws {
-        let f = try EarlyFixture()
+    /// Pauses rapprochées d'un mot à l'autre : aucune série d'appels, une seule préparation tant que trois mots ne sont
+    /// pas nouveaux.
+    @Test(.timeLimit(.minutes(1))) func hesitatingWordByWordDoesNotStartASeriesOfCalls() async throws {
+        let f = try EarlyFixture(verifyWithFile: false)
         defer { f.dispose() }
-        f.fileDelay = 0.3
-        f.fileText = "Le colis rouge partira samedi matin"
         await f.model.coordinator.begin(.toggle)
-        for text in ["Le train", "Le train arrive", "Le train arrive demain", "Le train arrive demain matin"] {
+        await f.pause(after: "Le train arrive")
+        try await f.waitForPreparation(of: "Le train arrive")
+        for text in ["Le train arrive demain", "Le train arrive demain matin"] {
             await f.pause(after: text)
-            // Les autres suites peuvent occuper le fil principal au-delà du délai de pause simulé.
-            let deadline = Date().addingTimeInterval(15)
-            while f.cleanTexts.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-            #expect(f.cleanTexts == ["Le train"])
+            #expect(f.cleanTexts == ["Le train arrive"])
         }
-        f.stream.onPartial?("Le train arrive demain matin en gare")
-        f.stream.text = "Le train arrive demain matin en gare puis repart"
-        f.fileWaitsForCleanText = f.stream.text
-        f.stream.finishDelay = 0.08
-        try await Task.sleep(for: .milliseconds(20))
         await f.model.coordinator.end()
-        #expect(f.cleanTexts == ["Le train", f.stream.text, f.fileText])
-        #expect(f.inserted == [f.fileText.uppercased()])
-        #expect(f.cleanupCount() == 3)
+        #expect(f.cleanTexts == ["Le train arrive", "Le train arrive demain matin"])
+        #expect(f.inserted == ["LE TRAIN ARRIVE DEMAIN MATIN"])
+        #expect(f.cleanupCount() == 2)
         #expect(try f.trace().earlyCorrections == 2)
     }
 
@@ -498,11 +571,11 @@ struct CorrectionBudgetTests {
         let prepared = Date().addingTimeInterval(3)
         while f.completedCleans == 0, Date() < prepared { try await Task.sleep(for: .milliseconds(10)) }
         #expect(f.completedCleans == 1)
-        let stop = Date()
         await f.model.coordinator.end()
-        let pasted = try #require(f.pastedAt)
-        #expect(pasted.timeIntervalSince(stop) < 0.4)
+        // Déjà terminée avant l'arrêt, et seule : la fin de dictée n'attend aucune correction.
         #expect(f.cleanTexts == [f.fileText])
+        #expect(f.completedCleans == 1)
+        #expect(try f.trace().preparations?.map(\.fate) == [.used])
         #expect(f.inserted == [f.fileText.uppercased()])
         #expect(f.cleanupCount() == 1)
     }
@@ -512,68 +585,78 @@ struct CorrectionBudgetTests {
         defer { f.dispose() }
         f.fileText = "Le colis part demain matin"
         await f.model.coordinator.begin(.toggle)
+        f.audio.pause()
         for _ in 0..<8 {
             f.stream.text = f.fileText
             f.stream.onSettled?(f.fileText)
-            try await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(20))
         }
         #expect(f.cleanTexts == [f.fileText])
         await f.model.coordinator.end()
         #expect(f.cleanupCount() == 1)
     }
 
-    @Test func resumedSpeechAndEarlyCancellationDoNotSendThePendingPreparation() async throws {
+    /// La pause attend le texte suivant : si la voix reprend avant lui, ou si la dictée est annulée, rien ne part.
+    @Test func resumedSpeechAndCancellationSendNothingForThePauseThatWasWaiting() async throws {
         let f = try EarlyFixture()
         defer { f.dispose() }
         await f.model.coordinator.begin(.toggle)
-        f.stream.onSettled?("Le colis")
-        try await Task.sleep(for: .milliseconds(100))
         f.stream.onPartial?("Le colis part demain")
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(20))
+        f.audio.pause()
+        try await Task.sleep(for: .milliseconds(20))
+        f.audio.speak(0.1)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(f.cleanTexts.isEmpty)
+        f.audio.pause()
+        try await Task.sleep(for: .milliseconds(20))
         f.model.coordinator.cancel()
-        try await Task.sleep(for: .milliseconds(150))
+        try await Task.sleep(for: .milliseconds(600))
         #expect(f.cleanTexts.isEmpty)
         #expect(f.inserted.isEmpty)
     }
 
-    @Test func fileMatchingThePartialIsJudgedWithTheFinalStreamAlternative() async throws {
+    /// Le fichier retrouve le texte de l'arrêt alors que le flux final s'en était écarté : sa correction est déjà faite.
+    @Test func aFileThatMatchesTheTextOfTheReleaseReusesItsCorrection() async throws {
         let f = try EarlyFixture()
         defer { f.dispose() }
         f.fileDelay = 0.2
         f.fileText = "Le colis rouge partira samedi matin"
         await f.model.coordinator.begin(.toggle)
         f.stream.onPartial?(f.fileText)
-        // Les deux écoutes se recoupent : le flux final sert d'autre écoute.
         f.stream.text = "Le colis rouge partira demain matin en gare"
         f.fileWaitsForCleanText = f.stream.text
         try await Task.sleep(for: .milliseconds(20))
         await f.model.coordinator.end()
-        #expect(f.cleanTexts == [f.stream.text, f.fileText])
-        #expect(f.cleanAlternatives.count == 2)
-        #expect(f.cleanAlternatives.last.flatMap { $0 } == f.stream.text)
+        #expect(f.cleanTexts == [f.fileText, f.stream.text])
         #expect(f.inserted == [f.fileText.uppercased()])
         #expect(f.cleanupCount() == 2)
-        #expect(try f.trace().earlyCorrectionUsed == false)
+        #expect(try f.trace().earlyCorrectionUsed == true)
         #expect(try f.trace().transcriptChoice == .diverged)
     }
 
-    @Test func fileCanReuseTheFirstPreparationWhileTheReleasePreparationIsPending() async throws {
+    @Test(.timeLimit(.minutes(1))) func fileCanReuseTheFirstPreparationWhileTheReleasePreparationIsPending() async throws {
         let f = try EarlyFixture()
         defer { f.dispose() }
-        f.cleanDelay = 0.45
-        f.fileDelay = 0.22
         f.fileText = "Le colis rouge partira samedi matin"
+        let final = "Le train arrive demain matin en gare"
+        f.cleanOverride = { [weak f] text in
+            if text == final { _ = try? await f?.preparedRelease.value() }
+            f?.completedCleans += 1
+            return EndFixture.corrected(text)
+        }
         await f.model.coordinator.begin(.toggle)
-        await f.pause(after: f.fileText, waiting: 0.9)
-        #expect(f.completedCleans == 1)
-        f.stream.onPartial?("Le train arrive demain matin en gare")
-        f.stream.text = "Le train arrive demain matin en gare"
-        try await Task.sleep(for: .milliseconds(20))
-        let stop = Date()
+        await f.pause(after: f.fileText)
+        while f.completedCleans == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(50))
+        await f.resume(final)
+        f.stream.text = final
+        f.fileWaitsForCleanText = final
+        // La préparation de l'arrêt reste bloquée : une fin de dictée qui l'attendrait ne rendrait jamais la main.
         await f.model.coordinator.end()
-        #expect(try #require(f.pastedAt).timeIntervalSince(stop) < 0.4)
         #expect(f.inserted == [f.fileText.uppercased()])
-        #expect(f.cleanTexts == [f.fileText, f.stream.text])
+        #expect(f.cleanTexts == [f.fileText, final])
+        f.preparedRelease.resolve(.success(()))
         let accounted = Date().addingTimeInterval(3)
         while f.cleanupCount() < 2, Date() < accounted { try await Task.sleep(for: .milliseconds(10)) }
         #expect(f.cleanupCount() == 2)
@@ -600,7 +683,7 @@ struct CorrectionBudgetTests {
         #expect(f.cleanupCount() == 0)
     }
 
-    @Test func obsoletePreparationCannotBlockTheSelectedText() async throws {
+    @Test(.timeLimit(.minutes(1))) func obsoletePreparationCannotBlockTheSelectedText() async throws {
         let f = try EarlyFixture()
         defer { f.dispose() }
         f.fileDelay = 0.15
@@ -611,18 +694,15 @@ struct CorrectionBudgetTests {
         f.stream.text = "Le train arrive demain matin en gare"
         try await Task.sleep(for: .milliseconds(20))
         let end = try #require(f.model.coordinator.endCapture())
-        let deadline = Date().addingTimeInterval(2)
-        while f.inserted.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        // Collée alors que la préparation est encore bloquée : la correction définitive ne l'attend pas.
+        while f.inserted.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         #expect(f.inserted == [f.fileText.uppercased()])
-        #expect(f.cleanTexts.count == 2)
-        // Aucun délai ajouté à la correction définitive et aucune attente de la préparation bloquée.
-        let fileFinished = try #require(f.finishedTranscriptionAt)
-        #expect(try #require(f.pastedAt).timeIntervalSince(fileFinished) < 0.5)
+        #expect(f.cleanTexts == ["Le train arrive demain matin", f.stream.text, f.fileText])
         f.preparedRelease.resolve(.success(()))
         await end.value
         let accounted = Date().addingTimeInterval(2)
-        while f.cleanupCount() < 2, Date() < accounted { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(f.cleanupCount() == 2)
-        #expect(try f.trace().calls.filter { $0.api == .deepSeekCleanup }.count == 2)
+        while f.cleanupCount() < 3, Date() < accounted { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(f.cleanupCount() == 3)
+        #expect(try f.trace().calls.filter { $0.api == .deepSeekCleanup }.count == 3)
     }
 }

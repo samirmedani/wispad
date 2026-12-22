@@ -226,6 +226,40 @@ struct BlockingWorkTests {
         #expect(outcome.allMet)
     }
 
+    /// Démon des autorisations muet : la dictée n'attend pas sa réponse, elle ouvre le micro.
+    @Test func aSilentAuthorizationDaemonDoesNotHoldTheDictation() async {
+        let silent = DispatchSemaphore(value: 0)
+        defer { silent.signal() }
+        #expect(await PermissionCenter.requestMicrophone(within: 0.05) { silent.wait(); return .denied })
+    }
+
+    /// Champ surveillé resté tel quel (même longueur, même curseur, rien de tapé) : son texte, parfois très long, n'est pas
+    /// redemandé.
+    @Test func anUntouchedFieldIsNotReadAgainWhileLearning() {
+        func facts(count: Int?, cursor: Int?) -> ElementFacts {
+            var facts = ElementFacts()
+            facts.characterCount = count
+            facts.selection = cursor.map { NSRange(location: $0, length: 0) }
+            return facts
+        }
+        let settled = facts(count: 8, cursor: 8)
+        func value(_ now: ElementFacts, inputs: Int = 3, after previous: ElementFacts, known: String? = "Déjà lu.") -> String? {
+            let last = CorrectionWatcher.Read(
+                element: nil, sample: CorrectionWatch.FocusSample(sameApplication: true, sameElement: true, value: known),
+                facts: previous, inputs: 3)
+            return CorrectionWatcher.value(now, inputs: inputs, after: last) { "Relu." }
+        }
+        #expect(value(settled, after: settled) == "Déjà lu.")
+        #expect(value(facts(count: 8, cursor: 3), after: settled) == "Relu.")
+        #expect(value(facts(count: 9, cursor: 8), after: settled) == "Relu.")
+        // Une lettre remplacée par une autre entre deux lectures : même longueur, même curseur.
+        #expect(value(settled, inputs: 5, after: settled) == "Relu.")
+        // Une lecture ratée ou une app qui n'annonce ni longueur ni curseur ne prouvent rien.
+        #expect(value(settled, after: settled, known: nil) == "Relu.")
+        #expect(value(facts(count: nil, cursor: nil), after: facts(count: nil, cursor: nil)) == "Relu.")
+        #expect(CorrectionWatcher.value(settled, inputs: 3, after: nil) { "Relu." } == "Relu.")
+    }
+
     // MARK: - Autorisations
 
     /// Accès au micro, relu au début de chaque dictée avant d'ouvrir le micro (`PermissionCenter.requestMicrophone`) :
@@ -294,7 +328,7 @@ struct BlockingWorkTests {
         #expect(deleted.value)
     }
 
-    /// Détail d'une dictée lu dans la base sur sa file (`DictationDetailView`) : la base peut attendre jusqu'à 2 s qu'un
+    /// Détail d'une dictée lu dans la base sur sa file (`DictationTraces`) : la base peut attendre jusqu'à 2 s qu'un
     /// autre programme la rende.
     @Test func traceReadsOfTheDetailRunOnTheirQueue() async throws {
         let directory = try temporaryDirectory("wispad-detail")
@@ -304,16 +338,16 @@ struct BlockingWorkTests {
                                      provider: "xai", model: "fixture", insertionStatus: InsertionStatus.inserted.rawValue)
         try store.insert(record)
         try store.saveTrace(DictationTrace(id: "trace", dictationID: record.id, origin: .hold))
-        let loaded = await waitsForHeldQueue(DictationDetailView.traceReads) {
-            (try? await DictationDetailView.traces(in: store, dictationID: record.id))?.map(\.id)
+        let loaded = await waitsForHeldQueue(DictationTraces.reads) {
+            (try? await DictationTraces.load(in: store, dictationID: record.id))?.map(\.id)
         }
         #expect(loaded.waited)
         #expect(loaded.value == ["trace"])
     }
 
-    /// Diagnostic exporté sur sa file (`AppDiagnostics.export`) : lecture de la base, puis écriture du rapport.
+    /// Diagnostic : la base est lue sur sa file.
     @MainActor
-    @Test func diagnosticExportsRunOnTheirQueue() async throws {
+    @Test func diagnosticReportsReadOnTheirQueue() async throws {
         let directory = try temporaryDirectory("wispad-diagnostic")
         defer { try? FileManager.default.removeItem(at: directory) }
         var dependencies = AppDependencies()
@@ -325,13 +359,9 @@ struct BlockingWorkTests {
         model.overlay.displaysPanel = false
         let snapshot = AppDiagnostics.snapshot(model: model)
         let store = model.store
-        let report = directory.appendingPathComponent("diagnostic.json")
-        let exported = await waitsForHeldQueue(AppDiagnostics.exports) {
-            (try? await AppDiagnostics.export(snapshot: snapshot, store: store, to: report)) != nil
-        }
-        #expect(exported.waited)
-        #expect(exported.value)
-        #expect(FileManager.default.fileExists(atPath: report.path))
+        let report = await waitsForHeldQueue(AppDiagnostics.reading) { await AppDiagnostics.report(snapshot: snapshot, store: store) }
+        #expect(report.waited)
+        #expect(report.value.traceReadSucceeded)
     }
 
     // MARK: - Installation d'une mise à jour

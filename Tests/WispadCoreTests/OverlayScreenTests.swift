@@ -70,7 +70,7 @@ struct OverlayScreenTests {
     /// L'écran externe devient l'écran principal : toutes les coordonnées changent. La bulle reste sur son écran,
     /// retrouvé par son numéro, à la même place sur lui, alors que son ancienne position ne tombe plus sur lui.
     @Test func aNewMainScreenKeepsTheBubbleOnItsScreen() throws {
-        let (builtIn, external) = try Self.desk()
+        let (_, external) = try Self.desk()
         let size = CGSize(width: 86, height: 30)
         let before = OverlayGeometry.bottomCenter(on: external, anchor: nil, contentSize: size, dockShown: false, zone: nil)
         let externalMain = try Self.screen(2, CGRect(x: 0, y: 0, width: 1920, height: 1080), menuBar: 25)

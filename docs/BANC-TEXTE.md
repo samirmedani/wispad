@@ -126,10 +126,11 @@ les deux passages de chaque version et le texte final des deux. La sortie standa
 
 Le harnais tourne dans les deux versions, et la base n'a pas toujours le code qu'il mesure. Une fonction de version
 s'appelle donc sous un drapeau de compilation, que `text-bench.sh` ne pose que sur un arbre qui a son fichier :
-`-Xswiftc -DWISPAD_VOTE_DES_ECOUTES` quand `Sources/WispadCore/ListeningVote.swift` existe. Une version qui a le vote
-le compile et l'applique ; une base plus ancienne, comme v0.8.2, compile le même harnais sans lui. Le script le dit à
-la compilation, et l'étape mots l'affiche (« vote des écoutes base absent, head compilé »). Une autre fonction de
-version suit le même chemin : un `#if` dans le harnais, un test de fichier dans `build()`. Si ce fichier change de
+`-Xswiftc -DWISPAD_VOTE_DES_ECOUTES` quand `ListeningVote.swift` existe dans `Sources/WispadCore/Text/` (dans
+`Sources/WispadCore/` avant la 1.0). Une version qui a le vote le compile et l'applique ; une base plus ancienne, comme
+v0.8.2, compile le même harnais sans lui. Le script le dit à la compilation, et l'étape mots l'affiche (« vote des
+écoutes base absent, head compilé »). Une autre fonction de version suit le même chemin : un `#if` dans le harnais, un
+test de fichier dans `build()`. Si ce fichier change de
 nom, le drapeau tombe sans erreur : la ligne du vote le montre.
 
 ## Verdict

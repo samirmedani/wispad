@@ -1,68 +1,83 @@
-name: Signaler un bug
-description: Quelque chose ne marche pas comme prévu dans Wispad.
+name: Report a bug
+description: Something in Wispad does not work as it should. (Signaler un bug)
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Merci de prendre le temps de signaler ce problème. N'écris ici ni clé API, ni dictée privée : ce ticket est public.
-        *English is welcome too.*
+        **This page is public.** Do not paste an API key or a text you dictated. If the words matter, invent a sentence that shows the same mistake.
+
+        *Cette page est publique. N'y colle ni clé API, ni texte que tu as dicté. Si les mots comptent, invente une phrase qui montre la même erreur. Tu peux écrire en français.*
   - type: textarea
     id: description
     attributes:
-      label: Ce qui se passe
-      description: Décris le problème. Une capture d'écran aide beaucoup.
-      placeholder: "Ex. : après un double appui sur fn, la bulle reste affichée et rien ne s'écrit."
+      label: What happens
+      description: "A screenshot helps, with nothing private in it. *Ce qui se passe. Une capture d'écran aide, sans rien de privé.*"
+      placeholder: "Example: after I press fn twice, the bubble stays on screen and nothing is typed."
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Pour le reproduire
+      label: How to reproduce it
+      description: "*Pour le reproduire.*"
       placeholder: |
-        1. Ouvrir Notes
-        2. Double appui sur fn
-        3. Dicter une phrase
+        1. Open Notes
+        2. Press fn twice
+        3. Say any sentence
     validations:
       required: false
   - type: textarea
     id: expected
     attributes:
-      label: Ce que tu attendais
+      label: What you expected
+      description: "*Ce que tu attendais.*"
     validations:
       required: false
   - type: input
     id: version
     attributes:
-      label: Version de Wispad
-      description: Visible en bas de la barre latérale de l'app.
-      placeholder: "0.1.0 · f0b2d89"
+      label: Wispad version
+      description: "Already filled in when you come from the app. *Version de Wispad, déjà remplie si tu viens de l'app.*"
+      placeholder: "1.0.0 · f0b2d89"
     validations:
       required: true
   - type: input
     id: macos
     attributes:
-      label: Version de macOS
+      label: macOS version
+      description: "*Version de macOS.*"
       placeholder: "macOS 26.0"
     validations:
       required: true
   - type: dropdown
     id: provider
     attributes:
-      label: Fournisseur de transcription
+      label: Speech recognition
+      description: "*Moteur de voix.*"
       options:
+        - On this Mac (sur ce Mac)
         - xAI
         - OpenAI
-        - Je ne sais pas
+        - I don't know (je ne sais pas)
     validations:
       required: false
   - type: dropdown
     id: mac
     attributes:
-      label: Type de Mac
+      label: Mac
+      description: "*Type de Mac.*"
       options:
-        - Apple Silicon (M1 ou plus récent)
+        - Apple silicon (M1 or later, ou plus récent)
         - Intel
-        - Je ne sais pas
+        - I don't know (je ne sais pas)
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Diagnostic
+      description: "Optional: Wispad copies it from the help section of its settings. It holds no dictated text, audio or key. *Facultatif : Wispad le copie depuis l'aide de ses réglages. Il ne contient ni texte dicté, ni audio, ni clé.*"
+      render: json
     validations:
       required: false

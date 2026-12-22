@@ -14,7 +14,7 @@ import Testing
 /// macOS simulé pour l'écoute du clavier : autorisations, création des écoutes (de vrais ports Mach, sans
 /// événement), coupures et réarmements.
 private final class FakeTapSystem: @unchecked Sendable {
-    @Guarded var permissions = KeyboardPermissions(listen: true, accessibility: true)
+    @Guarded var permissions = KeyboardPermissions.all
     /// Lectures complètes, surveillance des entrées comprise : une question au démon des autorisations de macOS.
     @Guarded var fullReads = 0
     /// macOS accepte de créer une écoute.
@@ -23,6 +23,7 @@ private final class FakeTapSystem: @unchecked Sendable {
     @Guarded var enables = 0
     @Guarded var ports: [CFMachPort] = []
     @Guarded private var disabled: Set<ObjectIdentifier> = []
+    @Guarded var secure = false
 
     var system: KeyboardTapSystem {
         var system = KeyboardTapSystem()
@@ -30,7 +31,7 @@ private final class FakeTapSystem: @unchecked Sendable {
             fullReads += 1
             return permissions
         }
-        system.accessibilityTrusted = { [self] in permissions.accessibility }
+        system.trusted = { [self] in permissions.access != .none }
         system.create = { [self] _ in
             creations += 1
             guard creatable else { return nil }
@@ -45,6 +46,9 @@ private final class FakeTapSystem: @unchecked Sendable {
             disabled.remove(ObjectIdentifier(port))
         }
         system.keyIsDown = { _ in false }
+        system.secureInput = { [self] in secure }
+        system.secureInputHolder = { nil }
+        system.shortcutChanged = { _ in }
         return system
     }
 
@@ -57,17 +61,12 @@ private final class FakeTapSystem: @unchecked Sendable {
 /// Ce que l'écoute transmet à l'app.
 private final class TapOutputs: @unchecked Sendable {
     @Guarded var delivered: [HotkeyOutput] = []
-    @Guarded var lost: [KeyboardPermissions] = []
-    @Guarded var unavailable = 0
+    @Guarded var reaches: [KeyboardReach] = []
+    var presses: Int { delivered.filter { $0.pressedAt != nil }.count }
 }
 
 private func makeTap(_ fake: FakeTapSystem, _ outputs: TapOutputs) -> KeyboardTap {
-    KeyboardTap(
-        deliver: { outputs.delivered.append($0) },
-        unavailable: { outputs.unavailable += 1 },
-        lost: { outputs.lost.append($0) },
-        system: fake.system
-    )
+    KeyboardTap(deliver: { outputs.delivered.append($0) }, reachChanged: { outputs.reaches.append($0) }, system: fake.system)
 }
 
 /// fn enfoncée ou relâchée, telle que l'écoute la reçoit.
@@ -79,106 +78,108 @@ private func fnEvent(down: Bool) throws -> CGEvent {
     return event
 }
 
+private func letter(down: Bool = true) throws -> CGEvent {
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down))
+    event.flags = []
+    return event
+}
+
 /// L'écoute est menée sans son fil : installée, vérifiée (surveillance de 3 s) et appelée tout de suite.
 struct KeyboardTapPermissionTests {
-    private let all = KeyboardPermissions(listen: true, accessibility: true)
-    private let noListen = KeyboardPermissions(listen: false, accessibility: true)
-    private let noAccessibility = KeyboardPermissions(listen: true, accessibility: false)
+    private let deaf = KeyboardPermissions(access: .everywhere, listenRefused: true)
+    private let none = KeyboardPermissions()
 
-    @Test func aTapCutAfterItsPermissionIsWithdrawnIsNeverRearmedAndComesBackWithIt() throws {
+    @Test func aTapCutAfterItsAccessIsWithdrawnIsNeverRearmedAndComesBackWithIt() throws {
         let fake = FakeTapSystem()
         let outputs = TapOutputs()
         let tap = makeTap(fake, outputs)
         tap.reinstall()
         let first = try #require(fake.ports.first)
         #expect(tap.diagnosticState.listening == .enabled)
+        #expect(outputs.reaches == [.everywhere])
         let armed = fake.enables
-        // Surveillance des entrées retirée : macOS coupe l'écoute et le signale.
-        fake.permissions = noListen
+        // Accès retiré : macOS coupe l'écoute et le signale.
+        fake.permissions = none
         fake.cut(first)
-        _ = tap.handle(.tapDisabledByUserInput, try #require(CGEvent(source: nil)))
+        _ = tap.heard(.tapDisabledByUserInput, try #require(CGEvent(source: nil)))
         // Jamais réarmée (elle retiendrait les frappes de tout le Mac) : retirée, l'app est prévenue une fois.
         #expect(fake.enables == armed)
         #expect(!CFMachPortIsValid(first))
         #expect(tap.diagnosticState.listening == .unavailable)
-        #expect(outputs.lost == [noListen])
-        // Une heure de surveillance toutes les 3 s, autorisation toujours retirée : rien n'est réarmé ni retenté.
+        #expect(outputs.reaches == [.everywhere, .ownWindows(none)])
+        // Une heure de surveillance toutes les 3 s, accès toujours retiré : rien n'est réarmé ni retenté.
         for _ in 0..<1_200 { tap.checkTap() }
-        #expect(fake.enables == armed)
-        #expect(fake.creations == 1)
-        #expect(outputs.lost.count == 1)
-        #expect(outputs.unavailable == 0)
-        // Autorisation rendue : l'écoute est réinstallée à la vérification suivante, sans relancer Wispad.
-        fake.permissions = all
+        #expect(fake.enables == armed && fake.creations == 1)
+        #expect(outputs.reaches.count == 2)
+        // Accès rendu : l'écoute est réinstallée à la vérification suivante, sans relancer Wispad.
+        fake.permissions = .all
+        tap.checkTap()
         tap.checkTap()
         #expect(fake.creations == 2)
         #expect(tap.diagnosticState.listening == .enabled)
-        #expect(CFMachPortIsValid(fake.ports[1]))
-        tap.checkTap()
-        #expect(fake.creations == 2)
+        #expect(outputs.reaches.last == .everywhere)
     }
 
-    @Test func aTapStillActiveAfterInputMonitoringIsWithdrawnIsRemovedOnceMacOSCutsOrInvalidatesIt() throws {
+    /// Le retrait se voit à la vérification suivante, sans attendre que macOS coupe l'écoute.
+    @Test func aStillActiveTapIsRemovedAsSoonAsTheAccessIsGone() throws {
         let fake = FakeTapSystem()
         let outputs = TapOutputs()
         let tap = makeTap(fake, outputs)
         tap.reinstall()
         let first = try #require(fake.ports.first)
-        // Surveillance des entrées retirée, écoute laissée active par macOS (l'accessibilité lui suffit) : pendant
-        // qu'elle retient les frappes, la surveillance ne pose pas la question lente à macOS, l'écoute continue.
-        fake.permissions = noListen
+        fake.permissions = none
+        tap.checkTap()
+        #expect(!CFMachPortIsValid(first))
+        #expect(outputs.reaches.last == .ownWindows(none))
+        #expect(fake.creations == 1)
+        // « Autoriser » dans Réglages avant que l'accès ne revienne : rien n'est créé.
+        tap.reinstall()
+        #expect(fake.creations == 1)
+    }
+
+    @Test func aRefusedListeningIsSeenOnceMacOSCutsOrInvalidatesTheTap() throws {
+        let fake = FakeTapSystem()
+        let outputs = TapOutputs()
+        let tap = makeTap(fake, outputs)
+        tap.reinstall()
+        let first = try #require(fake.ports.first)
+        // Surveillance de l'entrée refusée, écoute laissée active par macOS : pendant qu'elle retient les frappes, la
+        // question lente n'est pas posée, l'écoute continue.
+        fake.permissions = deaf
         tap.checkTap()
         #expect(CFMachPortIsValid(first))
-        #expect(tap.diagnosticState.listening == .enabled)
-        #expect(outputs.lost.isEmpty)
-        // macOS la coupe : elle est retirée à la vérification suivante, sans être réarmée.
         fake.cut(first)
         tap.checkTap()
         #expect(!CFMachPortIsValid(first))
-        #expect(tap.diagnosticState.listening == .unavailable)
-        #expect(outputs.lost == [noListen])
+        #expect(outputs.reaches.last == .ownWindows(deaf))
         #expect(fake.creations == 1)
-        // Rendue, puis retirée encore pendant que macOS invalide l'écoute : elle n'est pas recréée sans elle.
-        fake.permissions = all
+        // Rendue, puis refusée encore pendant que macOS invalide l'écoute : elle n'est pas recréée sans elle.
+        fake.permissions = .all
         tap.checkTap()
-        let second = try #require(fake.ports.last)
         #expect(fake.creations == 2)
-        fake.permissions = noListen
+        fake.permissions = deaf
+        let second = try #require(fake.ports.last)
         CFMachPortInvalidate(second)
         tap.checkTap()
         #expect(fake.creations == 2)
-        #expect(tap.diagnosticState.listening == .unavailable)
-        #expect(outputs.lost == [noListen, noListen])
+        #expect(outputs.reaches == [.everywhere, .ownWindows(deaf), .everywhere, .ownWindows(deaf)])
     }
 
     @Test func anActiveTapIsCheckedWithoutAskingMacOSTheSlowQuestion() throws {
         let fake = FakeTapSystem()
-        let outputs = TapOutputs()
-        let tap = makeTap(fake, outputs)
+        let tap = makeTap(fake, TapOutputs())
         tap.reinstall()
         let port = try #require(fake.ports.first)
         let reads = fake.fullReads
         // Une heure de surveillance toutes les 3 s, écoute active : chaque frappe du Mac attend ce fil, aucune
         // question au démon des autorisations (une dizaine de millisecondes chacune).
         for _ in 0..<1_200 { tap.checkTap() }
-        #expect(fake.fullReads == reads)
-        #expect(fake.creations == 1)
-        #expect(tap.diagnosticState.listening == .enabled)
-        // Accessibilité retirée : vue sans lecture lente, l'écoute est refaite après une seule lecture complète.
-        fake.permissions = noAccessibility
-        tap.checkTap()
-        #expect(!CFMachPortIsValid(port))
-        #expect(fake.creations == 2)
-        #expect(fake.fullReads == reads + 1)
+        #expect(fake.fullReads == reads && fake.creations == 1)
         // Coupée par macOS, elle ne retient plus rien : la lecture complète reprend, puis elle est réarmée.
-        fake.permissions = all
-        let second = try #require(fake.ports.last)
-        fake.cut(second)
+        fake.cut(port)
         tap.checkTap()
-        #expect(fake.fullReads == reads + 2)
-        #expect(tap.diagnosticState.listening == .enabled)
-        #expect(CFMachPortIsValid(second))
-        #expect(outputs.lost.isEmpty)
+        #expect(fake.fullReads == reads + 1)
+        #expect(CFMachPortIsValid(port) && tap.diagnosticState.listening == .enabled)
     }
 
     @Test func cutsByMacOSAreStillRearmedWhileThePermissionsStay() throws {
@@ -187,71 +188,35 @@ struct KeyboardTapPermissionTests {
         let tap = makeTap(fake, outputs)
         tap.reinstall()
         let port = try #require(fake.ports.first)
-        // Lenteur ou saisie sécurisée : réarmée aussitôt, comme avant.
+        // Lenteur ou saisie sécurisée : réarmée aussitôt.
         fake.cut(port)
-        _ = tap.handle(.tapDisabledByTimeout, try #require(CGEvent(source: nil)))
+        _ = tap.heard(.tapDisabledByTimeout, try #require(CGEvent(source: nil)))
         #expect(fake.enables == 2)
-        #expect(tap.diagnosticState.listening == .enabled)
         #expect(tap.diagnosticState.recoveries == 1)
         // Coupée sans le dire (veille) : la surveillance la réarme.
         fake.cut(port)
         tap.checkTap()
         #expect(fake.enables == 3)
         #expect(tap.diagnosticState.recoveries == 2)
-        #expect(CFMachPortIsValid(port))
-        #expect(fake.creations == 1)
-        #expect(outputs.lost.isEmpty)
+        #expect(CFMachPortIsValid(port) && fake.creations == 1)
+        #expect(outputs.reaches == [.everywhere])
     }
 
-    @Test func accessibilityWithdrawnRebuildsTheTapWhenMacOSStillAllowsOne() throws {
+    /// macOS accepterait une écoute sans accès, ou avec quelques apps seulement, mais elle ne recevrait rien : aucune n'est
+    /// créée. Un refus enregistré à cette occasion la rendrait sourde même une fois l'accès donné.
+    @Test func noTapIsEverCreatedWithoutTheWholeAccess() {
         let fake = FakeTapSystem()
         let outputs = TapOutputs()
         let tap = makeTap(fake, outputs)
-        tap.reinstall()
-        let first = try #require(fake.ports.first)
-        // macOS accepte encore une écoute neuve : elle remplace l'ancienne, sans rien arrêter.
-        fake.permissions = noAccessibility
-        tap.checkTap()
-        #expect(!CFMachPortIsValid(first))
-        #expect(fake.creations == 2)
-        #expect(tap.diagnosticState.listening == .enabled)
-        #expect(outputs.lost.isEmpty)
-        // Installée sans accessibilité : la rendre puis la retirer encore ne change rien.
-        fake.permissions = all
-        tap.checkTap()
-        fake.permissions = noAccessibility
-        tap.checkTap()
-        #expect(fake.creations == 2)
-        #expect(CFMachPortIsValid(try #require(fake.ports.last)))
-    }
-
-    @Test func accessibilityWithdrawnRemovesTheTapWhenMacOSRefusesANewOne() throws {
-        let fake = FakeTapSystem()
-        let outputs = TapOutputs()
-        let tap = makeTap(fake, outputs)
-        tap.reinstall()
-        let first = try #require(fake.ports.first)
-        let armed = fake.enables
-        fake.creatable = false
-        fake.permissions = noAccessibility
-        tap.checkTap()
-        // Retirée, l'app est prévenue une fois ; jamais réarmée.
-        #expect(!CFMachPortIsValid(first))
+        for access in [ControlAccess.none, .someApps] {
+            fake.permissions = KeyboardPermissions(access: access)
+            tap.reinstall()
+            for _ in 0..<10 { tap.checkTap() }
+            #expect(outputs.reaches.last == .ownWindows(KeyboardPermissions(access: access)))
+        }
+        #expect(fake.creations == 0)
+        #expect(outputs.reaches.count == 2)
         #expect(tap.diagnosticState.listening == .unavailable)
-        #expect(outputs.lost == [noAccessibility])
-        // Surveillance des entrées toujours accordée : une seule tentative par vérification, comme au lancement.
-        let tries = fake.creations
-        for _ in 0..<10 { tap.checkTap() }
-        #expect(fake.creations == tries + 10)
-        #expect(fake.enables == armed)
-        #expect(outputs.lost.count == 1)
-        #expect(outputs.unavailable == 0)
-        // Accessibilité rendue : l'écoute revient à la vérification suivante.
-        fake.creatable = true
-        fake.permissions = all
-        tap.checkTap()
-        #expect(tap.diagnosticState.listening == .enabled)
-        #expect(CFMachPortIsValid(try #require(fake.ports.last)))
     }
 
     @Test func aGestureHeldWhenTheListeningIsWithdrawnNeverDeadensTheNextPress() throws {
@@ -260,36 +225,67 @@ struct KeyboardTapPermissionTests {
         let tap = makeTap(fake, outputs)
         tap.reinstall()
         let first = try #require(fake.ports.first)
-        // fn enfoncée : l'appui est vu.
-        _ = tap.handle(.flagsChanged, try fnEvent(down: true))
-        #expect(outputs.delivered.filter { $0.pressedAt != nil }.count == 1)
-        // Autorisation retirée (macOS coupe l'écoute), puis fn relâchée sans que rien ne soit vu, puis autorisation
-        // rendue.
-        fake.permissions = noListen
+        _ = tap.heard(.flagsChanged, try fnEvent(down: true))
+        #expect(outputs.presses == 1)
+        // Accès retiré, puis fn relâchée sans que rien ne soit vu, puis accès rendu.
+        fake.permissions = none
         fake.cut(first)
         tap.checkTap()
-        #expect(outputs.lost == [noListen])
-        fake.permissions = all
+        fake.permissions = .all
         tap.checkTap()
         // L'appui suivant compte : le geste en cours a été oublié avec l'écoute retirée.
-        _ = tap.handle(.flagsChanged, try fnEvent(down: true))
-        #expect(outputs.delivered.filter { $0.pressedAt != nil }.count == 2)
+        _ = tap.heard(.flagsChanged, try fnEvent(down: true))
+        #expect(outputs.presses == 2)
     }
 
-    @Test func anExplicitReinstallNeverRearmsATapWhosePermissionWasWithdrawn() throws {
+    // MARK: Fenêtres de Wispad
+
+    /// Sans aucune autorisation, le raccourci répond dans les fenêtres de Wispad : c'est là qu'on dicte la première fois.
+    @Test func theShortcutWorksInWispadsOwnWindowsWithoutAnyPermission() throws {
+        let fake = FakeTapSystem()
+        fake.permissions = none
+        let outputs = TapOutputs()
+        let tap = makeTap(fake, outputs)
+        tap.reinstall()
+        #expect(tap.windowReceived(try fnEvent(down: true)))
+        #expect(outputs.presses == 1)
+        #expect(tap.windowReceived(try fnEvent(down: false)))
+        // Une lettre reste à la fenêtre.
+        #expect(!tap.windowReceived(try letter()))
+        #expect(outputs.reaches == [.ownWindows(none)])
+    }
+
+    /// L'écoute passe avant les fenêtres : une frappe qu'elle a entendue n'est pas comptée deux fois.
+    @Test func aKeyTheTapHeardIsNotTakenTwice() throws {
         let fake = FakeTapSystem()
         let outputs = TapOutputs()
         let tap = makeTap(fake, outputs)
         tap.reinstall()
-        let first = try #require(fake.ports.first)
-        let armed = fake.enables
-        // « Autoriser » dans Réglages, avant la vérification suivante : l'écoute n'est pas réarmée sans autorisation.
-        fake.permissions = noListen
+        let press = try fnEvent(down: true)
+        #expect(tap.heard(.flagsChanged, press) == nil)
+        #expect(tap.diagnosticState.hears)
+        #expect(!tap.windowReceived(press))
+        #expect(outputs.presses == 1)
+    }
+
+    /// Écoute en place mais muette (ancien refus de la surveillance de l'entrée, que macOS ne dit pas) : deux frappes vues
+    /// par une fenêtre et pas par elle, et Wispad le sait. Un champ sécurisé, lui, est normal.
+    @Test func aDeafTapIsFoundOutByComparingWithTheWindow() throws {
+        let fake = FakeTapSystem()
+        let outputs = TapOutputs()
+        let tap = makeTap(fake, outputs)
         tap.reinstall()
-        #expect(fake.enables == armed)
-        #expect(!CFMachPortIsValid(first))
-        #expect(outputs.lost == [noListen])
-        #expect(outputs.unavailable == 1)
+        fake.secure = true
+        for _ in 0..<5 { _ = tap.windowReceived(try letter()) }
+        #expect(outputs.reaches == [.everywhere])
+        fake.secure = false
+        _ = tap.windowReceived(try letter())
+        #expect(outputs.reaches == [.everywhere])
+        _ = tap.windowReceived(try letter(down: false))
+        #expect(outputs.reaches == [.everywhere, .ownWindows(deaf)])
+        // Elle entend enfin : tout est rentré dans l'ordre.
+        _ = tap.heard(.keyDown, try letter())
+        #expect(outputs.reaches.last == .everywhere)
     }
 }
 
@@ -362,9 +358,8 @@ private final class DictationFixture {
     var inserted: [String] = []
     var copied: [String] = []
     var cues: [DictationCue] = []
-    /// Ce que dit l'insertion ; `accessibilityRefused` : macOS refuse l'accessibilité au moment du collage.
+    /// Ce que dit l'insertion.
     var status: InsertionStatus = .inserted
-    var accessibilityRefused = false
     /// Le curseur est dans un champ de texte au premier plan ; `startsInField` : la dictée commence dans un champ.
     var focusText = false
     var startsInField = false
@@ -409,10 +404,6 @@ private final class DictationFixture {
         deps.systemShortcuts = { [] }
         deps.insert = { [weak self] text, context, shouldProceed, _ in
             guard let self, shouldProceed() else { return .cancelled }
-            if self.accessibilityRefused {
-                context.accessibilityRefused = true
-                return .failed
-            }
             self.inserted.append(text)
             context.pasteIgnored = self.pasteIgnored
             return self.status
@@ -438,10 +429,10 @@ struct DictationPermissionTests {
         await coordinator.begin(.toggle)
         #expect(coordinator.phase == .listening(.toggle))
         // Ni le raccourci ni Échap n'atteindraient plus cette dictée : elle s'arrête, la bulle dit pourquoi.
-        let withdrawn = KeyboardPermissions(listen: false, accessibility: true)
+        let withdrawn = KeyboardPermissions(access: .everywhere, listenRefused: true)
         coordinator.keyboardLost(withdrawn)
         let message = DictationCoordinator.keyboardLostMessage(withdrawn)
-        #expect(message == "Surveillance des entrées retirée : dictée arrêtée")
+        #expect(message == "macOS ne transmet plus ta touche : dictée arrêtée")
         #expect(coordinator.phase == .failure(message))
         #expect(!coordinator.failureOffersHistory)
         #expect(!f.audio.isRunning)
@@ -463,9 +454,9 @@ struct DictationPermissionTests {
         defer { f.dispose() }
         let coordinator = f.model.coordinator
         await coordinator.begin(.pushToTalk)
-        let withdrawn = KeyboardPermissions(listen: true, accessibility: false)
+        let withdrawn = KeyboardPermissions()
         coordinator.keyboardLost(withdrawn)
-        #expect(coordinator.phase == .failure("Accessibilité retirée : dictée arrêtée"))
+        #expect(coordinator.phase == .failure("Accès aux autres apps retiré : dictée arrêtée"))
         #expect(!f.audio.isRunning)
         let pasted = await waitFor { f.inserted.count == 1 }
         #expect(pasted)
@@ -480,7 +471,7 @@ struct DictationPermissionTests {
         let begin = Task { await coordinator.begin(.toggle) }
         try await entered.value()
         #expect(coordinator.phase == .starting)
-        let withdrawn = KeyboardPermissions(listen: false, accessibility: true)
+        let withdrawn = KeyboardPermissions(access: .everywhere, listenRefused: true)
         coordinator.keyboardLost(withdrawn)
         #expect(coordinator.phase == .failure(DictationCoordinator.keyboardLostMessage(withdrawn)))
         // Le micro qui finit par s'ouvrir se referme : rien n'est enregistré, transcrit ni collé.
@@ -625,7 +616,7 @@ struct DictationPermissionTests {
         await coordinator.begin(.toggle)
         await coordinator.end()
         #expect(coordinator.failureDetail == "Clique dans un champ : le texte s'y écrira")
-        #expect(f.copied == ["Phrase de test."])
+        #expect(f.copied.isEmpty)
         try await Task.sleep(nanoseconds: 100_000_000)
         #expect(f.inserted.count == 1)
         f.clicks += 1
@@ -654,27 +645,28 @@ struct DictationPermissionTests {
         #expect(f.inserted.count == 1)
     }
 
-    @Test func accessibilityRefusedAtThePasteSaysWhyAndKeepsTheText() async throws {
+    /// macOS ne laisse pas Wispad écrire dans cette app : le texte est copié, la bulle dit quoi faire, sans carte ni erreur.
+    @Test func withoutTheAccessTheTextIsCopiedAndTheBubbleSaysHowToPaste() async throws {
         let f = try DictationFixture()
         defer { f.dispose() }
-        f.accessibilityRefused = true
+        f.status = .copied
         let coordinator = f.model.coordinator
         await coordinator.begin(.pushToTalk)
         await coordinator.end()
-        // Rien n'est collé ; le texte est copié et la bulle dit quelle autorisation manque.
-        let message = "Accessibilité non autorisée : le texte est prêt"
-        #expect(coordinator.phase == .failure(message))
-        #expect(coordinator.failureText == "Phrase de test.")
-        #expect(f.copied == ["Phrase de test."])
-        #expect(f.inserted.isEmpty)
-        #expect(f.model.history.first?.insertionStatus == InsertionStatus.failed.rawValue)
-        // « Coller » dans la bulle (même collage que « Coller la dernière dictée ») : même raison.
-        coordinator.pasteReadyText()
-        let again = await waitFor { coordinator.phase == .failure(message) && f.copied.count == 2 }
-        #expect(again)
-        // Accessibilité rendue : le texte se colle.
-        f.accessibilityRefused = false
+        #expect(coordinator.phase == .failure("Copié. ⌘V pour coller"))
+        #expect(coordinator.failureCopied)
+        #expect(coordinator.failureText == nil)
+        #expect(f.model.statusBanner == nil)
+        #expect(f.model.history.first?.insertionStatus == InsertionStatus.copied.rawValue)
+        #expect(f.model.history.first?.finalText == "Phrase de test.")
+        // « Coller la dernière dictée » : même chose.
+        coordinator.dismissFailure()
         await coordinator.pasteLastDictation()
-        #expect(f.inserted == ["Phrase de test."])
+        #expect(f.inserted.count == 2)
+        #expect(coordinator.failureCopied)
+        // Accès donné : le texte se colle, et l'historique le sait.
+        f.status = .inserted
+        await coordinator.pasteLastDictation()
+        #expect(f.model.history.first?.insertionStatus == InsertionStatus.inserted.rawValue)
     }
 }

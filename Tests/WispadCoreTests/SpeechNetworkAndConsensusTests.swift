@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 import Testing
 @testable import WispadCore
 
@@ -35,6 +36,32 @@ struct SpeechNetworkAndConsensusTests {
         #expect(decoded.fileFormat.sampleRate == 16_000)
         #expect(decoded.fileFormat.channelCount == 1)
         #expect(decoded.length == 6_400)
+    }
+
+    /// Les deux fournisseurs acceptent les codes ISO 639-1 des quatorze langues ; en automatique, rien n'est envoyé. La mise en
+    /// forme française du serveur ne touche pas les autres langues, et la réponse revient telle quelle.
+    @Test(arguments: DictationLanguage.allCases)
+    func eachProviderReceivesItsLanguageCode(language: DictationLanguage) async throws {
+        let wavURL = try Self.makeSampleWAV(durationSeconds: 0.2)
+        defer { try? FileManager.default.removeItem(at: wavURL) }
+        let phrase = language == .auto ? "Er kommt v. 8 Uhr." : WorldPhrases.all[language]![0]
+        for provider in ProviderID.allCases {
+            let request = SpeechRequest(provider: provider, liveModel: "m", fileModel: "m", apiKey: "fixture-key", language: language, keyterms: [], prompt: "")
+            let bodies = OSAllocatedUnfairLock(initialState: [String]())
+            let answer = try JSONSerialization.data(withJSONObject: ["text": phrase])
+            let text = try await BatchTranscriber.transcribe(fileURL: wavURL, request: request) { http in
+                bodies.withLock { $0.append(String(decoding: http.httpBody ?? Data(), as: UTF8.self)) }
+                return (answer, HTTPURLResponse(url: http.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+            #expect(text == phrase)
+            let body = try #require(bodies.withLock { $0 }.first), separator = "\r\n\r\n"
+            if language == .auto {
+                #expect(!body.contains("name=\"language\""))
+            } else {
+                #expect(body.contains("name=\"language\"\(separator)\(language.rawValue)\r\n"))
+                if provider == .xai { #expect(body.contains("name=\"format\"\(separator)\(language == .french)\r\n")) }
+            }
+        }
     }
 
     @Test func batchTranscriberSendsFLACAndDisablesXAIFormatInEnglishWithWAVFallback() async throws {
@@ -95,7 +122,7 @@ struct SpeechNetworkAndConsensusTests {
             weakSession = session
             session.tailFinalWaitSeconds = 8.0
             session.finalReplySeconds = 8.0
-            endpointURL = session.makeEndpointURLForTests()
+            endpointURL = session.endpoint()
             session.handle(.string(#"{"type":"transcript.created"}"#))
             session.send(Data(repeating: 1, count: 3200))
 

@@ -168,7 +168,7 @@ final class WrittenFrenchLiveTests: XCTestCase {
         for item in Self.cases {
             let observation = Observation()
             let transport: TextCleaner.HTTPTransport = { request in
-                guard request.url?.host == TextCleaner.deepSeekURL.host,
+                guard request.url?.host == CleanupServiceStub.deepSeek,
                       let body = request.httpBody,
                       let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                       object["model"] as? String == CleanupModel.deepSeek else { throw ProbeError.unexpectedRoute }

@@ -18,10 +18,8 @@ struct FinancialTrackingCleanupTests {
                                             finalText: "Texte fictif.", rawText: "texte fictif",
                                             durationSeconds: 3, wordCount: 2, provider: "openai",
                                             model: "fixture-model", insertionStatus: "inserted")
-            var fallbackDate: Date!
             do {
                 let previous = try HistoryStore(path: path)
-                fallbackDate = previous.fallbackTrackingStartedAt
                 for event in events { try previous.insertUsage(event) }
                 try previous.insert(dictation)
                 try previous.addTerm("mot-fictif")
@@ -31,7 +29,6 @@ struct FinancialTrackingCleanupTests {
             try execute("INSERT INTO app_metadata VALUES ('unrelated_marker', 'preserved');", at: path)
             let migrated = try HistoryStore(path: path)
             #expect(try metadata("financial_tracking_started_at", at: path).isEmpty)
-            #expect(migrated.fallbackTrackingStartedAt == fallbackDate)
             #expect(try migrated.usageEvents().sorted { $0.id < $1.id } == events)
             #expect(try migrated.dictations() == [dictation])
             #expect(try migrated.dictionary().map(\.term) == ["mot-fictif"])

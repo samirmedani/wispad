@@ -41,10 +41,10 @@ struct BilingualCorrectionTests {
                                         previousDictations: ["The build is green."], language: .english)
         let system = CorrectionPrompt.system(for: request)
         #expect(system.hasPrefix("You clean up a voice dictation."))
-        #expect(system.contains("\"new paragraph\""))
+        #expect(system.contains("\"new line\", \"new paragraph\", \"first bullet\" are commands"))
         #expect(!system.contains("Tu corriges"))
         let user = CorrectionPrompt.userText(request)
-        #expect(user.contains("Previous dictations in this app"))
+        #expect(user.contains("Previous dictations (topic, spelling and numbers only, do not copy)"))
         #expect(user.contains("Dictionary: Wispad"))
         #expect(user.hasSuffix("Transcription: I pushed the fix"))
         #expect(!user.contains("Dictées précédentes"))
@@ -72,7 +72,8 @@ struct BilingualCorrectionTests {
     @Test func newInstallDictatesInTheSystemLanguage() {
         #expect(DictationLanguage.preferred(["fr-FR", "en-US"]) == .french)
         #expect(DictationLanguage.preferred(["en-GB"]) == .english)
-        #expect(DictationLanguage.preferred(["de-DE"]) == .english)
+        #expect(DictationLanguage.preferred(["de-DE"]) == .german)
+        #expect(DictationLanguage.preferred(["sv-SE"]) == .english)
         #expect(DictationLanguage.preferred([]) == .english)
     }
 

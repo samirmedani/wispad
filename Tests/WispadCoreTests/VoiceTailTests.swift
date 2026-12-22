@@ -77,9 +77,32 @@ struct VoiceTailTests {
 
     @Test func thePeakAdaptsAfterTheSpeakerGetsQuieter() {
         var tail = VoiceTail()
-        tail.note(rms: 0.5, at: 1)
-        tail.note(rms: 0.005, at: 6)
-        #expect(tail.needsMoreAudio(at: 6))
+        var time = 1.0
+        func say(_ level: Double, _ seconds: Double) {
+            for _ in 0..<Int(seconds / 0.02) { tail.note(rms: level, at: time); time += 0.02 }
+        }
+        say(0.5, 1)
+        say(0.000_4, 3)
+        say(0.005, 0.3)
+        #expect(tail.needsMoreAudio(at: time - 0.02))
+        say(0.000_4, 0.2)
+        #expect(!tail.needsMoreAudio(at: time - 0.02))
+    }
+
+    /// Un mot chuchoté a la même fin qu'un mot dit à voix haute.
+    @Test func aWhisperedWordKeepsItsEnding() {
+        var tail = VoiceTail()
+        var time = 1.0
+        for index in 0..<60 { tail.note(rms: index % 10 < 7 ? 0.000_9 : 0.000_1, at: time); time += 0.02 }
+        for _ in 0..<5 { tail.note(rms: 0.000_9, at: time); time += 0.02 }
+        #expect(tail.needsMoreAudio(at: time - 0.02))
+    }
+
+    /// Un ventilateur n'est pas une voix : il n'ajoute aucune attente.
+    @Test func aSteadyFanAddsNoWait() {
+        var tail = VoiceTail()
+        for index in 0..<100 { tail.note(rms: 0.006 * (index.isMultiple(of: 3) ? 1.15 : 0.95), at: 1 + Double(index) * 0.02) }
+        #expect(!tail.needsMoreAudio(at: 2.98))
     }
 
     @Test func rmsIsSignedSymmetricAndHandlesEmptyBuffers() {

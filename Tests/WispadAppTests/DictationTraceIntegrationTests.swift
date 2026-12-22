@@ -19,10 +19,17 @@ private final class TraceTestAudio: AudioRecording, @unchecked Sendable {
     }
 
     func stop() -> (url: URL?, duration: Double) { (url, duration) }
+
+    /// Du son au même niveau, en paquets de 20 ms.
+    func say(level: Int16, seconds: Double) {
+        let packet = Array(repeating: level, count: 320).withUnsafeBytes { Data($0) }
+        for _ in 0..<Int((seconds / 0.02).rounded()) { onPCM?(packet) }
+    }
 }
 
 private final class TraceTestStream: SpeechStreaming, @unchecked Sendable {
     var onPartial: (@Sendable (String) -> Void)?
+    var onSettled: (@Sendable (String) -> Void)?
     var text = ""
     var finishDelay: UInt64 = 0
     let ready = AsyncResult<Void>()
@@ -157,7 +164,8 @@ struct DictationTraceIntegrationTests {
         #expect((try #require(trace.timings.microphoneMs)) >= 0)
         #expect((try #require(trace.timings.firstAudioMs)) >= 0)
         #expect((try #require(trace.timings.streamReadyMs)) >= 0)
-        #expect((try #require(trace.timings.transcriptionMs)) >= 15)
+        // Le texte final est demandé dès l'arrêt du micro : une partie de son attente passe pendant la fermeture du fichier.
+        #expect((try #require(trace.timings.transcriptionMs)) >= 0)
         #expect((try #require(trace.timings.correctionMs)) >= 15)
         #expect((try #require(trace.timings.insertionMs)) >= 15)
         #expect((try #require(trace.timings.afterReleaseMs)) >= 45)
@@ -168,6 +176,37 @@ struct DictationTraceIntegrationTests {
         #expect(trace.calls.last?.latencyMs == 23)
         #expect(f.fileProviders.isEmpty)
         try expectPrivateFieldsAbsent(traces)
+    }
+
+    /// Où part l'attente entre la fin de la parole et ⌘V : chaque étape a sa durée, et aucune ne contient de texte.
+    @Test func theEndOfADictationIsMeasuredStepByStep() async throws {
+        let f = try TraceFixture()
+        defer { f.dispose() }
+        f.streamText = "TRANSCRIPT_PRIVATE_SENTINEL"
+        f.model.settings.verifyWithFile = false
+        try await f.begin(.pushToTalk)
+        let audio = try #require(f.captures.last)
+        audio.say(level: 3_000, seconds: 1)
+        audio.say(level: 10, seconds: 0.6)
+        await f.model.coordinator.end()
+
+        let trace = try #require(try f.model.store.recentTraces(limit: 1).first)
+        #expect(trace.timings.silenceBeforeReleaseMs == 600)
+        #expect(trace.timings.tailMs == 0)
+        #expect((try #require(trace.timings.stopMs)) >= 0)
+        #expect((try #require(trace.timings.requestMs)) >= 0)
+        #expect((try #require(trace.timings.storeMs)) >= 0)
+        try expectPrivateFieldsAbsent([trace])
+    }
+
+    /// Une dictée sans aucune voix n'invente pas un silence « avant » : la mesure reste absente.
+    @Test func aDictationWithoutVoiceHasNoSilenceMeasure() async throws {
+        let f = try TraceFixture()
+        defer { f.dispose() }
+        f.streamText = "TRANSCRIPT_PRIVATE_SENTINEL"
+        f.model.settings.verifyWithFile = false
+        try await f.dictate()
+        #expect(try #require(f.model.store.recentTraces(limit: 1).first).timings.silenceBeforeReleaseMs == nil)
     }
 
     @Test func fileRetryAndCorrectionFallbackKeepEveryAttemptInOrder() async throws {
@@ -248,7 +287,7 @@ struct DictationTraceIntegrationTests {
         var observedCorrection: (@MainActor ([CorrectionLearner.Candidate]) -> Void)?
         let failed = UsageEvent(api: .deepSeekCleanup, model: CleanupModel.deepSeek, costUSD: 0, succeeded: false)
         let fallback = APIFallback(fromAPI: .deepSeekCleanup, stage: .dictionary, reason: .requestFailed)
-        let judged = UsageEvent(api: .typesafeJudge, model: "jev-latest", costUSD: 0.00001, fallback: fallback)
+        let judged = UsageEvent(api: .openAICleanup, model: CleanupModel.openAIFallback, costUSD: 0.00001, fallback: fallback)
         let f = try TraceFixture {
             $0.watchCorrections = { _, _, _, callback in observedCorrection = callback }
             $0.judgeTerms = { _, _, _ in
@@ -276,7 +315,7 @@ struct DictationTraceIntegrationTests {
         await f.model.learning?.value
         let appended = try #require(try f.model.store.traces(dictationID: originalRecord.id).first)
         #expect(appended.id == originalTrace.id)
-        #expect(appended.calls.map(\.api) == [.xaiStreaming, .deepSeekCleanup, .typesafeJudge])
+        #expect(appended.calls.map(\.api) == [.xaiStreaming, .deepSeekCleanup, .openAICleanup])
         #expect(appended.calls.suffix(2).map(\.id) == [failed.id, judged.id])
         #expect(appended.calls.last?.fallback == fallback)
         #expect(f.model.coordinator.isListening)

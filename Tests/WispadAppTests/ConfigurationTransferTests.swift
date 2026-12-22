@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 @testable import WispadApp
 @testable import WispadCore
 
@@ -41,9 +42,9 @@ struct ConfigurationTransferTests {
             settings.localModelURL = CleanupModel.ollamaURL
             settings.soundsVolume = 0.4
             settings.bubbleSize = 1.3
-            settings.bubbleStyle = .glass
+            settings.appearance = .dark
             settings.dateFormat.separator = .dot
-            settings.lastSection = .profile
+            settings.mainTab = .statistics
         }
         install.keys = ["xai": "xai-cle-de-test-0000", "deepseek": "sk-cle-de-test-1111"]
         try install.model.store.addTerm("Wispad", origin: .user)
@@ -60,15 +61,43 @@ struct ConfigurationTransferTests {
         #expect(!text.contains("xai-cle-de-test-0000") && !text.contains("sk-cle-de-test-1111"))
         for key in AppSettings.deviceOnlyKeys { #expect(file.settings[key] == nil, "\(key)") }
         #expect(file.settings["soundsVolume"] as? Double == 0.4)
-        #expect(file.settings["bubbleStyle"] as? String == "glass")
+        #expect(file.settings["appearance"] as? String == "dark")
         #expect(file.dictionary.map(\.term) == ["Seedance", "Wispad"])
         #expect(file.dictionary[0].origin == .learned(judge))
         #expect(file.notes.count == 5)
 
         let prompt = try install.model.agentPrompt(for: file)
         #expect(prompt.contains("wispad-configuration"))
-        #expect(prompt.contains("open -a Wispad wispad-configuration.json"))
+        #expect(prompt.contains("open -a Wispad wispad-configuration.wispad"))
         #expect(!prompt.contains("xai-cle-de-test-0000"))
+    }
+
+    /// Wispad figurait dans « Ouvrir avec » de tous les JSON du Mac. Il ne déclare plus que son propre type, celui du
+    /// fichier exporté ; du JSON, que « Importer… » lit aussi sous son ancien nom.
+    @Test func wispadClaimsOnlyItsOwnFiles() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/Wispad/Info.plist")
+        let info = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? [String: Any])
+        let documents = try #require(info["CFBundleDocumentTypes"] as? [[String: Any]])
+        #expect(documents.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] } == [UTType.wispadConfiguration.identifier])
+        #expect(documents.allSatisfy { $0["CFBundleTypeExtensions"] == nil })
+
+        let types = try #require(info["UTExportedTypeDeclarations"] as? [[String: Any]])
+        let type = try #require(types.first)
+        #expect(types.count == 1 && type["UTTypeIdentifier"] as? String == UTType.wispadConfiguration.identifier)
+        #expect(type["UTTypeConformsTo"] as? [String] == [UTType.json.identifier])
+        let extensions = (type["UTTypeTagSpecification"] as? [String: Any])?["public.filename-extension"] as? [String]
+        #expect(extensions == [(ConfigurationText.fileName() as NSString).pathExtension])
+    }
+
+    @Test(arguments: ["wispad", "json"])
+    func anExportOpensUnderItsNewAndFormerExtension(pathExtension: String) throws {
+        let install = try source()
+        let url = install.directory.appendingPathComponent("reglages." + pathExtension)
+        try install.model.exportConfiguration().encoded().write(to: url)
+        install.model.openConfiguration(at: url)
+        #expect(install.model.pendingConfigurationImport != nil)
+        #expect(install.model.statusBanner == nil)
     }
 
     @Test func importAppliesWhatTheFileCarriesAndKeepsThisDevice() throws {
@@ -89,13 +118,13 @@ struct ConfigurationTransferTests {
         let settings = target.model.settings
         #expect(settings.soundsVolume == 0.4)
         #expect(settings.bubbleSize == 1.3)
-        #expect(settings.bubbleStyle == .glass)
+        #expect(settings.appearance == .dark)
         #expect(settings.dateFormat.separator == .dot)
         #expect(settings.microphoneUID == "micro-integre-du-mac-b")
         #expect(settings.launchAtLogin == false)
         #expect(settings.disabledKeys.isEmpty)
         #expect(settings.localModelURL.isEmpty)
-        #expect(settings.lastSection != .profile)
+        #expect(settings.mainTab == .dictations)
         #expect(result.terms == 1)
         let seedance = try #require(target.model.dictionary.first { $0.term == "Seedance" })
         #expect(seedance.origin == .learned(judge))

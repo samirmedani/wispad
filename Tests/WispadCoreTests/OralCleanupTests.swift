@@ -20,6 +20,7 @@ struct OralCleanupTests {
         #expect(WrittenGrammar.removeRepeatedWords("je je je pense") == "je pense")
         #expect(WrittenGrammar.removeRepeatedWords("de gros modèles en, en local") == "de gros modèles en local")
         #expect(WrittenGrammar.removeRepeatedWords("le trajet sur le, le, le fader") == "le trajet sur le fader")
+        #expect(WrittenGrammar.removeRepeatedWords("il a acheté un un manteau") == "il a acheté un manteau")
     }
 
     @Test func intendedRepetitionsStay() {
@@ -29,6 +30,7 @@ struct OralCleanupTests {
             "« je je » est un tic", "Et tout ça, ça a été fait", "C'est qui qui l'a intégré ?", "Vas-y, vas-y, fais-le",
             "pas du tout, du tout", "Et si c'est demain, c'est demain", "C'est ça que je veux, je veux pas juste ça",
             "la deuxième, la deuxième pour avoir la troisième", "je vais faire faire le travail", "Ouh là là",
+            "le code est quatre quatre deux", "au zéro zéro sept", "sept vingt-deux vingt-deux",
         ]
         for text in kept { #expect(WrittenGrammar.removeRepeatedWords(text) == text) }
     }

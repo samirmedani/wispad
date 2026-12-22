@@ -5,15 +5,23 @@ import Testing
 /// les autorisations de son installation (elle retiendrait les frappes de tout le Mac), elle revient avec elles, et
 /// aucune vérification ne tente plus que ce que la surveillance de 3 s permet.
 struct KeyboardTapWatchTests {
-    private let all = KeyboardPermissions(listen: true, accessibility: true)
-    private let noListen = KeyboardPermissions(listen: false, accessibility: true)
-    private let noAccessibility = KeyboardPermissions(listen: true, accessibility: false)
-    private let none = KeyboardPermissions(listen: false, accessibility: false)
+    private let all = KeyboardPermissions.all
+    private let deaf = KeyboardPermissions(access: .everywhere, listenRefused: true)
+    private let someApps = KeyboardPermissions(access: .someApps)
+    private let none = KeyboardPermissions()
+
+    @Test func theAccessIsNamedFromWhatMacOSAnswers() {
+        #expect(ControlAccess(trusted: false, refusedElsewhere: false) == .none)
+        #expect(ControlAccess(trusted: false, refusedElsewhere: true) == .none)
+        #expect(ControlAccess(trusted: true, refusedElsewhere: false) == .everywhere)
+        // macOS 27.3, « Choisir des apps » : « oui » à Wispad, « non » au Dock.
+        #expect(ControlAccess(trusted: true, refusedElsewhere: true) == .someApps)
+    }
 
     @Test func cutsByMacOSAreReenabledWhileThePermissionsStay() {
         var watch = KeyboardTapWatch()
         watch.installed(with: all)
-        // Lenteur, saisie sécurisée, veille : rien n'a changé côté autorisations, comme avant.
+        // Lenteur, saisie sécurisée, veille : rien n'a changé côté autorisations.
         #expect(watch.installedTap(enabled: false, permissions: all) == .reenable)
         #expect(watch.installedTap(enabled: true, permissions: all) == .keep)
         #expect(!watch.withdrawn(all))
@@ -22,7 +30,7 @@ struct KeyboardTapWatchTests {
     @Test func aWithdrawnPermissionIsNeverReenabled() {
         var watch = KeyboardTapWatch()
         watch.installed(with: all)
-        for withdrawn in [noListen, noAccessibility, none] {
+        for withdrawn in [deaf, someApps, none] {
             // Coupée par macOS ou encore active : retirée dans les deux cas, jamais réarmée.
             #expect(watch.withdrawn(withdrawn))
             #expect(watch.installedTap(enabled: false, permissions: withdrawn) == .remove)
@@ -30,56 +38,45 @@ struct KeyboardTapWatchTests {
         }
     }
 
-    @Test func aPermissionGivenAfterTheInstallationIsNotRequired() {
+    @Test func aRefusalKnownAtTheInstallationChangesNothing() {
         var watch = KeyboardTapWatch()
-        // Installée avec la seule accessibilité : la surveillance des entrées, donnée puis retirée, ne la retire pas.
-        watch.installed(with: noListen)
+        // Surveillance de l'entrée déjà refusée au départ : l'écoute reste, et entendra dès qu'elle sera rendue.
+        watch.installed(with: deaf)
+        #expect(watch.installedTap(enabled: true, permissions: deaf) == .keep)
+        #expect(watch.installedTap(enabled: false, permissions: deaf) == .reenable)
         #expect(watch.installedTap(enabled: true, permissions: all) == .keep)
-        #expect(watch.installedTap(enabled: true, permissions: noListen) == .keep)
-        #expect(watch.installedTap(enabled: false, permissions: noListen) == .reenable)
         #expect(watch.installedTap(enabled: true, permissions: none) == .remove)
     }
 
-    @Test func noTapIsTriedBeforeInputMonitoringLikeAtLaunch() {
+    @Test func nothingIsTriedBeforeTheWholeAccessIsGiven() {
         let watch = KeyboardTapWatch()
+        // macOS refuserait l'écoute, ou en créerait une qui ne reçoit rien.
         #expect(watch.missingTap(none) == .keep)
-        #expect(watch.missingTap(noListen) == .keep)
-        #expect(watch.missingTap(noAccessibility) == .install)
+        #expect(watch.missingTap(someApps) == .keep)
         #expect(watch.missingTap(all) == .install)
+        #expect(watch.missingTap(deaf) == .install)
     }
 
     @Test func aRemovedTapComesBackWhenItsPermissionsDo() {
         var watch = KeyboardTapWatch()
         watch.installed(with: all)
-        // Surveillance des entrées retirée : rien n'est tenté tant qu'elle manque.
-        #expect(watch.missingTap(noListen) == .keep)
-        #expect(watch.missingTap(none) == .keep)
-        // Rendue : l'écoute est réinstallée à la vérification suivante.
+        for withdrawn in [deaf, someApps, none] { #expect(watch.missingTap(withdrawn) == .keep) }
         #expect(watch.missingTap(all) == .install)
-        // Accessibilité seule retirée : une écoute neuve est tentée, comme au lancement ; macOS dit si elle tient.
-        #expect(watch.missingTap(noAccessibility) == .install)
-    }
-
-    @Test func anAccessibilityOnlyTapComesBackWithAccessibility() {
-        var watch = KeyboardTapWatch()
-        watch.installed(with: noListen)
-        #expect(watch.missingTap(none) == .keep)
-        #expect(watch.missingTap(noListen) == .install)
     }
 
     @Test func aLongWithdrawalNeverRearmsNorRetries() {
         var watch = KeyboardTapWatch()
         watch.installed(with: all)
-        // Une heure de vérifications toutes les 3 s, autorisation toujours retirée : ni réarmement ni nouvel essai.
+        // Une heure de vérifications toutes les 3 s, accès toujours retiré : ni réarmement ni nouvel essai.
         var decisions: [KeyboardTapWatch.Decision] = []
         for _ in 0..<1_200 {
-            decisions.append(watch.installedTap(enabled: false, permissions: noListen))
-            decisions.append(watch.missingTap(noListen))
+            decisions.append(watch.installedTap(enabled: false, permissions: none))
+            decisions.append(watch.missingTap(none))
         }
         #expect(!decisions.contains(.reenable))
         #expect(!decisions.contains(.install))
         // Une réinstallation réussie devient la nouvelle référence.
-        watch.installed(with: noAccessibility)
-        #expect(watch.installedTap(enabled: false, permissions: noAccessibility) == .reenable)
+        watch.installed(with: deaf)
+        #expect(watch.installedTap(enabled: false, permissions: deaf) == .reenable)
     }
 }

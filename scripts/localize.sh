@@ -2,7 +2,8 @@
 # Traductions de l'interface (français d'origine, anglais).
 #   scripts/localize.sh export [dossier]   extrait tous les textes dans <dossier>/en.xcloc (XLIFF à traduire)
 #   scripts/localize.sh import [dossier]   réintègre <dossier>/en.xcloc traduit dans les catalogues
-#   scripts/localize.sh check              liste les textes sans traduction anglaise (code de sortie 1 s'il y en a)
+#   scripts/localize.sh check              liste les textes sans traduction anglaise, et ceux du code absents du catalogue
+#                                          (code de sortie 1 s'il y en a)
 # Les textes s'écrivent en français dans le code : littéral SwiftUI, ou String(localized:) pour un texte construit.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,10 +23,20 @@ case "$command" in
     "$0" check
     ;;
   check)
-    python3 - Sources/Wispad/Localizable.xcstrings Sources/Wispad/InfoPlist.xcstrings <<'PY'
-import json, sys
+    extracted=$(mktemp -d)
+    trap 'rm -rf "$extracted"' EXIT
+    xcrun xcstringstool extract Sources/Wispad/**/*.swift --modern-localizable-strings --SwiftUI --output-directory "$extracted" >/dev/null
+    python3 - "$extracted" Sources/Wispad/Localizable.xcstrings Sources/Wispad/InfoPlist.xcstrings <<'PY'
+import glob, json, re, sys
 missing = []
-for path in sys.argv[1:]:
+# Un texte neuf n'entre au catalogue qu'à l'export : sans cette comparaison, il s'afficherait en français partout. L'outil
+# ne connaît pas le type des valeurs insérées, « %arg » vaut donc « %@ » comme « %lld ».
+bare = lambda key: re.sub(r"%(\d+\$)?(@|lld|arg|lf|ld|d)", "%", key)
+known = {bare(key) for key in json.load(open(sys.argv[2]))["strings"]}
+for path in glob.glob(sys.argv[1] + "/*.stringsdata"):
+    for entries in json.load(open(path))["tables"].values():
+        missing += [f"absent du catalogue (localize.sh export) : {entry['key']}" for entry in entries if bare(entry["key"]) not in known]
+for path in sys.argv[2:]:
     strings = json.load(open(path))["strings"]
     for key, value in strings.items():
         if value.get("shouldTranslate") is False:

@@ -4,8 +4,9 @@ import Testing
 @testable import WispadCore
 
 /// Mise à jour en un clic interrompue n'importe où, sur un disque simulé derrière le faux `UpdateSystem` : l'app à sa
-/// place reste toujours une Wispad entière et signée (l'ancienne version ou la nouvelle), et le lancement suivant
-/// efface les copies cachées. Aucun réseau, aucun disque monté, aucune app remplacée ni relancée.
+/// place reste toujours une Wispad entière et signée (l'ancienne version ou la nouvelle), la copie de secours aussi, et
+/// le lancement suivant, une fois l'essai réussi, ne laisse aucune copie cachée. Aucun réseau, aucun disque monté,
+/// aucune app remplacée ni relancée.
 @MainActor
 struct UpdateInterruptionTests {
     /// Mise à jour menée à son terme, une dictée en cours au moment de remplacer l'app : à chaque état du disque,
@@ -21,9 +22,12 @@ struct UpdateInterruptionTests {
         try await waitUntil { wispad.journal.terminated }
         let app = UpdateFixture.app.path
         let staged = UpdateFixture.staged.path
-        #expect(disk.apps[app] == DiskCopy(version: UpdateFixture.available))
-        #expect(!disk.contains(UpdateFixture.staged))
+        // L'ancienne version attend la fin de l'essai, sous son nom de secours.
+        #expect(disk.apps == [app: DiskCopy(version: UpdateFixture.available),
+                              UpdateFixture.backup.path: DiskCopy(version: UpdateFixture.installed)])
         // Le disque est bien passé par chaque étape : copie en cours, copie prête, échange, effacement de l'ancienne.
+        await launch(disk).installer.concludeTrial()
+        #expect(disk.apps == [app: DiskCopy(version: UpdateFixture.available)])
         #expect(disk.states.contains { $0[staged]?.version == UpdateFixture.available && $0[staged]?.intact == false })
         #expect(disk.states.contains { $0[staged] == DiskCopy(version: UpdateFixture.available) })
         #expect(disk.states.contains {
@@ -31,7 +35,7 @@ struct UpdateInterruptionTests {
         })
         #expect(disk.states.contains { $0[staged]?.version == UpdateFixture.installed && $0[staged]?.intact == false })
         // Wispad tué ou Mac coupé à n'importe lequel de ces états, puis rouvert.
-        expectAlwaysUsable(disk)
+        await expectAlwaysUsable(disk)
     }
 
     /// Panne à chaque étape : coupure réseau, disque plein, dossier temporaire supprimé par macOS, disque de la mise à
@@ -64,7 +68,7 @@ struct UpdateInterruptionTests {
             #expect(disk.apps[UpdateFixture.app.path] == DiskCopy(version: UpdateFixture.installed), "\(fault.name)")
             #expect(!disk.contains(UpdateFixture.staged), "\(fault.name)")
             #expect(wispad.journal.relaunchedApp == nil && wispad.journal.quitSteps.isEmpty, "\(fault.name)")
-            expectAlwaysUsable(disk)
+            await expectAlwaysUsable(disk)
             disk.repair()
             wispad.install()
             try await waitUntil { wispad.journal.terminated }
@@ -86,12 +90,13 @@ struct UpdateInterruptionTests {
         #expect(wispad.installer.phase == .failed(.replace))
         #expect(disk.apps[UpdateFixture.app.path] == DiskCopy(version: UpdateFixture.installed))
         #expect(wispad.journal.relaunchedApp == nil)
-        expectAlwaysUsable(disk)
+        await expectAlwaysUsable(disk)
     }
 
     /// Échec après l'échange : la nouvelle version est déjà en place, entière. Aide de relance qui ne démarre pas : la
-    /// fenêtre reste ouverte sur « quitte-le, puis rouvre-le », Wispad n'est pas fermé. Ancienne version impossible à
-    /// effacer (droits retirés) : la relance a lieu quand même, et le lancement suivant efface ce qu'il en reste.
+    /// fenêtre reste ouverte sur « quitte-le, puis rouvre-le », Wispad n'est pas fermé, l'essai aura lieu à la
+    /// réouverture. Ancienne version impossible à effacer (droits retirés) : l'essai se termine quand même, et le
+    /// lancement suivant efface ce qu'il en reste.
     @Test func aFailureAfterTheSwapLeavesTheNewWispadInPlace() async throws {
         let disk = SimulatedDisk()
         let wispad = launch(disk)
@@ -101,9 +106,9 @@ struct UpdateInterruptionTests {
         #expect(wispad.installer.phase == .failed(.relaunch))
         #expect(wispad.journal.relaunchedApp == UpdateFixture.app)
         #expect(wispad.journal.quitSteps.isEmpty)
-        #expect(disk.apps[UpdateFixture.app.path] == DiskCopy(version: UpdateFixture.available))
-        #expect(!disk.contains(UpdateFixture.staged))
-        expectAlwaysUsable(disk)
+        #expect(disk.apps == [UpdateFixture.app.path: DiskCopy(version: UpdateFixture.available),
+                              UpdateFixture.backup.path: DiskCopy(version: UpdateFixture.installed)])
+        await expectAlwaysUsable(disk)
 
         let locked = SimulatedDisk()
         locked.undeletable = [UpdateFixture.staged.path]
@@ -111,9 +116,11 @@ struct UpdateInterruptionTests {
         other.install()
         try await waitUntil { other.journal.terminated }
         #expect(other.journal.relaunchedApp == UpdateFixture.app)
+        await launch(locked).installer.concludeTrial()
         #expect(locked.apps[UpdateFixture.app.path] == DiskCopy(version: UpdateFixture.available))
         #expect(locked.apps[UpdateFixture.staged.path]?.version == UpdateFixture.installed)
-        expectAlwaysUsable(locked)
+        #expect(!locked.contains(UpdateFixture.backup))
+        await expectAlwaysUsable(locked)
         locked.undeletable = []
         launch(locked).installer.removeLeftovers()
         #expect(locked.apps == [UpdateFixture.app.path: DiskCopy(version: UpdateFixture.available)])
@@ -143,7 +150,7 @@ struct UpdateInterruptionTests {
         try await waitUntil { first.journal.terminated }
         #expect(disk.apps[UpdateFixture.app.path] == DiskCopy(version: UpdateFixture.available))
         #expect(!disk.contains(UpdateFixture.staged))
-        expectAlwaysUsable(disk)
+        await expectAlwaysUsable(disk)
         // Le premier fini, le verrou est rendu : le second peut réessayer.
         second.journal.removalInProgress = false
         second.install()
@@ -172,31 +179,37 @@ struct UpdateInterruptionTests {
         #expect([first, second].filter { $0.journal.terminated }.count == 1)
         #expect((first.journal.steps + second.journal.steps).filter { $0 == "download" }.count == 1)
         #expect(disk.apps[UpdateFixture.app.path] == DiskCopy(version: UpdateFixture.available))
-        expectAlwaysUsable(disk)
+        await expectAlwaysUsable(disk)
     }
 
-    /// Copies cachées laissées par une installation interrompue : la nouvelle version en attente, ou l'ancienne mise de
-    /// côté par les deux renommages d'un volume qui ne sait pas échanger deux noms. Le lancement suivant efface les
-    /// deux, jamais l'app ; une installation ne se mélange jamais à un reste.
+    /// Copies cachées laissées par une installation interrompue : la nouvelle version en attente, ou l'ancienne gardée
+    /// pour l'essai. Le lancement suivant efface la première aussitôt, la seconde après une minute de marche, jamais
+    /// l'app ; une installation ne se mélange jamais à un reste.
     @Test func hiddenCopiesLeftBehindAreRemovedAndNeverMixedIn() async throws {
         let leftovers = SimulatedDisk([
             UpdateFixture.app.path: DiskCopy(version: UpdateFixture.installed),
             UpdateFixture.staged.path: DiskCopy(version: UpdateFixture.available, intact: false),
             UpdateFixture.backup.path: DiskCopy(version: "0.1.0"),
         ])
-        launch(leftovers).installer.removeLeftovers()
+        let reopened = launch(leftovers)
+        reopened.installer.removeLeftovers()
+        #expect(leftovers.apps == [UpdateFixture.app.path: DiskCopy(version: UpdateFixture.installed),
+                                   UpdateFixture.backup.path: DiskCopy(version: "0.1.0")])
+        await reopened.installer.concludeTrial()
         #expect(leftovers.apps == [UpdateFixture.app.path: DiskCopy(version: UpdateFixture.installed)])
 
         // Reste à la place de la copie cachée : effacé avant la copie, la nouvelle version s'installe entière.
         let stale = SimulatedDisk([
             UpdateFixture.app.path: DiskCopy(version: UpdateFixture.installed),
             UpdateFixture.staged.path: DiskCopy(version: "0.1.0"),
+            UpdateFixture.backup.path: DiskCopy(version: "0.1.0"),
         ])
         let wispad = launch(stale)
         wispad.install()
         try await waitUntil { wispad.journal.terminated }
-        #expect(stale.apps == [UpdateFixture.app.path: DiskCopy(version: UpdateFixture.available)])
-        expectAlwaysUsable(stale)
+        #expect(stale.apps == [UpdateFixture.app.path: DiskCopy(version: UpdateFixture.available),
+                               UpdateFixture.backup.path: DiskCopy(version: UpdateFixture.installed)])
+        await expectAlwaysUsable(stale)
 
         // Reste impossible à effacer (droits retirés) : la copie par-dessus ne passe pas la vérification de signature,
         // rien n'est remplacé.
@@ -211,7 +224,7 @@ struct UpdateInterruptionTests {
         #expect(blocked.installer.phase == .failed(.signature))
         #expect(!blocked.journal.steps.contains("swap"))
         #expect(stuck.apps[UpdateFixture.app.path] == DiskCopy(version: UpdateFixture.installed))
-        expectAlwaysUsable(stuck)
+        await expectAlwaysUsable(stuck)
     }
 
     /// Release dont l'app n'est pas une Wispad plus récente : autre identifiant, autre équipe, version égale, plus
@@ -237,7 +250,7 @@ struct UpdateInterruptionTests {
             #expect(disk.apps[UpdateFixture.app.path] == DiskCopy(version: UpdateFixture.installed), "\(item.name)")
             #expect(!disk.contains(UpdateFixture.staged), "\(item.name)")
             #expect(wispad.journal.relaunchedApp == nil, "\(item.name)")
-            expectAlwaysUsable(disk)
+            await expectAlwaysUsable(disk)
         }
     }
 
@@ -255,8 +268,9 @@ struct UpdateInterruptionTests {
         try await waitUntil { wispad.journal.terminated }
         #expect(wispad.journal.steps.contains("copy " + staged.lastPathComponent))
         #expect(wispad.journal.relaunchedApp == app)
-        #expect(disk.apps == [app.path: DiskCopy(version: UpdateFixture.available)])
-        expectAlwaysUsable(disk, app: app)
+        #expect(disk.apps == [app.path: DiskCopy(version: UpdateFixture.available),
+                              UpdateInstallRules.backupURL(for: app).path: DiskCopy(version: UpdateFixture.installed)])
+        await expectAlwaysUsable(disk, app: app)
     }
 
     /// L'aide de relance ne reçoit rien de la release (tag, notes, adresses, nom de volume) : seulement le chemin de
@@ -320,11 +334,13 @@ struct UpdateInterruptionTests {
             journal.steps.append("swap")
             try disk.swap(staged, app)
         }
+        system.move = { disk.move($0, $1) }
         system.remove = { url in
             if journal.removalInProgress { disk.startRemoving(url) } else { disk.remove(url) }
         }
+        system.discard = { disk.remove($0) }
         system.lock = { disk.takeLock() }
-        system.relaunch = { app, arguments in
+        system.relaunch = { app, arguments, _ in
             journal.relaunchedApp = app
             journal.relaunchArguments = arguments
             return journal.helperStarts
@@ -335,22 +351,27 @@ struct UpdateInterruptionTests {
         system.open = { journal.opened.append($0) }
         // Aucune attente réelle ni note dans les préférences du processus de test.
         system.pause = { _ in }
-        system.handoff = { _, _ in }
+        system.forgetFailure = { _ in }
         installer.system = system
         return SimulatedInstance(installer: installer, journal: journal)
     }
 
-    /// À chaque état par lequel le disque est passé, l'app à sa place est une Wispad entière. Wispad tué (ou Mac coupé)
-    /// à cet état puis rouvert, nouveau processus dont macOS a rendu le verrou : elle l'est toujours, et le lancement a
-    /// effacé les copies cachées qui pouvaient l'être.
+    /// À chaque état par lequel le disque est passé, l'app à sa place est une Wispad entière, et une copie de secours
+    /// aussi : elle doit pouvoir reprendre sa place à tout moment. Wispad tué (ou Mac coupé) à cet état puis rouvert,
+    /// nouveau processus dont macOS a rendu le verrou : l'app est toujours entière, et une minute de marche plus tard
+    /// il ne reste aucune copie cachée qui pouvait être effacée.
     private func expectAlwaysUsable(_ disk: SimulatedDisk, app: URL = UpdateFixture.app,
-                                    sourceLocation: SourceLocation = #_sourceLocation) {
+                                    sourceLocation: SourceLocation = #_sourceLocation) async {
         let leftovers = [UpdateInstallRules.stagingURL(for: app), UpdateInstallRules.backupURL(for: app)]
         for (index, state) in disk.states.enumerated() {
             #expect(UpdateFixture.isUsable(state, at: app), "état \(index) : \(state)", sourceLocation: sourceLocation)
+            #expect(state[UpdateInstallRules.backupURL(for: app).path]?.intact != false, "état \(index) : \(state)",
+                    sourceLocation: sourceLocation)
             let reopened = SimulatedDisk(state)
             reopened.undeletable = disk.undeletable
-            launch(reopened, app: app).installer.removeLeftovers()
+            let next = launch(reopened, app: app).installer
+            next.removeLeftovers()
+            await next.concludeTrial()
             #expect(UpdateFixture.isUsable(reopened.apps, at: app), "rouvert après l'état \(index)",
                     sourceLocation: sourceLocation)
             for leftover in leftovers where !disk.undeletable.contains(leftover.path) {
@@ -484,6 +505,14 @@ private final class SimulatedDisk {
         apps[app.path] = new
         apps[staged.path] = old
         states.append(apps)
+    }
+
+    func move(_ source: URL, _ destination: URL) -> Bool {
+        guard let copy = apps[source.path], apps[destination.path] == nil else { return false }
+        apps[source.path] = nil
+        apps[destination.path] = copy
+        states.append(apps)
+        return true
     }
 
     /// Effacement : en route, le paquet n'est plus entier ; droits retirés, il en reste une partie.

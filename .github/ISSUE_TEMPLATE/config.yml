@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Poser une question
+  - name: Ask a question
     url: https://github.com/samirmedani/wispad/discussions/categories/q-a
-    about: "Installation, réglages, fournisseurs : pose ta question dans les Discussions."
+    about: Installation, settings, providers. (Poser une question)
+  - name: Report a vulnerability
+    url: https://github.com/samirmedani/wispad/security/advisories/new
+    about: In private, never in a public issue. (Signaler une faille, en privé)

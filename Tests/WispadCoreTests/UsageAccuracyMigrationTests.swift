@@ -51,7 +51,7 @@ struct UsageAccuracyMigrationTests {
         #expect(loaded.costUSD == nil)
         #expect(loaded.tokens == TokenUsage())
         #expect(!loaded.succeeded)
-        #expect(UsageSummary.make(events: [loaded], period: .all).hasUnpricedCalls)
+        #expect(UsageSummary.make(events: [loaded]).hasUnpricedCalls)
     }
 
     @Test func missingOldTextCountersBecomeUnknownButAudioAndKnownFailureStayPriced() throws {

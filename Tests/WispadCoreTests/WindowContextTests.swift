@@ -133,7 +133,8 @@ struct WindowTreeWalkTests {
         #expect(WindowWalkLimits.windowReading.budget == .milliseconds(300))
     }
 
-    @Test func walkStopsAfterTheNodeBudgetInDepthFirstOrder() {
+    /// Trop de nœuds pour tout lire : la fin de la page reste (les derniers messages), dans l'ordre de la page.
+    @Test func walkKeepsTheEndOfThePageWhenTheNodeBudgetIsSpent() {
         let root = Node(id: "a", children: [
             Node(id: "b", children: [Node(id: "d"), Node(id: "e")]),
             Node(id: "c"),
@@ -144,7 +145,7 @@ struct WindowTreeWalkTests {
             children: { $0.children },
             value: { $0.id }
         )
-        #expect(stopped.values == ["a", "b", "d"])
+        #expect(stopped.values == ["a", "b", "c"])
         #expect(stopped.nodesVisited == 3)
         #expect(stopped.stoppedOnBudget)
 

@@ -87,7 +87,7 @@ struct DictationStructurePipelineTests {
         #expect(result.text == "OK, ajoute à la liste 18 modules de 16 gigas.")
         let system = await stub.calls.first?.system ?? ""
         let user = await stub.calls.first?.user ?? ""
-        #expect(system.contains("garde `OK, ajoute à la liste` en texte"))
+        #expect(system.contains("« OK, ajoute à la liste » est du texte"))
         #expect(user.contains("listes=oui"))
     }
 

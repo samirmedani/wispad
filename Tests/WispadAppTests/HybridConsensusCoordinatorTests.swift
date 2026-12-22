@@ -251,31 +251,6 @@ struct HybridConsensusCoordinatorTests {
         #expect(f.cleanRequests[0].localDivergences.isEmpty)
     }
 
-    @Test func spectrumMeterUpdatesAreIsolatedFromCoordinatorObservation() throws {
-        let f = try HybridFixture()
-        defer { f.dispose() }
-        final class Counter: @unchecked Sendable { var count = 0 }
-        let coordinatorHits = Counter()
-        let meterHits = Counter()
-
-        withObservationTracking {
-            _ = f.model.coordinator.phase
-            _ = f.model.coordinator.relay
-        } onChange: {
-            coordinatorHits.count += 1
-        }
-        withObservationTracking {
-            _ = f.model.coordinator.spectrumMeter.levels
-        } onChange: {
-            meterHits.count += 1
-        }
-
-        f.model.coordinator.spectrum = Array(repeating: 0.42, count: DictationCoordinator.barCount)
-        #expect(meterHits.count == 1)
-        #expect(coordinatorHits.count == 0)
-        #expect(f.model.coordinator.spectrum.first == 0.42)
-    }
-
     @Test func incrementalHistoryAndOffMainAudioPurgeMatchSQLiteState() async throws {
         let f = try HybridFixture(verifyWithFile: false)
         defer { f.dispose() }

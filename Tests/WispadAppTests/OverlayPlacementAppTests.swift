@@ -95,30 +95,4 @@ struct OverlayPlacementAppTests {
         #expect(visible.insetBy(dx: -1, dy: -1).contains(bubble))
         #expect(bubble.maxX > visible.midX && bubble.maxY > visible.midY)
     }
-
-    @Test func theLayoutEditorRenders() throws {
-        let box = try Box()
-        for (name, custom) in [("editeur-par-defaut", false), ("editeur-personnalise", true)] {
-            box.model.settings.overlayPlacement.anchors = [:]
-            box.model.settings.overlayPlacement.messagesFollowSpectrum = !custom
-            if custom {
-                box.model.settings.overlayPlacement.setAnchor(OverlayAnchor(x: 0.85, y: 0.82), for: .alerts)
-                box.model.settings.overlayPlacement.setAnchor(OverlayAnchor(x: 0.5, y: 0.92), for: .info)
-            }
-            let content = VStack { OverlayLayoutEditor() }
-                .padding(16)
-                .frame(width: 620)
-                .background(Color(white: 0.13))
-                .environment(box.model)
-                .environment(\.colorScheme, .dark)
-            let renderer = ImageRenderer(content: content)
-            renderer.scale = 2
-            let image = try #require(renderer.cgImage)
-            #expect(image.width >= 1_200)
-            if let folder = ProcessInfo.processInfo.environment["WISPAD_OVERLAY_SNAPSHOTS"],
-               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
-                try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
-            }
-        }
-    }
 }

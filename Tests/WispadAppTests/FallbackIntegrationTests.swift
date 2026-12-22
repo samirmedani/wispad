@@ -127,7 +127,6 @@ private final class FallbackFixture {
     }
 
     var fallbacks: [UsageEvent] { model.usage.filter { $0.fallback != nil } }
-    var summary: FallbackSummary { FallbackSummary.make(events: model.usage, period: .all) }
 
     func pausePrimary() {
         for _ in 0..<ServiceHealth.failuresBeforePause {
@@ -160,7 +159,6 @@ struct FallbackIntegrationTests {
         #expect(f.inserted == 1)
         #expect(f.model.usage.contains { $0.api == .xaiFile && $0.succeeded })
         #expect(f.fallbacks.isEmpty)
-        #expect(f.summary.total == 0)
     }
 
     @Test func failedPrimaryFileCountsSuccessfulSecondaryAndSurvivesReload() async throws {
@@ -175,8 +173,6 @@ struct FallbackIntegrationTests {
         #expect(event.api == .openAIFile)
         #expect(event.succeeded)
         #expect(event.fallback == APIFallback(fromAPI: .xaiFile, stage: .transcription, reason: .requestFailed))
-        #expect(f.summary.total == 1 && f.summary.successes == 1 && f.summary.failures == 0)
-        #expect(f.summary.afterFailureCount == 1 && f.summary.servicePausedCount == 0)
 
         let saved = try f.model.store.usageEvents().filter { $0.fallback != nil }
         #expect(saved.count == 1)
@@ -186,7 +182,6 @@ struct FallbackIntegrationTests {
         #expect(f.fallbacks.count == 1)
         #expect(f.fallbacks.first?.id == event.id)
         #expect(f.fallbacks.first?.fallback == event.fallback)
-        #expect(f.summary.total == 1)
     }
 
     @Test func failedSecondaryStillCountsTheFallbackAttempt() async throws {
@@ -201,7 +196,6 @@ struct FallbackIntegrationTests {
         #expect(event.api == .openAIFile)
         #expect(!event.succeeded)
         #expect(event.fallback == APIFallback(fromAPI: .xaiFile, stage: .transcription, reason: .requestFailed))
-        #expect(f.summary.total == 1 && f.summary.successes == 0 && f.summary.failures == 1)
         #expect(f.model.history.first?.insertionStatus == InsertionStatus.transcriptionFailed.rawValue)
     }
 
@@ -219,8 +213,6 @@ struct FallbackIntegrationTests {
         let event = try #require(f.fallbacks.first)
         #expect(event.api == .openAIStreaming)
         #expect(event.fallback == APIFallback(fromAPI: .xaiStreaming, stage: .transcription, reason: .servicePaused))
-        #expect(f.summary.total == 1)
-        #expect(f.summary.afterFailureCount == 0 && f.summary.servicePausedCount == 1)
         #expect(f.model.usage.filter { $0.api == .openAIFile }.allSatisfy { $0.fallback == nil })
     }
 
@@ -235,7 +227,6 @@ struct FallbackIntegrationTests {
         #expect(f.fileProviders == [.xai])
         #expect(f.inserted == 0)
         #expect(f.fallbacks.isEmpty)
-        #expect(f.summary.total == 0)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -253,7 +244,6 @@ struct FallbackIntegrationTests {
         #expect(f.model.coordinator.phase == .idle)
         #expect(f.streamedProviders.isEmpty && f.fileProviders.isEmpty)
         #expect(f.model.usage.isEmpty)
-        #expect(f.summary.total == 0)
     }
 
     @Test func cancellationDuringFallbackHandshakeCountsOneFailureDespiteLateStartSuccess() async throws {
@@ -280,7 +270,6 @@ struct FallbackIntegrationTests {
         #expect(event.api == .openAIStreaming)
         #expect(!event.succeeded)
         #expect(event.fallback == APIFallback(fromAPI: .xaiStreaming, stage: .transcription, reason: .servicePaused))
-        #expect(f.summary.total == 1 && f.summary.failures == 1 && f.summary.successes == 0)
 
         // Le handshake reprend sans erreur alors que sa capture a déjà été annulée et comptabilisée.
         releaseStream.resolve(.success(()))

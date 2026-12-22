@@ -15,6 +15,8 @@ struct APIKeyFormatTests {
         #expect(APIKeyFormat.guess(Self.key("sk-proj-", "b", count: 60)) == .account(ProviderID.openAI.rawValue))
         #expect(APIKeyFormat.guess(Self.key("sk-svcacct-", "c", count: 60)) == .account(ProviderID.openAI.rawValue))
         #expect(APIKeyFormat.guess(Self.key("sk-ant-api03-", "d", count: 90)) == .account(CleanupModel.anthropicAccount))
+        #expect(APIKeyFormat.guess(Self.key("sk-or-v1-", "0d", count: 32)) == .account(CleanupModel.openRouterAccount))
+        #expect(APIKeyFormat.guess(Self.key("gsk_", "d", count: 52)) == .account(CleanupModel.groqAccount))
         // Ancienne clé OpenAI : « sk- » puis 48 caractères, pas seulement hexadécimaux.
         #expect(APIKeyFormat.guess(Self.key("sk-", "z", count: 48)) == .account(ProviderID.openAI.rawValue))
         // 32 caractères qui ne sont pas tous hexadécimaux : pas DeepSeek.
@@ -29,9 +31,9 @@ struct APIKeyFormatTests {
     }
 
     @Test func otherServicesAndUnknownShapesAreNotGuessed() {
-        #expect(APIKeyFormat.guess(Self.key("sk-or-", "d", count: 60)) == .unsupported("OpenRouter"))
-        #expect(APIKeyFormat.guess(Self.key("gsk_", "d", count: 50)) == .unsupported("Groq"))
-        // TypeSafe n'a pas de forme connue : le fournisseur se choisit.
+        #expect(APIKeyFormat.guess(Self.key("AIza", "d", count: 35)) == .unsupported("Google"))
+        #expect(APIKeyFormat.guess(Self.key("hf_", "d", count: 34)) == .unsupported("Hugging Face"))
+        // Forme inconnue : le fournisseur se choisit.
         #expect(APIKeyFormat.guess(Self.key("ts", "e", count: 40)) == .unknown)
         #expect(APIKeyFormat.guess("sk-court") == .unknown)
         #expect(APIKeyFormat.guess("deux mots " + Self.key("sk-", "f", count: 40)) == .unknown)
@@ -42,6 +44,8 @@ struct APIKeyFormatTests {
         #expect(APIKeyFormat.masked(Self.key("xai-", "a", count: 76) + "3f9a") == "xai-••••3f9a")
         #expect(APIKeyFormat.masked(Self.key("sk-proj-", "b", count: 56) + "WXYZ") == "sk-proj-••••WXYZ")
         #expect(APIKeyFormat.masked(Self.key("sk-ant-", "d", count: 90) + "QRST") == "sk-ant-••••QRST")
+        #expect(APIKeyFormat.masked(Self.key("sk-or-v1-", "0d", count: 30) + "beef") == "sk-or-v1-••••beef")
+        #expect(APIKeyFormat.masked(Self.key("gsk_", "d", count: 48) + "WXYZ") == "gsk_••••WXYZ")
         #expect(APIKeyFormat.masked(Self.key("sk-", "0f", count: 14) + "beef") == "sk-••••beef")
         #expect(APIKeyFormat.masked(Self.key("ts", "e", count: 30) + "1234") == "••••1234")
         #expect(APIKeyFormat.masked("court") == "••••")

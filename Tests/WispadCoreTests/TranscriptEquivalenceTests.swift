@@ -58,12 +58,33 @@ struct TranscriptEquivalenceTests {
         #expect(!TranscriptEquivalence.equivalent("tu verras que j'", "tu verras que j'ai beaucoup de quantités"))
     }
 
+    /// Une correction préparée ne sert que pour la même phrase : mêmes mots, mêmes questions, même fin.
+    @Test func aPreparedCorrectionServesOnlyTheSameSentence() {
+        let same = [("Tu viens demain", "Tu viens demain."), ("tu viens, demain.", "Tu viens demain"),
+                    ("Tu viens ? D'accord.", "Tu viens ? D'accord")]
+        for (prepared, retained) in same {
+            #expect(TranscriptEquivalence.Wording(prepared) == TranscriptEquivalence.Wording(retained), "\(prepared) | \(retained)")
+        }
+        let different = [("Tu viens demain.", "Tu viens demain ?"), ("Tu viens demain ?", "Tu viens demain"),
+                         ("Tu viens. D'accord.", "Tu viens ? D'accord."), ("On y va.", "On y va !"),
+                         ("On verra...", "On verra."), ("Tu viens demain", "Tu viens demain matin"),
+                         ("Il dit « tu viens. »", "Il dit « tu viens ? »")]
+        for (prepared, retained) in different {
+            #expect(TranscriptEquivalence.Wording(prepared) != TranscriptEquivalence.Wording(retained), "\(prepared) | \(retained)")
+        }
+    }
+
     @Test func fileWaitGrowsWithAudioAndStaysCapped() {
         #expect(TranscriptEquivalence.fileWaitSeconds(audioDuration: 0) == 1.2)
         #expect(abs(TranscriptEquivalence.fileWaitSeconds(audioDuration: 2) - 1.32) < 0.000_001)
         #expect(abs(TranscriptEquivalence.fileWaitSeconds(audioDuration: 10) - 1.8) < 0.000_001)
         #expect(TranscriptEquivalence.fileWaitSeconds(audioDuration: 60) == 4)
         #expect(TranscriptEquivalence.fileWaitSeconds(audioDuration: .nan) == 1.2)
+        // Sans autre texte, il a plus de temps, mais jamais plus de 12 s.
+        #expect(TranscriptEquivalence.fileLimitSeconds(audioDuration: 0) == 3)
+        #expect(abs(TranscriptEquivalence.fileLimitSeconds(audioDuration: 20) - 7) < 0.000_001)
+        #expect(TranscriptEquivalence.fileLimitSeconds(audioDuration: 600) == 12)
+        #expect(TranscriptEquivalence.fileLimitSeconds(audioDuration: .nan) == 3)
     }
 }
 

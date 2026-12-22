@@ -17,11 +17,10 @@ avant d'ajouter un fournisseur, un réglage ou un écran.
 - Un appui simple sur le raccourci ne doit ni ouvrir le micro, ni afficher la bulle, ni démarrer une dictée.
 - Observer d'autres apps de dictée seulement comme comportement visible : ne pas extraire leur code.
 - Builds et tests en arrière-plan : ne jamais activer, mettre au premier plan ni afficher à l'écran une fenêtre, une
-  bulle ou une démo de test (`--show-window`) sans demande explicite : le Mac sert pendant ce temps. Aperçus hors
-  écran (`--design-preview --offscreen`), relance technique avec `--background`.
-- Tests visuels uniquement hors écran (`--design-preview --offscreen`, `--bubble-gallery`). `--bubble-probe` pose
-  de vraies fenêtres derrière celle du premier plan, visibles à travers une fenêtre translucide : jamais pendant que
-  quelqu'un se sert du Mac.
+  bulle ou une démo de test (`--show-window`) sans demande explicite : le Mac sert pendant ce temps. Images des
+  écrans par les tests, relance technique avec `--background`.
+- Tests visuels uniquement hors écran : `WISPAD_APERCU=<dossier> scripts/test.sh --filter SnapshotTests` écrit les images
+  des écrans et de la bulle, sans rien afficher (tests `*SnapshotTests`).
 - Exemples inventés seulement, partout (code, tests, bancs, docs, CHANGELOG, notes de version, PR, commits) : jamais
   une phrase dictée ou écrite par un utilisateur ou le mainteneur, même pour illustrer un bug réel. Reproduire la même
   erreur dans une phrase neutre ; une paire de mots mal entendus (« mots » → « mope ») suffit souvent.

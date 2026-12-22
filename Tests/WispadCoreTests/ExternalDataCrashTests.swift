@@ -62,7 +62,7 @@ struct ExternalDataCrashTests {
         let events = (0..<3).map { _ in
             UsageEvent(api: .deepSeekCleanup, model: CleanupModel.deepSeek, tokens: parsed, costUSD: nil)
         }
-        let row = try #require(UsageSummary.make(events: events, period: .all).rows.first)
+        let row = try #require(UsageSummary.make(events: events).rows.first)
         #expect(row.tokens == TokenUsage(input: .max, cachedInput: 0, output: .max))
         #expect(row.requests == 3)
         #expect(TokenUsage(input: .max, cachedInput: .max).totalInput == .max)
@@ -75,34 +75,25 @@ struct ExternalDataCrashTests {
         #expect(first.adding(second) == TokenUsage(input: 105, cachedInput: 21, output: 10))
         #expect(first.totalInput == 120)
         let events = [first, second].map { UsageEvent(api: .xaiCleanup, model: "grok-4.7", tokens: $0, costUSD: 0.5) }
-        #expect(UsageSummary.make(events: events, period: .all).rows.first?.tokens == TokenUsage(input: 105, cachedInput: 21, output: 10))
+        #expect(UsageSummary.make(events: events).rows.first?.tokens == TokenUsage(input: 105, cachedInput: 21, output: 10))
     }
 
     // MARK: Durées lues dans la base
 
-    /// Une durée abîmée dans la base (infinie, NaN, démesurée) arrêtait l'app dès l'écran Accueil, à chaque lancement.
-    @Test func corruptedDurationsAreShownWithoutCrashing() {
-        #expect(DurationFormat.audio(.nan) == "0s")
-        #expect(DurationFormat.saved(.nan) == "0m")
-        #expect(DurationFormat.audio(-.infinity) == "0s")
-        #expect(DurationFormat.audio(.infinity) == "2562047788015215h 13min")
-        #expect(DurationFormat.saved(1e300) == "2562047788015215h 13m")
-        let samples = [DictationSample(createdAt: Date(), wordCount: 10, durationSeconds: .infinity),
-                       DictationSample(createdAt: Date(), wordCount: 10, durationSeconds: 12)]
-        let summary = StatsCalculator.summary(samples: samples, typingWordsPerMinute: 40)
-        #expect(DurationFormat.audio(summary.audioSeconds) == "2562047788015215h 13min")
-        #expect(DurationFormat.saved(summary.savedSeconds) == "0m")
-    }
-
-    @Test func ordinaryDurationsKeepTheirFormat() {
-        #expect(DurationFormat.audio(0) == "0s")
-        #expect(DurationFormat.audio(42.4) == "42s")
-        #expect(DurationFormat.audio(42.5) == "43s")
-        #expect(DurationFormat.audio(125) == "2min 5s")
-        #expect(DurationFormat.audio(3_725) == "1h 2min")
-        #expect(DurationFormat.audio(-3) == "0s")
-        #expect(DurationFormat.saved(45_240) == "12h 34m")
-        #expect(DurationFormat.saved(59) == "0m")
+    /// Une durée abîmée dans la base (infinie, négative, démesurée) arrêtait l'app dès l'accueil, à chaque lancement.
+    @Test func corruptedDurationsAreReadAsSaneOnes() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try HistoryStore(path: directory.appendingPathComponent("history.sqlite").path)
+        for (index, seconds) in [Double.infinity, -.infinity, .nan, 1e300, -3, 42.5].enumerated() {
+            try store.insert(DictationRecord(id: "\(index)", createdAt: Date(timeIntervalSince1970: 1_790_000_000 - Double(index)),
+                                             finalText: "texte", rawText: "texte", durationSeconds: seconds, wordCount: 1,
+                                             provider: "xai", model: "m", insertionStatus: InsertionStatus.inserted.rawValue))
+        }
+        let records = try store.dictations()
+        #expect(records.map(\.durationSeconds) == [0, 0, 0, 86_400, 0, 42.5])
+        #expect(VoiceStatistics.make(records: records, span: .all, now: Date(timeIntervalSince1970: 1_790_000_100)).audioSeconds == 86_442.5)
     }
 
     // MARK: Nombre de mots

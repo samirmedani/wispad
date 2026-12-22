@@ -3,7 +3,7 @@ import Testing
 @testable import WispadCore
 
 /// Tests unitaires ciblés sur le catalogue/tarifs (Grok 4.20 non-reasoning, DeepSeek V4 Pro,
-/// reasoningEffort Grok 4.3), le bug « To » de `FidelityGuard` et les correctifs Opt V3.1.
+/// reasoningEffort Grok 4.3), le bug « To » de `FidelityGuard` et les exemples de la consigne.
 struct OptV3AndFidelityRegressionTests {
     @Test func polishedEnglishDoesNotRevertGoingToViaTerabyteAbbreviation() {
         // Régression corrigée : « To » (Téraoctet) ne doit jamais traiter « to » minuscule comme terme technique.
@@ -18,7 +18,7 @@ struct OptV3AndFidelityRegressionTests {
 
         // « To » en début de phrase sans chiffre qui précède ne doit pas être confondu avec Téraoctet.
         let sentenceInitialEnglish = "To manage the build settings and ship the app today."
-        #expect(FidelityGuard.check(transcript: "gérer the build settings and ship the app today.",
+        #expect(FidelityGuard.check(transcript: "the manage the build settings and ship the app today.",
                                     corrected: sentenceInitialEnglish,
                                     keepRegister: false) == sentenceInitialEnglish)
     }
@@ -50,12 +50,11 @@ struct OptV3AndFidelityRegressionTests {
         #expect(offPeakRate == Pricing.TokenRate(input: 0.66, cachedInput: 0.022, output: 1.98))
     }
 
-    @Test func optV31PatchesAndSystemPrefixInvarianceHold() {
-        #expect(CorrectionPrompt.system.contains("jamais « fixé »/« fixe » ; « j'ai fixe » → « j'ai fix »"))
-        #expect(CorrectionPrompt.system.contains("« fixé un rdv »"))
-        #expect(CorrectionPrompt.system.contains("« le mot … »"))
-        #expect(CorrectionPrompt.system.contains("« le mot exemple fait débat » → « Le mot « exemple » fait débat. »"))
-        #expect(CorrectionPrompt.system(for: CorrectionRequest(transcript: "x")).contains("durées en heures/minutes"))
-        #expect(CorrectionPrompt.system(for: CorrectionRequest(transcript: "x")).contains("« deux heures de route » → « 2 heures de route »"))
+    @Test func theEnglishVerbAndTheDurationKeepTheirExamples() {
+        let system = sentPrompt()
+        #expect(system.contains("« j'ai fixe le bug » → « j'ai fix le bug »"))
+        #expect(system.contains("« fixé un rdv »"))
+        #expect(system.contains("durée en heures ou minutes"))
+        #expect(system.contains("« deux heures de route » → « 2 heures de route »"))
     }
 }

@@ -19,8 +19,8 @@ out="$data/modeles/$label"
 mkdir -p "$out"
 chmod 700 "$data/modeles" "$out"
 flags=()
-[[ -f Sources/WispadCore/ListeningVote.swift ]] && flags=(-Xswiftc -DWISPAD_VOTE_DES_ECOUTES)
-env -u WISPAD_LIVE_TYPESAFE_KEY -u WISPAD_LIVE_OPENAI_KEY \
+[[ -f Sources/WispadCore/Text/ListeningVote.swift ]] && flags=(-Xswiftc -DWISPAD_VOTE_DES_ECOUTES)
+env -u WISPAD_LIVE_OPENAI_KEY \
   WISPAD_LIVE_TESTS=1 WISPAD_MODEL_BENCH=1 \
   WISPAD_LIVE_XAI_KEY="$xai" WISPAD_LIVE_DEEPSEEK_KEY="$deepseek" \
   WISPAD_MODEL_BENCH_MODELS="$models" WISPAD_TEXT_BENCH_DIR="$data/texte" WISPAD_MODEL_BENCH_OUT="$out/appels.json" \

@@ -73,8 +73,13 @@ private final class ResilienceFixture {
     var cleanCalls: [Bool] = []
     var keyChecks: [URLRequest] = []
     var inserted: [String] = []
-    var deepSeekProbes = 0
+    var correctionProbes: [UsageAPI] = []
+    /// Réponses des services de correction à leurs contrôles, dans l'ordre ; ensuite, ils répondent.
+    var correctionAnswers: [Bool] = []
     var voiceProbes: [ProviderID] = []
+    /// Attentes demandées entre deux contrôles. Le temps ne passe que si `timePasses`.
+    var probeWaits: [TimeInterval] = []
+    var timePasses = false
     var model: AppModel!
 
     init(cleanupEnabled: Bool = false, verifyWithFile: Bool = true) throws {
@@ -120,9 +125,16 @@ private final class ResilienceFixture {
             let usage = UsageEvent(api: .deepSeekCleanup, model: CleanupModel.deepSeek, costUSD: 0.00001)
             return CleanupOutcome(text: text, usage: usage)
         }
-        deps.probeDeepSeek = { [weak self] _ in
-            self?.deepSeekProbes += 1
-            return UsageEvent(api: .deepSeekCleanup, model: CleanupModel.deepSeek, costUSD: 0.000001)
+        deps.probeCorrection = { [weak self] api, _ in
+            self?.correctionProbes.append(api)
+            let answered = self?.correctionAnswers.isEmpty == false ? self?.correctionAnswers.removeFirst() == true : true
+            return HealthProbe.Answer(answered: answered, usages: [
+                UsageEvent(api: api, model: "correcteur-fictif", costUSD: answered ? 0.000001 : nil, succeeded: answered),
+            ])
+        }
+        deps.waitBeforeProbe = { [weak self] seconds in
+            self?.probeWaits.append(seconds)
+            if self?.timePasses != true { try await Task.sleep(for: .seconds(3_600)) }
         }
         deps.probeVoice = { [weak self] provider, _ in
             self?.voiceProbes.append(provider)
@@ -172,6 +184,12 @@ private final class ResilienceFixture {
         await model.coordinator.end()
     }
 
+    func eventually(_ condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+        return condition()
+    }
+
     func dispose() {
         model.coordinator.cancel()
         try? FileManager.default.removeItem(at: directory)
@@ -195,7 +213,7 @@ struct NetworkResilienceTests {
         #expect(f.streamedProviders == [.xai])
         #expect(f.fileProviders == [.xai])
         #expect(f.switches.isEmpty)
-        #expect(FallbackSummary.make(events: f.model.usage, period: .all).total == 0)
+        #expect(f.model.usage.allSatisfy { $0.fallback == nil })
         #expect(f.inserted.isEmpty)
         let record = try #require(f.model.history.first)
         #expect(record.insertionStatus == InsertionStatus.transcriptionFailed.rawValue)
@@ -255,7 +273,7 @@ struct NetworkResilienceTests {
 
         #expect(f.cleanCalls.allSatisfy { !$0 })
         #expect(f.calls(.deepSeekCleanup) == 0)
-        #expect(!f.model.health.isDown(ServiceHealth.deepSeek))
+        #expect(!f.model.health.isDown(ServiceHealth.correction(.deepSeekCleanup)))
         #expect(f.inserted == [f.text])
     }
 
@@ -283,21 +301,57 @@ struct NetworkResilienceTests {
     @Test func pausedServicesAreNotProbedOffline() async throws {
         let f = try ResilienceFixture(cleanupEnabled: true)
         defer { f.dispose() }
-        f.pause(ServiceHealth.deepSeek)
+        f.pause(ServiceHealth.correction(.deepSeekCleanup))
         f.pause(ServiceHealth.voice(.xai))
         f.online = false
         await f.model.checkDownServices()
-        #expect(f.deepSeekProbes == 0)
+        #expect(f.correctionProbes.isEmpty)
         #expect(f.voiceProbes.isEmpty)
         #expect(f.model.usage.isEmpty)
-        #expect(f.model.health.isDown(ServiceHealth.deepSeek))
+        #expect(f.model.health.isDown(ServiceHealth.correction(.deepSeekCleanup)))
         #expect(f.model.health.isDown(ServiceHealth.voice(.xai)))
 
         f.online = true
         await f.model.checkDownServices()
-        #expect(f.deepSeekProbes == 1)
+        #expect(f.correctionProbes == [.deepSeekCleanup])
         #expect(f.voiceProbes == [.xai])
         #expect(f.model.health.downServices().isEmpty)
+    }
+
+    /// Panne d'une heure : 60 requêtes payantes, 60 lignes de Consommation, et la synchro de chacune. Les contrôles
+    /// s'espacent, et seul celui qui répond est compté.
+    @Test func aLongOutageIsProbedLessAndLessOften() async throws {
+        let f = try ResilienceFixture(cleanupEnabled: true)
+        defer { f.dispose() }
+        f.timePasses = true
+        f.correctionAnswers = [false, false, false, false, false, true]
+        f.pause(ServiceHealth.correction(.deepSeekCleanup))
+
+        #expect(await f.eventually { f.model.health.downServices().isEmpty })
+        #expect(f.probeWaits == [60, 120, 300, 900, 900, 900])
+        #expect(f.correctionProbes.count == 6)
+        #expect(f.model.usage.map(\.succeeded) == [true])
+    }
+
+    /// Aucun service en panne : rien n'attend. Un second service qui tombe remet le rythme au début, sans deux
+    /// rythmes à la fois ; un nouvel échec du même service ne le remet pas.
+    @Test func probesFollowTheServicesThatAreDown() async throws {
+        let f = try ResilienceFixture(cleanupEnabled: true)
+        defer { f.dispose() }
+        await f.dictate()
+        #expect(f.probeWaits.isEmpty)
+
+        f.pause(ServiceHealth.correction(.deepSeekCleanup))
+        #expect(await f.eventually { f.probeWaits == [60] })
+        f.pause(ServiceHealth.correction(.deepSeekCleanup))
+        f.pause(ServiceHealth.voice(.xai))
+        #expect(await f.eventually { f.probeWaits == [60, 60] })
+
+        await f.model.checkDownServices()
+        #expect(f.model.health.downServices().isEmpty)
+        f.pause(ServiceHealth.correction(.deepSeekCleanup))
+        #expect(await f.eventually { f.probeWaits == [60, 60, 60] })
+        #expect(f.correctionProbes.count == 1)
     }
 
     /// Panne du fournisseur de voix (429 au flux et au fichier) sur trois dictées : il est essayé une fois, le relais
@@ -351,14 +405,105 @@ struct NetworkResilienceTests {
         let statuses: [Int?] = [429, 500, 503, 401, nil]
         for status in statuses {
             f.keyStatus = status
-            f.model.keyDrafts["openai"] = secret
-            await f.model.verifyAndStoreKey("openai")
-            let message = try #require(f.model.keyMessages["openai"])
+            f.model.newKeyAccount = "openai"
+            f.model.newKeyDraft = secret
+            _ = await f.model.addKey()
+            let message = try #require(f.model.keysMessage)
             #expect(!message.contains(secret))
         }
         #expect(f.keyChecks.count == statuses.count)
         #expect(f.keyChecks.allSatisfy { $0.timeoutInterval > 0 && $0.timeoutInterval <= 15 })
         #expect(f.keyChecks.allSatisfy { $0.url?.absoluteString.contains(secret) == false })
-        #expect(f.model.keyMessages["openai"] == "Réseau indisponible : clé non vérifiée, non enregistrée.")
+        #expect(f.model.keysMessage == "Réseau indisponible : clé non vérifiée, non enregistrée.")
+    }
+}
+
+/// Santé de chaque service de correction, quel que soit le modèle choisi : mise de côté, contrôle, relais proposé.
+@MainActor
+struct CorrectionHealthTests {
+    private func failure(_ api: UsageAPI, _ cause: APIFailureCause, retryAfter: Double? = nil) -> CleanupOutcome {
+        var usage = UsageEvent(api: api, model: "correcteur-fictif", costUSD: nil, succeeded: false, failureCause: cause)
+        usage.retryAfter = retryAfter
+        return CleanupOutcome(text: "Texte fictif.", usage: usage)
+    }
+
+    private func down(_ f: ResilienceFixture) -> Set<UsageAPI> { f.model.speechRequest(context: nil).pausedCleanups }
+
+    @Test func anyServiceIsPausedThenRestoredByItsProbe() async throws {
+        let f = try ResilienceFixture(cleanupEnabled: true)
+        defer { f.dispose() }
+        f.model.settings.cleanupChoice = .claudeHaiku
+        f.model.settings.cleanupRelay = .openAIMini
+        for _ in 0..<2 { f.model.recordCleanupHealth(failure(.anthropicCleanup, .serverError)) }
+        #expect(down(f) == [.anthropicCleanup])
+        #expect(TextCleaner.services(f.model.speechRequest(context: nil)).map(\.provider) == ["OpenAI", "Anthropic"])
+        #expect(f.model.relayLines() == ["Anthropic en pause : GPT-5.4 mini prend le relais"])
+        await f.model.checkDownServices()
+        #expect(f.correctionProbes == [.anthropicCleanup])
+        #expect(down(f).isEmpty)
+        #expect(f.model.relayLines().isEmpty)
+    }
+
+    /// Clé refusée : mise de côté tout de suite, et le contrôle de chaque minute ne la redemande pas.
+    @Test func aRejectedKeyWaitsForANewKeyOrAClick() async throws {
+        let f = try ResilienceFixture(cleanupEnabled: true)
+        defer { f.dispose() }
+        f.model.recordCleanupHealth(failure(.deepSeekCleanup, .keyRejected))
+        #expect(down(f) == [.deepSeekCleanup])
+        await f.model.checkDownServices(f.model.health.probeable())
+        #expect(f.correctionProbes.isEmpty)
+        #expect(await f.model.storeKey(CleanupModel.deepSeekAccount, "fixture-nouvelle"))
+        #expect(down(f).isEmpty)
+
+        f.model.recordCleanupHealth(failure(.deepSeekCleanup, .rateLimited, retryAfter: 3_600))
+        await f.model.checkDownServices(f.model.health.probeable())
+        #expect(f.correctionProbes.isEmpty)
+        await f.model.checkDownServices()
+        #expect(f.correctionProbes == [.deepSeekCleanup])
+        #expect(down(f).isEmpty)
+    }
+
+    @Test func aCallStoppedByWispadIsNotAnOutage() throws {
+        let f = try ResilienceFixture(cleanupEnabled: true)
+        defer { f.dispose() }
+        for _ in 0..<3 { f.model.recordCleanupHealth(failure(.deepSeekCleanup, .cancelled)) }
+        #expect(down(f).isEmpty)
+    }
+
+    /// Le relais en panne ne change rien aux dictées : rien à dire. Les deux en panne : le texte part sans correction.
+    @Test func onlyAnOutageThatChangesDictationsIsShown() throws {
+        let f = try ResilienceFixture(cleanupEnabled: true)
+        defer { f.dispose() }
+        f.model.settings.cleanupRelay = .openAIMini
+        f.pause(ServiceHealth.correction(.openAICleanup))
+        #expect(f.model.relayLines().isEmpty)
+        f.pause(ServiceHealth.correction(.deepSeekCleanup))
+        #expect(f.model.relayLines() == ["DeepSeek en pause : texte collé sans relecture"])
+        f.model.settings.cleanupEnabled = false
+        #expect(f.model.relayLines().isEmpty)
+    }
+
+    /// Relais proposé : les durées connues d'abord, puis celles de ce Mac dès dix corrections.
+    @Test func theSuggestedRelayIsTheFastestOnThisMac() throws {
+        let f = try ResilienceFixture(cleanupEnabled: true)
+        defer { f.dispose() }
+        #expect(f.model.automaticCleanupRelay() == .claudeHaiku)
+        for _ in 0..<10 {
+            f.model.recordUsage(UsageEvent(api: .openAICleanup, model: CleanupModel.openAIFallback, tokens: TokenUsage(input: 100, output: 20),
+                                           costUSD: 0, latencyMs: 450))
+        }
+        #expect(f.model.automaticCleanupRelay() == .openAIMini)
+        f.model.settings.disabledKeys = [ProviderID.openAI.rawValue]
+        #expect(f.model.automaticCleanupRelay() == .claudeHaiku)
+        // Le fournisseur principal ne se relaie pas lui-même.
+        f.model.settings.cleanupChoice = .claudeHaiku
+        #expect(f.model.automaticCleanupRelay() == .deepSeekFlash)
+    }
+
+    @Test func aRefusedReasoningSettingIsRemembered() throws {
+        let f = try ResilienceFixture(cleanupEnabled: true)
+        defer { f.dispose() }
+        f.model.recordUsage(UsageEvent(api: .openAICleanup, model: "gpt-fictif", costUSD: 0, succeeded: true, retryOf: "refus"))
+        #expect(f.model.speechRequest(context: nil).refusedReasoning == ["gpt-fictif"])
     }
 }

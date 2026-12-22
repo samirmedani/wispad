@@ -6,7 +6,7 @@ Wispad est 100 % open source et n'héberge aucun serveur central. La synchronisa
 
 ## Principes
 
-- **Texte seul (quelques kilo-octets)** : seuls les textes et métadonnées sont synchronisés (dictées, notes de réunion, dictionnaire personnel, refus d'apprentissage et réglages portables).
+- **Texte seul (quelques kilo-octets)** : seuls les textes et métadonnées sont synchronisés (dictées, dictionnaire personnel, refus d'apprentissage, consommation et réglages portables).
 - **L'audio reste local** : aucun fichier WAV n'est jamais téléversé. Une dictée enregistrée sur un autre appareil conserve sa provenance (`sourceDeviceId`, `sourceDeviceName`, `sourceDevicePlatform`) et affiche dans l'interface que l'audio reste sur cet appareil.
 - **Zéro clé API synchronisée** : les clés API (xAI, OpenAI, DeepSeek, etc.) restent strictement locales sur chaque appareil.
 - **Zéro conflit d'écriture** : chaque appareil n'écrit que dans son propre préfixe `devices/<deviceId>/` ; la fusion est déterministe (Last-Write-Wins par `updatedAt` + pierres tombales `deletedAt`).
@@ -39,30 +39,64 @@ devices/
     000002.wsp.enc
 ```
 
-- `manifest.json` (en clair, sans aucune donnée personnelle) : `{"format":"wispad-sync","version":1,"vaultId":"<16hex>","createdAt":<timestamp>}`.
-- Chaque fichier `.wsp.enc` déchiffré est un JSON `SyncDelta` contenant `version`, `deviceId`, `deviceName`, `devicePlatform`, `sequence`, `createdAt`, `dictations`, `meetings`, `dictionary`, `refusals` et optionnellement `sharedSettings` (`{ "updatedAt": <Double>, "fieldsJSON": "<JSON>" }`).
+- `manifest.json` (en clair, sans aucune donnée personnelle) : `{"format":"wispad-sync","version":1,"vaultId":"<16hex>","createdAt":<timestamp>}`. Un client ne l'écrit qu'à la demande de l'utilisateur, dans un stockage vide. Absent alors que `devices/` contient un appareil, il a disparu : seul un client dont la clé ouvre un des lots peut le réécrire.
+- Chaque fichier `.wsp.enc` déchiffré est un JSON `SyncDelta` contenant `version`, `deviceId`, `deviceName`, `devicePlatform`, `sequence`, `createdAt`, `dictations`, `meetings`, `dictionary`, `refusals`, et optionnellement `apiCalls` et `sharedSettings` (`{ "updatedAt": <Double>, "fieldsJSON": "<JSON>" }`).
+- `meetings` est toujours une liste vide : les notes de réunion ont été retirées en 1.0. La clé reste écrite, car les versions 0.9 l'exigent, et son contenu est ignoré à la réception.
 
 ## Reprise des transferts
 
 La numérotation commence à 1. Chaque récepteur mémorise par appareil la dernière séquence contiguë
 appliquée, dans la transaction qui intègre son contenu. Un trou dans la liste ou une lecture incomplète
-suspend uniquement cet appareil jusqu’au prochain passage. Le maximum connu reste distinct pour
+suspend uniquement cet appareil jusqu’au prochain passage. Au bout d'un jour, la suite passe devant : les
+numéros laissés de côté sont notés, puis cherchés une fois par jour. Aucun lot ne dépend d'un autre, l'ordre
+ne change pas le résultat. Un lot dont la `version` est plus récente que celle du client n'est, lui, jamais
+sauté : il attend sa mise à jour. Le maximum connu reste distinct pour
 numéroter les envois après réinstallation. Chaque écriture locale renouvelle la révision de son entrée
 dans la boîte d’envoi. La confirmation d’envoi ne retire que cette révision. Ces informations restent
 locales et ne modifient pas le format des fichiers.
 
+Elles ne valent que dans un coffre, reconnu à son `vaultId` et à son emplacement. Dans un autre, un appareil recommence au
+lot 1 et y renvoie tout ce qu'il a, suppressions comprises : les autres y attendent ses lots depuis le premier.
+
+## Requêtes d'un client
+
+Un coffre grossit d'environ cent lots par jour et par personne : le relister en entier à chaque passage a déjà fait
+arrêter un serveur. Un client bien élevé :
+
+1. lit `manifest.json` une fois par lancement, après un échec, puis de temps en temps ;
+2. liste `devices/` seul (profondeur 1 en WebDAV, `delimiter=/` en S3), jamais ce qu'il contient ;
+3. demande directement le lot suivant de chaque appareil, `000042.wsp.enc` après `000041.wsp.enc`. Un 404 veut dire « rien
+   de neuf ». Il liste les lots d'un appareil au premier contact, puis au plus une fois par jour, pour voir un trou ;
+4. demande, avant d'écrire, si son propre numéro suivant est libre. Un lot lisible déjà là n'est jamais réécrit : ceux qui
+   l'ont lu ne le reliront pas. Il relit alors ses propres lots après sa dernière position et continue après eux ;
+5. au repos, espace ses passages de 5 à 15 minutes, et regroupe ses envois.
+
+## Prévu, pas encore fait : instantané et effacement des vieux lots
+
+Rien n'est effacé d'un coffre : il grossit d'environ 38 000 lots par an et par personne, un nouvel appareil les télécharge un
+par un, et une dictée supprimée reste, chiffrée, dans les lots qui l'ont portée. La réponse prévue change le format. Elle
+attend donc d'être prête sur toutes les plateformes, avec `manifest.json` en version 2, qu'un client de la version 1 refuse.
+
+- Un appareil écrit de temps en temps un instantané chiffré de tout ce qu'il a envoyé, sans ce qui a été supprimé, avec le
+  numéro du dernier lot qu'il remplace.
+- Un nouvel appareil lit l'instantané, puis seulement les lots suivants. Un appareil en retard, ou à qui il manque un lot
+  pour de bon, repart aussi de là (« Reconstruire depuis cet appareil »).
+- L'instantané relu et vérifié, son auteur efface ses lots remplacés : c'est ce qui efface vraiment une dictée du coffre.
+
+D'ici là, un client n'efface et ne réécrit jamais un lot.
+
 ## Réglages partagés (`sharedSettings`)
 
-- `fieldsJSON` est un objet JSON plat `{ "cle": valeur }` aux clés triées : les réglages macOS portables, avec les noms et formats du bloc `wispad.settings.v1` (ceux d'un export de configuration, sans `AppSettings.deviceOnlyKeys` ni la navigation : `statsTab`, `homePeriod`, `usagePeriod`, `profilePeriod`, `dictionaryPeriod`, `dictionarySort`, `dictionaryKind`, `dictionaryOriginFilter`).
+- `fieldsJSON` est un objet JSON plat `{ "cle": valeur }` aux clés triées : les réglages macOS portables, avec les noms et formats du bloc `wispad.settings.v1` (ceux d'un export de configuration). N'en font pas partie : `AppSettings.deviceOnlyKeys`, la période affichée (`statisticsSpan`) et les réglages retirés (`AppSettings.retiredKeys`). Les versions 0.9 envoient encore ces derniers : ils sont ignorés à la réception.
 - Les huit clés de la 0.9.0 en font toujours partie, au même format : `language`, `cleanupEnabled`, `structureDictation`, `autoParagraphs`, `selectionCommands`, `speakerAgreement`, `tones`, `typingWPM`.
-- Un appareil applique les clés qu'il comprend et garde les autres telles quelles pour les renvoyer (un PC Windows renvoie ainsi intacts les réglages propres au Mac). Il n'y écrit jamais ses réglages machine (raccourci, micro, démarrage).
+- Un appareil applique les clés qu'il comprend. Il garde les autres de côté et les renvoie tels quels dans chaque bloc qu'il écrit : un bloc remplace le précédent en entier, et les perdre ici les effacerait partout. Ses raccourcis en font partie ; le micro, le démarrage et les clés de `deviceOnlyKeys` jamais.
 - Résolution : le bloc au `updatedAt` le plus récent l'emporte en entier. À sa première synchro, un appareil prend les réglages déjà présents dans le coffre ; un coffre sans réglages reçoit les siens.
-- Mode dossier : le dossier racine n'est jamais créé par la synchro ; absent, l'écriture échoue (`folderUnavailable`).
+- Mode dossier : le dossier racine n'est créé qu'avec le coffre, à la demande de l'utilisateur ; absent ensuite, lecture et écriture échouent (`folderUnavailable`).
 
 ## Appels d'API (`apiCalls`, facultatif)
 
-- Chaque appel compté dans Consommation (transcription, correction, juge) part une fois, sans aucun texte : `id`, `createdAt`, `api` (valeur de `UsageAPI` : `xai.stt.stream`, `deepseek.cleanup`...), `model`, `audioSeconds`, `inputTokens`, `cachedTokens`, `outputTokens`, `costUSD` (absent si inconnu), `latencyMs`, `succeeded`, et les champs de relais et d'échec (`fallbackFromAPI`, `fallbackStage`, `fallbackReason`, `failureCause`, `retryOf`).
-- Le receveur l'ajoute à sa consommation s'il ne l'a pas déjà (même `id`), sans jamais le renvoyer. Un appel n'est jamais supprimé, comme la consommation locale.
+- Chaque appel compté dans les statistiques et le coût (transcription, relecture, juge du dictionnaire) part une fois, sans aucun texte : `id`, `createdAt`, `api` (valeur de `UsageAPI` : `xai.stt.stream`, `deepseek.cleanup`...), `model`, `audioSeconds`, `inputTokens`, `cachedTokens`, `outputTokens`, `costUSD` (absent si inconnu), `latencyMs`, `succeeded`, et les champs de relais et d'échec (`fallbackFromAPI`, `fallbackStage`, `fallbackReason`, `failureCause`, `retryOf`).
+- Le receveur l'ajoute à ses comptes s'il ne l'a pas déjà (même `id`), sans jamais le renvoyer. Un appel n'est jamais supprimé, comme les comptes locaux.
 - Champ absent des lots de la 0.9.0, qui l'ignore.
 
 ## Appairage (QR code / URI)

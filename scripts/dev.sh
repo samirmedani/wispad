@@ -1,14 +1,15 @@
 #!/bin/zsh
 # Boucle de développement rapide (incrémentale) : compile en Debug sur l'architecture active
-# (sans relancer xcodegen si project.yml n'a pas changé) et, avec --install, signe avec le même
-# certificat Developer ID et remplace /Applications/Wispad.app pour garder les autorisations macOS
-# (micro, accessibilité, surveillance des entrées) sans couper la dictée.
-#   scripts/dev.sh                    compile le build Debug incrémental (sans toucher à l'app installée)
-#   scripts/dev.sh --install          compile en Debug, signe en Developer ID et relance /Applications/Wispad.app
+# (sans relancer xcodegen si project.yml n'a pas changé) et, avec --install, remplace
+# /Applications/Wispad.app en gardant sa signature (local-signature.sh), donc ses autorisations macOS
+# (micro, accessibilité).
+#   scripts/dev.sh                    compile « Wispad Dev », la copie de développement (sans toucher à l'app installée)
+#   scripts/dev.sh --install          compile en Debug, signe et relance /Applications/Wispad.app
 #   scripts/dev.sh --install --show   idem et ouvre la fenêtre
 #   scripts/dev.sh --install --watch  surveille Sources/ et met à jour automatiquement à chaque sauvegarde
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/local-signature.sh
 
 INSTALL=0
 SHOW=0
@@ -23,16 +24,13 @@ for arg in "$@"; do
 done
 
 DEST="${WISPAD_DEST:-/Applications/Wispad.app}"
-BUILT="build/DerivedData/Build/Products/Debug/Wispad.app"
-
-dev_sign_identity() {
-  if [[ -n "${WISPAD_DEV_SIGN:-}" ]]; then
-    print -r -- "$WISPAD_DEV_SIGN"
-    return
-  fi
-  security find-identity -v -p codesigning 2>/dev/null \
-    | awk -F'"' '/Developer ID Application:/ { print $2; exit }' || true
-}
+BUILT="build/DerivedData/Build/Products/Debug/Wispad Dev.app"
+# Installée, la copie prend la place, le nom et l'identifiant de Wispad (project.yml, configuration Debug).
+identity_settings=()
+if [[ $INSTALL -eq 1 ]]; then
+  BUILT="build/DerivedData/Build/Products/Debug/Wispad.app"
+  identity_settings=(PRODUCT_BUNDLE_IDENTIFIER=com.yatofix.wispad WRAPPER_NAME=Wispad.app)
+fi
 
 rebuild() {
   local t0=$SECONDS
@@ -43,7 +41,7 @@ rebuild() {
   local log=$(mktemp -t wispad-dev-build)
   if ! xcodebuild -project Wispad.xcodeproj -scheme Wispad -configuration Debug \
     -destination 'platform=macOS' -derivedDataPath build/DerivedData \
-    ONLY_ACTIVE_ARCH=YES build > "$log" 2>&1; then
+    ONLY_ACTIVE_ARCH=YES "${identity_settings[@]}" build > "$log" 2>&1; then
     grep -E "error:|BUILD FAILED" "$log" | head -30 >&2
     rm -f "$log"
     return 1
@@ -60,20 +58,15 @@ rebuild() {
   local staged="${DEST%.app}.dev.app"
   rm -rf "$staged"
   ditto "$BUILT" "$staged"
-
-  local identity=$(dev_sign_identity)
-  if [[ -n "$identity" ]]; then
-    for nested in "$staged"/Contents/MacOS/*.dylib(N) "$staged"/Contents/Frameworks/*(N); do
-      codesign --force --options runtime --timestamp=none --sign "$identity" "$nested"
-    done
-    codesign --force --options runtime --timestamp=none \
-      --entitlements Sources/Wispad/Wispad.entitlements --sign "$identity" "$staged"
-    codesign --verify --deep --strict "$staged"
+  if ! sign_like_installed "$staged" "$DEST"; then
+    rm -rf "$staged"
+    return 1
   fi
 
+  local running='/Wispad\.app/Contents/MacOS/Wispad'
   osascript -e 'tell application id "com.yatofix.wispad" to quit' 2>/dev/null || true
-  for _ in {1..16}; do pgrep -xq Wispad || break; sleep 0.15; done
-  pkill -x Wispad 2>/dev/null || true
+  for _ in {1..16}; do pgrep -qf "$running" || break; sleep 0.15; done
+  pkill -f "$running" 2>/dev/null || true
 
   rm -rf "$DEST"
   mv "$staged" "$DEST"

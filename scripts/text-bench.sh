@@ -1,8 +1,8 @@
 #!/bin/zsh
-# Banc du texte, obligatoire avant une release qui touche au texte (docs/BANC-TEXTE.md) : la version en cours (HEAD)
+# Banc du texte, facultatif (docs/BANC-TEXTE.md) : la version en cours (HEAD)
 # contre la dernière release, sur les mêmes dictées privées, avec les seules clés de test (WISPAD_TEST_*).
 #   scripts/text-bench.sh                 HEAD contre la dernière release atteignable depuis HEAD
-#   scripts/text-bench.sh --base v0.8.0   contre une autre release (scripts/release.sh n'accepte que la dernière)
+#   scripts/text-bench.sh --base v0.8.0   contre une autre release
 #   scripts/text-bench.sh --record        enregistre d'abord l'étape flux dans xAI (0,04 $ au plus)
 #   scripts/text-bench.sh --refresh       reconstruit d'abord le corpus de l'étape correction depuis l'historique
 # Étape mots si mots.json est dans ce dossier (référence privée de ce qui a été dit, faite à la main), sinon sautée ;
@@ -78,7 +78,7 @@ else
   mots=""
 fi
 
-unset WISPAD_LIVE_XAI_KEY WISPAD_LIVE_DEEPSEEK_KEY WISPAD_LIVE_OPENAI_KEY WISPAD_LIVE_TYPESAFE_KEY
+unset WISPAD_LIVE_XAI_KEY WISPAD_LIVE_DEEPSEEK_KEY WISPAD_LIVE_OPENAI_KEY
 source scripts/test-keys.sh
 deepseek="$(test_secret WISPAD_TEST_DEEPSEEK_API_KEY required)" || exit 1
 export WISPAD_LIVE_DEEPSEEK_KEY="$deepseek"
@@ -91,7 +91,8 @@ export WISPAD_LIVE_TESTS=1 WISPAD_TEXT_BENCH=1 WISPAD_TEXT_BENCH_DIR="$bench"
 build() {
   local tree=$1 name=$2
   local -a flags=()
-  if [[ -f "$tree/Sources/WispadCore/ListeningVote.swift" ]]; then
+  # Avant la 1.0, ce fichier n'était pas encore dans Text/.
+  if [[ -f "$tree/Sources/WispadCore/Text/ListeningVote.swift" || -f "$tree/Sources/WispadCore/ListeningVote.swift" ]]; then
     flags+=(-Xswiftc -DWISPAD_VOTE_DES_ECOUTES)
     print "Vote des écoutes (ListeningVote) compilé dans $name."
   fi

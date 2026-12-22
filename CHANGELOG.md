@@ -3,16 +3,31 @@
 Les versions publiées de Wispad, de la plus récente à la plus ancienne. Le fichier `Wispad.dmg` de chaque version
 est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 
-> **Note sur les plateformes** : Wispad est uniquement disponible pour macOS pour le moment. Les versions Windows,
-> iPhone et iPad sont en cours de construction : pour le moment, je ne suis pas satisfait de ce que ça donne, donc elles
-> ont été retirées en attendant d'être propres et au niveau de la version Mac.
+## 1.0.0 (22 décembre 2026)
 
-## 0.9.11 (20 décembre 2026)
+Wispad 1.0 écrit ta voix sur ton Mac : gratuit, sans compte, sans clé et sans connexion.
 
-Wispad 0.9.11 ne colle plus, à la fin de ta dictée, les indices que le modèle de correction a reçus.
+**Nouveau**
+- **Ta voix reste sur ton Mac** : le modèle qui t'écoute s'installe une fois (335 Mo ou 1,4 Go), puis marche sans connexion. Il faut un Mac à puce Apple. Tu dictais avec xAI ou OpenAI ? Rien ne change sans toi : Wispad te propose le passage, et continue en ligne pendant le téléchargement.
+- **Mis au propre sans IA** : hésitations, reprises à voix haute, nombres, dates, montants et ponctuation dictée s'écrivent bien, même sans clé. La relecture par IA devient facultative.
+- **14 langues** : français, anglais, allemand, espagnol, italien, portugais, néerlandais, polonais, grec, arabe, chinois, japonais, coréen et vietnamien.
+- **Mot pour mot** : ouvre une dictée pour la réécouter et voir, en rouge, ce que Wispad a retiré.
+- **Un nouveau visage** : icône, fenêtre, bulle, réglages et accueil, refaits en clair et en sombre.
+- **Homebrew** : Wispad s'installe aussi en une commande.
+
+**Mieux**
+- **Une seule autorisation** au lieu de deux, expliquée pas à pas avec les mots exacts de ta version de macOS. Tu peux essayer avant de l'accorder.
+- **Tout bas aussi** : une voix très basse ou un micro réglé trop bas sont entendus, du premier mot au dernier.
+- **Longs enregistrements** : ils se retranscrivent en plusieurs morceaux, sans rien perdre.
+- **Synchro** : les réglages propres à un autre appareil ne sont plus effacés, une panne se dit clairement et se répare seule.
+- **En cas de souci** : si Wispad s'arrête au démarrage, il propose la version d'avant ; une base abîmée se rouvre sans perdre ce qui se lit encore.
+- **Compter ce Mac** : un interrupteur coupe le seul envoi fait à yatofix.com.
 
 **Corrigé**
-- **« Transcription / seconde écoute » collé en fin de texte** : le modèle de correction (Claude notamment) recopiait parfois, après ta dictée, les passages que la seconde écoute du Mac lui donne en indice. La consigne interdit maintenant de les recopier, et s'ils reviennent quand même, ils sont retirés avant le collage.
+- **« Transcription / seconde écoute » collé en fin de texte** : les indices donnés au modèle de relecture ne sont plus recopiés après ta dictée.
+
+**Retiré**
+- Le cerveau en 3D et l'analyse par sujets des Statistiques, le juge des mots appris (TypeSafe), et les modèles qu'OpenAI arrête.
 
 ## 0.9.10 (20 décembre 2026)
 

@@ -355,13 +355,4 @@ struct PasteShortcutTests {
         #expect(!FocusedField.isWebContainer(role: "AXWebArea", hasTextCursor: true, editable: false, web: true))
         #expect(!FocusedField.isWebContainer(role: nil, hasTextCursor: true, editable: false, web: true))
     }
-
-    @Test func pasteStatusNeedsTextlessFocusBeforeAndAfter() {
-        #expect(FocusedField.status(confirmed: true, kinds: [.notText]) == .inserted)
-        #expect(FocusedField.status(confirmed: false, kinds: [.notText]) == .noTarget)
-        #expect(FocusedField.status(confirmed: false, kinds: [.notText, .unknown]) == .noTarget)
-        #expect(FocusedField.status(confirmed: false, kinds: [.notText, .text]) == .pasteSent)
-        #expect(FocusedField.status(confirmed: false, kinds: [.unknown]) == .pasteSent)
-        #expect(FocusedField.status(confirmed: false, kinds: [.text]) == .pasteSent)
-    }
 }

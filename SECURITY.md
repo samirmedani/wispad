@@ -1,10 +1,12 @@
-# Sécurité
+# Security
 
-Pour signaler une faille, **n'ouvre pas d'issue publique**. Utilise « Report a vulnerability » dans l'onglet
-Security du dépôt (signalement privé à [@samirmedani](https://github.com/samirmedani)). Décris le problème, comment le
-reproduire et son impact ; une réponse est donnée dès que possible.
+**Do not open a public issue for a vulnerability.** Report it privately:
+[Security › Report a vulnerability](https://github.com/samirmedani/wispad/security/advisories/new). Describe the problem,
+how to reproduce it and what it allows. Only the maintainer reads your report, and answers you there.
 
-Points sensibles de Wispad : clés API (fichier de l'app ou coffre de secrets), audio et transcriptions (jamais
-journalisés), accès d'accessibilité et collage dans les autres apps.
+Fixes go into the latest release only. Wispad updates itself in one click.
 
-*To report a vulnerability, use "Report a vulnerability" in the Security tab. Please do not open a public issue.*
+What matters most in Wispad: API keys, recorded audio and dictated text (never written to a log), and the access to other
+apps that lets it paste. Never put a key or a text you really dictated in a report: an invented example is enough.
+
+*Une faille se signale en privé, à la même adresse, en français si tu préfères. N'ouvre pas d'issue publique.*

@@ -14,7 +14,7 @@ import Testing
                     costUSD: 0.003, fallback: fallback, retryOf: "first")]
     }
 
-    @Test func reopeningKeepsBothCostsAndOneSuccessfulRelay() throws {
+    @Test func reopeningKeepsBothCostsAndTheirLink() throws {
         try withDatabase { path in
             let original = calls()
             var store: HistoryStore? = try HistoryStore(path: path)
@@ -22,13 +22,7 @@ import Testing
             store = nil
             let loaded = try HistoryStore(path: path).usageEvents()
             #expect(loaded.sorted { $0.id < $1.id } == original)
-            #expect(UsageSummary.make(events: loaded, period: .all).totalUSD == 0.005)
-            let summary = FallbackSummary.make(events: loaded, period: .all)
-            #expect(summary.total == 1)
-            #expect(summary.successes == 1)
-            #expect(summary.failures == 0)
-            #expect(summary.recent.first?.id == "second")
-            #expect(summary == FallbackSummary.make(events: Array(loaded.reversed()), period: .all))
+            #expect(UsageSummary.make(events: loaded).totalUSD == 0.005)
         }
     }
 
@@ -66,34 +60,6 @@ import Testing
         let oldCall = try JSONDecoder().decode(DictationAPICall.self, from: JSONSerialization.data(withJSONObject: old))
         #expect(oldCall.retryOf == nil)
         #expect(oldCall.fallback == call.fallback)
-    }
-
-    @Test func retryOutcomeWinsWithoutMergingUnrelatedRequests() {
-        var chain = calls()
-        chain[1].succeeded = false
-        chain.append(UsageEvent(id: "third", createdAt: instant.addingTimeInterval(2), api: .openAICleanup,
-                               model: "gpt-5.6-luna", costUSD: 0.004, fallback: fallback, retryOf: "second"))
-        let summary = FallbackSummary.make(events: chain, period: .all)
-        #expect(summary.total == 1)
-        #expect(summary.successes == 1)
-        var independent = chain.last!
-        independent.id = "independent"
-        independent.retryOf = nil
-        #expect(FallbackSummary.make(events: chain + [independent], period: .all).total == 2)
-        independent.retryOf = "independent"
-        #expect(FallbackSummary.make(events: [independent], period: .all).total == 1)
-    }
-
-    @Test func retryWithMissingOrUnrelatedParentStillCounts() {
-        let original = calls()
-        #expect(FallbackSummary.make(events: [original[1]], period: .all).successes == 1)
-        var unrelated = original[0]
-        unrelated.model = "gpt-4o"
-        #expect(FallbackSummary.make(events: [unrelated, original[1]], period: .all).total == 2)
-        var cycle = original
-        cycle[0].retryOf = "second"
-        cycle[1].succeeded = false
-        #expect(FallbackSummary.make(events: cycle, period: .all).total == 2)
     }
 
     private func withDatabase(_ body: (String) throws -> Void) throws {

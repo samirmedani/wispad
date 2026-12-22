@@ -53,8 +53,8 @@ struct NumberFormatTests {
         #expect(french("Compte 1 heure et 1/2, voire 2 semaines et ½.") == "Compte 1 heure et demie, voire 2 semaines et demie.")
         #expect(french("Ajoute 1/2 litre d'eau, score 2 et 1/2.") == "Ajoute 1/2 litre d'eau, score 2 et 1/2.")
         #expect(english("It took 2 months and 1/2.") == "It took 2 months and 1/2.")
-        #expect(DictationNumberFormat(smallNumbersInWords: false).instructions(english: false).contains("« deux mois et demi » → « 2 mois et demi »"))
-        #expect(DictationNumberFormat().instructions(english: false).contains("« deux mois et 1/2 » → « deux mois et demi »"))
+        #expect(sentPrompt { $0.numberFormat.smallNumbersInWords = false }.contains("« Et demi » reste en lettres (« 2 mois et demi »)"))
+        #expect(sentPrompt().contains("« Et demi » reste en lettres (« deux mois et demi »)"))
     }
 
     @Test func frenchPhoneNumbersAreWrittenByPairs() {
@@ -94,16 +94,12 @@ struct NumberFormatTests {
     @Test func samplesAndInstructionsUseTheChosenFormat() {
         #expect(DictationNumberFormat().samples(english: false) == ["12\(thin)500\(nb)€", "3,50\(nb)€", "15\(nb)%", "5\(nb)km"])
         #expect(DictationNumberFormat().samples(english: true) == ["€12,500", "$3.50", "15%", "5\(nb)km"])
-        let french = DictationNumberFormat().instructions(english: false)
+        let french = sentPrompt()
         #expect(french.contains("« vingt-cinq euros » → « 25\(nb)€ »"))
-        #expect(french.contains("→ « 06 12 34 56 78 »"))
-        #expect(french.contains("Ne regroupe jamais les chiffres d'une année"))
-        let words = DictationNumberFormat(symbols: false).instructions(english: false)
-        #expect(words.contains("« cinq kilomètres » → « 5 kilomètres »"))
-        #expect(DictationNumberFormat().instructions(english: true).contains("\"twenty-five dollars\" → \"$25\""))
-        var request = CorrectionRequest(transcript: "x")
-        request.numberFormat = DictationNumberFormat(thousands: .space)
-        #expect(CorrectionPrompt.system(for: request).contains("« 12 500 habitants »"))
+        #expect(french.contains("Téléphone par paires (« 06 12 34 56 78 »)"))
+        #expect(sentPrompt { $0.numberFormat = DictationNumberFormat(symbols: false) }.contains("« cinq kilomètres » → « 5 kilomètres »"))
+        #expect(sentPrompt(.english).contains("\"twenty-five dollars\" → \"$25\""))
+        #expect(sentPrompt { $0.numberFormat = DictationNumberFormat(thousands: .space) }.contains("« 12 500 habitants »"))
     }
 
     @Test func oldSettingsAreReadLeniently() throws {
@@ -133,8 +129,8 @@ struct NumberFormatTests {
         let outcome = await TextCleaner.clean(transcript: request.transcript, request: request, speech: speech, enabled: true,
                                               transport: { try await stub.request($0) })
         #expect(outcome.text == "Le loyer est de 1 500\(nb)€, appelle le 06 12 34 56 78.")
-        #expect(await stub.system.contains("Montants/unités :"))
-        #expect(await stub.system.contains("Nombres : 0-10 en lettres"))
+        #expect(await stub.system.contains("- Montants et unités : "))
+        #expect(await stub.system.contains("Nombres de zéro à dix en lettres"))
     }
 }
 
@@ -162,23 +158,13 @@ private actor NumberFormatHTTPStub {
 /// « En chiffres » garde l'ancienne règle. Sans réseau.
 struct NumberStyleTests {
     @Test func contextDecidesByDefaultInBothLanguages() {
-        let french = DictationNumberFormat().instructions(english: false)
-        #expect(french.contains("Nombres en lettres ou en chiffres : décide selon le contexte"))
-        #expect(french.contains("« les deux premières barres », « trois fois »"))
-        #expect(french.contains("(« 5 secondes de latence », « 60 images par seconde », « 2 Go », « 3 € »)"))
-        #expect(french.contains("(« entre 8 et 12 personnes »)"))
-        #expect(!french.contains("tout nombre qui compte"))
-        let english = DictationNumberFormat().instructions(english: true)
-        #expect(english.contains("Numbers in words or digits: decide from the context"))
-        #expect(english.contains("\"the first two bars\", \"three times\""))
-        #expect(!english.contains("Numbers, amounts and units: digits"))
-    }
-
-    @Test func digitsKeepTheFormerRule() {
-        let format = DictationNumberFormat(smallNumbersInWords: false)
-        #expect(format.instructions(english: false).contains("Nombres : tout nombre qui compte, mesure, date ou chiffre vraiment quelque chose s'écrit en chiffres : 4 modèles"))
-        #expect(!format.instructions(english: false).contains("décide selon le contexte"))
-        #expect(format.instructions(english: true).contains("Numbers: write numbers that really count, measure or date something as digits"))
+        let french = sentPrompt()
+        #expect(french.contains("Nombres de zéro à dix en lettres dans une phrase courante (« trois fois »"))
+        #expect(french.contains("« les 2 dernières lignes » → « les deux dernières lignes »"))
+        #expect(french.contains("« 5 secondes de latence », « 16 Go », « 3 € », « entre 8 et 12 »"))
+        let english = sentPrompt(.english)
+        #expect(english.contains("Numbers from zero to nine in words in an everyday sentence (\"three times\""))
+        #expect(english.contains("\"5 seconds of latency\", \"16 GB\", \"$3\", \"between 8 and 12\""))
     }
 
     /// La consigne envoyée suit le réglage, dans la langue de la dictée ; la consigne de base ne fixe plus rien.
@@ -189,9 +175,9 @@ struct NumberStyleTests {
             request.numberFormat = DictationNumberFormat(smallNumbersInWords: inWords)
             let system = CorrectionPrompt.system(for: request)
             let english = language == .english
-            #expect(system.contains(english ? "spell 0-9 in everyday sentences" : "0-10 en lettres dans phrases courantes") == inWords)
-            #expect(system.contains(english ? "write all counting/measuring numbers as digits" : "tout nombre qui compte/mesure en chiffres") == !inWords)
-            #expect(system.contains(english ? "Amounts/units:" : "Montants/unités :"))
+            #expect(system.contains(english ? "Numbers from zero to nine in words" : "Nombres de zéro à dix en lettres") == inWords)
+            #expect(system.contains(english ? "digits for everything that counts or measures" : "en chiffres pour tout ce qui compte ou mesure") == !inWords)
+            #expect(system.contains(english ? "- Amounts and units: " : "- Montants et unités : "))
         }
     }
 

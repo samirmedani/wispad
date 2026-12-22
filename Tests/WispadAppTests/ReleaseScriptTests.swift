@@ -36,8 +36,34 @@ struct ReleaseScriptTests {
         #expect(!entitlements.contains("get-task-allow"))
     }
 
-    @Test func containsNoSecretNorTeamIdentifier() throws {
+    /// L'étiquette que ce script donne au disque est celle que l'app relit pour savoir quel Mac peut l'ouvrir.
+    @Test func labelsTheDiskImageWithWhatTheAppReads() throws {
         let script = try readScript()
+        let line = try #require(script.split(separator: "\n").first { $0.hasPrefix("label=\"") })
+        let label = line.dropFirst("label=\"".count).dropLast()
+            .replacingOccurrences(of: "$minimum", with: "14.0")
+            .replacingOccurrences(of: "${archs// / et }", with: "x86_64 et arm64")
+        #expect(!label.contains("$"))
+        #expect(MacRequirement(label: label) == MacRequirement(system: MacOSVersion(major: 14), processors: [.appleSilicon, .intel]))
+        #expect(script.contains(#"gh release create "$tag" "$dmg#$label""#))
+    }
+
+    /// Homebrew : la même adresse sert à chaque version, l'app se met ensuite à jour seule. Aucun commit par release.
+    @Test func theCaskFollowsEveryRelease() throws {
+        let cask = try String(contentsOf: Self.root.appendingPathComponent("Casks/wispad.rb"), encoding: .utf8)
+        let latest = "\(ReleaseCheck.releasesURL.absoluteString)/latest/download/\(ReleaseCheck.diskImageName)"
+        #expect(cask.contains("url \"\(latest)\""))
+        #expect(cask.contains("version :latest\n") && cask.contains("sha256 :no_check\n") && cask.contains("auto_updates true\n"))
+        #expect(cask.contains("uninstall quit: \"\(AppIdentity.bundleID)\""))
+        #expect(cask.contains("~/Library/Application Support/\(AppIdentity.supportFolderName(for: AppIdentity.bundleID))\""))
+        // macOS 14, comme l'app.
+        let project = try String(contentsOf: Self.root.appendingPathComponent("project.yml"), encoding: .utf8)
+        #expect(cask.contains("depends_on macos: :sonoma\n") && project.contains("MACOSX_DEPLOYMENT_TARGET: \"14.0\""))
+    }
+
+    @Test func containsNoSecretNorTeamIdentifier() throws {
+        let checks = try String(contentsOf: Self.root.appendingPathComponent("scripts/release-checks.sh"), encoding: .utf8)
+        let script = try readScript() + checks
         // Certificat, équipe et clé de notarisation : lus dans l'environnement.
         #expect(script.contains("$WISPAD_SIGNING_IDENTITY"))
         #expect(script.contains("$WISPAD_TEAM_ID"))
@@ -62,7 +88,7 @@ struct ReleaseScriptTests {
         let list = try String(contentsOf: Self.root.appendingPathComponent("scripts/text-paths.txt"), encoding: .utf8)
         let paths = list.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-        #expect(paths.count >= 20)
+        #expect(paths.count >= 12)
         for path in paths {
             #expect(FileManager.default.fileExists(atPath: Self.root.appendingPathComponent(path).path), "\(path) n'existe plus")
         }

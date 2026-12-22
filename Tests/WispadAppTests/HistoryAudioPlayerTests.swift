@@ -283,13 +283,14 @@ struct HistoryAudioPlayerTests {
     @Test func progressTracksTheBackendWithoutRetainingTheOwner() async throws {
         let backend = FakeHistoryAudioPlayback()
         var player: HistoryAudioPlayer? = HistoryAudioPlayer { _ in backend }
-        weak let weakPlayer = player
+        // Pas de `weak let` : Xcode 26.0 à 26.3 ne le connaît pas.
+        let survivor = { [weak player] in player }
         try player?.play(recordID: "first", url: firstURL)
         backend.currentTime = 9.25
         player?.refreshProgress()
         #expect(player?.position == 9.25)
         player = nil
-        #expect(weakPlayer == nil)
+        #expect(survivor() == nil)
         await Task.yield()
         #expect(!backend.isPlaying)
         #expect(backend.stopCount == 1)

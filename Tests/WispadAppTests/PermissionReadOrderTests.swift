@@ -14,8 +14,8 @@ struct PermissionReadOrderTests {
         var order = PermissionReadOrder()
         let slow = order.start()
         let quick = order.start()
-        let quickKept = order.accepts(quick, for: .accessibility)
-        let slowKept = order.accepts(slow, for: .accessibility)
+        let quickKept = order.accepts(quick, for: .keyboard)
+        let slowKept = order.accepts(slow, for: .keyboard)
         #expect(quickKept)
         #expect(!slowKept)
         // Chaque valeur suit sa propre dernière lecture : la lente reste la plus récente pour le micro, une seule fois.
@@ -24,7 +24,7 @@ struct PermissionReadOrderTests {
         #expect(slowMicrophone)
         #expect(!slowMicrophoneAgain)
         let later = order.start()
-        let laterAccessibility = order.accepts(later, for: .accessibility)
+        let laterAccessibility = order.accepts(later, for: .keyboard)
         let laterMicrophone = order.accepts(later, for: .microphone)
         #expect(laterAccessibility)
         #expect(laterMicrophone)
@@ -35,10 +35,8 @@ struct PermissionReadOrderTests {
 /// réponse hors du fil principal peut être retenue (`hold`) : la lecture est faite et sa valeur prise, puis sa réponse
 /// attend `release` sans retenir aucun fil, ni la file des autorisations que d'autres tests partagent.
 private final class PermissionSource: @unchecked Sendable {
-    static let nothingGranted = PermissionReading(microphone: .notDetermined, accessibility: false, inputMonitoring: false,
-                                                  launchAtLogin: false)
-    static let allGranted = PermissionReading(microphone: .authorized, accessibility: true, inputMonitoring: true,
-                                              launchAtLogin: true)
+    static let nothingGranted = PermissionReading.nothing
+    static let allGranted = PermissionReading.all
 
     @Guarded var reading = PermissionSource.nothingGranted
     @Guarded var readsHere = 0
@@ -83,6 +81,7 @@ private final class PermissionSource: @unchecked Sendable {
 private final class PermissionFixture {
     let directory: URL
     let source: PermissionSource
+    let mac = FakeMac()
     let model: AppModel
 
     init() throws {
@@ -101,16 +100,10 @@ private final class PermissionFixture {
         model.overlay.displaysPanel = false
     }
 
-    /// Premier lancement guidé rejoué sur ce modèle, dont macOS simulé accorde tout, lu sur place.
+    /// Accueil rejoué sur ce modèle, dont macOS simulé accorde tout, lu sur place.
     func guide() -> OnboardingController {
-        var system = OnboardingSystem()
-        system.permissions = {
-            OnboardingSystem.PermissionSnapshot(microphoneGranted: true, accessibilityTrusted: true, inputMonitoringTrusted: true)
-        }
-        system.pollPermissions = nil
-        system.keyboardListening = { _ in true }
-        system.reinstallKeyboard = { _ in }
-        let guide = OnboardingController(model: model, step: .permissions, replay: true, system: system)
+        mac.grantAll()
+        let guide = OnboardingController(model: model, step: .everywhere, replay: true, system: mac.system)
         model.onboarding = guide
         guide.resume()
         return guide
@@ -120,18 +113,6 @@ private final class PermissionFixture {
         model.onboarding?.suspend()
         try? FileManager.default.removeItem(at: directory)
     }
-}
-
-/// Attend qu'une condition devienne vraie, sans bloquer le fil principal : rend la main dès qu'elle l'est, les 15 s ne
-/// servent qu'aux machines de CI chargées. Jamais pour prouver une absence.
-@MainActor
-private func settles(_ condition: () -> Bool, seconds: Double = 15) async -> Bool {
-    let deadline = Date().addingTimeInterval(seconds)
-    while !condition() {
-        if Date() > deadline { return false }
-        try? await Task.sleep(nanoseconds: 10_000_000)
-    }
-    return true
 }
 
 @MainActor
@@ -148,7 +129,7 @@ struct AppPermissionReadTests {
         let applied = await settles { !f.model.readingPermissions }
         #expect(applied)
         #expect(f.model.microphoneStatus == .authorized)
-        #expect(f.model.accessibilityTrusted && f.model.inputMonitoringTrusted)
+        #expect(f.model.controlAccess == .everywhere)
         #expect(f.model.settings.launchAtLogin)
         #expect(f.source.readsOffMain == 1)
         #expect(f.source.readsHere == 0)
@@ -164,7 +145,7 @@ struct AppPermissionReadTests {
         f.source.reading = PermissionSource.allGranted
         f.model.refreshPermissions()
         #expect(f.model.microphoneStatus == .authorized)
-        #expect(f.model.accessibilityTrusted && f.model.inputMonitoringTrusted)
+        #expect(f.model.controlAccess == .everywhere)
         #expect(f.source.readsHere == 1)
         #expect(f.source.readsOffMain == 0)
     }
@@ -185,7 +166,7 @@ struct AppPermissionReadTests {
         f.source.release()
         let reread = await settles { f.source.readsOffMain == 2 && !f.model.readingPermissions }
         #expect(reread)
-        #expect(f.model.accessibilityTrusted && f.model.inputMonitoringTrusted)
+        #expect(f.model.controlAccess == .everywhere)
         try await Task.sleep(for: .milliseconds(50))
         #expect(f.source.readsOffMain == 2)
         #expect(f.source.readsHere == 0)
@@ -203,38 +184,36 @@ struct AppPermissionReadTests {
         f.source.reading = PermissionSource.allGranted
         f.model.refreshPermissions()
         #expect(f.model.microphoneStatus == .authorized)
-        #expect(f.model.accessibilityTrusted && f.model.inputMonitoringTrusted)
+        #expect(f.model.controlAccess == .everywhere)
         f.source.release()
         let answered = await settles { !f.model.readingPermissions }
         #expect(answered)
         #expect(f.model.microphoneStatus == .authorized)
-        #expect(f.model.accessibilityTrusted && f.model.inputMonitoringTrusted)
+        #expect(f.model.controlAccess == .everywhere)
         #expect(f.model.settings.launchAtLogin)
         f.source.reading = PermissionSource.nothingGranted
         f.model.refreshPermissionsInBackground()
-        let withdrawn = await settles { !f.model.readingPermissions && !f.model.accessibilityTrusted }
+        let withdrawn = await settles { !f.model.readingPermissions && f.model.controlAccess == .none }
         #expect(withdrawn)
         #expect(f.model.microphoneStatus == .notDetermined)
-        #expect(!f.model.inputMonitoringTrusted)
     }
 
-    /// Le premier lancement guidé lit l'accessibilité et la surveillance des entrées pendant qu'une lecture de l'app, partie
+    /// L'accueil lit l'accès aux autres apps pendant qu'une lecture de l'app, partie
     /// avant, tarde : chaque valeur garde sa lecture la plus récente. Le micro, que seule l'app a lu, s'affiche.
     @Test func eachValueKeepsItsNewestReadingAcrossTheAppAndTheGuide() async throws {
         let f = try PermissionFixture()
         defer { f.dispose() }
-        f.source.reading = PermissionReading(microphone: .authorized, accessibility: false, inputMonitoring: false,
-                                             launchAtLogin: false)
+        f.source.reading = PermissionReading(microphone: .authorized, keyboard: KeyboardPermissions(), launchAtLogin: false)
         f.source.hold()
         f.model.refreshPermissionsInBackground()
         let started = await settles { f.source.readsOffMain == 1 }
         #expect(started)
         _ = f.guide()
-        #expect(f.model.accessibilityTrusted && f.model.inputMonitoringTrusted)
+        #expect(f.model.controlAccess == .everywhere)
         f.source.release()
         let answered = await settles { !f.model.readingPermissions }
         #expect(answered)
-        #expect(f.model.accessibilityTrusted && f.model.inputMonitoringTrusted)
+        #expect(f.model.controlAccess == .everywhere)
         #expect(f.model.microphoneStatus == .authorized)
     }
 
@@ -243,8 +222,7 @@ struct AppPermissionReadTests {
     @Test func launchAtLoginSwitchedDuringASlowReadStaysAsSwitched() async throws {
         let f = try PermissionFixture()
         defer { f.dispose() }
-        f.source.reading = PermissionReading(microphone: .authorized, accessibility: true, inputMonitoring: true,
-                                             launchAtLogin: false)
+        f.source.reading = PermissionReading(microphone: .authorized, keyboard: .all, launchAtLogin: false)
         f.source.hold()
         f.model.refreshPermissionsInBackground()
         let started = await settles { f.source.readsOffMain == 1 }
@@ -257,6 +235,6 @@ struct AppPermissionReadTests {
         #expect(answered)
         #expect(f.model.settings.launchAtLogin)
         #expect(f.model.microphoneStatus == .authorized)
-        #expect(f.model.accessibilityTrusted && f.model.inputMonitoringTrusted)
+        #expect(f.model.controlAccess == .everywhere)
     }
 }

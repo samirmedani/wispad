@@ -9,7 +9,7 @@ private final class InsightsFixture {
     let directory: URL
     var model: AppModel!
 
-    init(judge: @escaping ([CorrectionLearner.Candidate], String, SpeechRequest) async -> TermJudgement = { _, _, _ in
+    init(judge: @escaping ([CorrectionLearner.Candidate], String, SpeechRequest?) async -> TermJudgement = { _, _, _ in
         TermJudgement(kept: [])
     }) throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-dictionary-insights-" + UUID().uuidString)
@@ -51,17 +51,15 @@ private final class InsightsFixture {
 /// Apprentissage des noms que la correction répare d'une dictée à l'autre, et suggestions de l'écran Dictionnaire.
 @MainActor
 struct DictionaryInsightsAppTests {
-    private let jev = DictionaryJudge(kind: .jev, provider: "TypeSafe", model: "modele-fictif")
-    private static let answered = [UsageEvent(api: .typesafeJudge, model: "modele-fictif", costUSD: nil, succeeded: true)]
+    private static let judge = DictionaryJudge(kind: .correctionModel, provider: "DeepSeek", model: "modele-fictif")
 
     /// Un nom écrit de plusieurs façons d'une dictée à l'autre passe par le même juge, puis entre au dictionnaire
     /// avec sa graphie marquée et son origine « écrit de plusieurs façons ».
     @Test func aNameWrittenSeveralWaysIsJudgedThenLearned() async throws {
         var judged: [[CorrectionLearner.Candidate]] = []
-        let jev = self.jev
         let f = try InsightsFixture(judge: { candidates, _, _ in
             judged.append(candidates)
-            return TermJudgement(kept: candidates.map { LearnedTerm(term: $0.corrected, judge: jev) }, usages: Self.answered)
+            return TermJudgement(kept: candidates.map { LearnedTerm(term: $0.corrected, judge: Self.judge) })
         })
         defer { f.dispose() }
         for (id, text) in [("a", "On pousse sur TestFlight ce soir."), ("b", "La build part sur Testflight."),
@@ -77,17 +75,16 @@ struct DictionaryInsightsAppTests {
         #expect(judged.last == [CorrectionLearner.Candidate(heard: "Testflight", corrected: "TestFlight")])
         let entry = try #require(f.model.dictionary.first { $0.term == "TestFlight" })
         #expect(entry.source == .spelling)
-        #expect(entry.origin == .learned(jev))
+        #expect(entry.origin == .learned(Self.judge))
     }
 
     @Test func aNameRepairedInTwoDictationsIsJudgedThenLearned() async throws {
         var judged: [[CorrectionLearner.Candidate]] = []
         var dictatedTexts: [String] = []
-        let jev = self.jev
         let f = try InsightsFixture(judge: { candidates, dictated, _ in
             judged.append(candidates)
             dictatedTexts.append(dictated)
-            return TermJudgement(kept: candidates.map { LearnedTerm(term: $0.corrected, judge: jev) }, usages: Self.answered)
+            return TermJudgement(kept: candidates.map { LearnedTerm(term: $0.corrected, judge: Self.judge) })
         })
         defer { f.dispose() }
         try await f.dictate("a", raw: "on branche sentri sur l'app", final: "On branche Sentry sur l'app.")
@@ -99,7 +96,7 @@ struct DictionaryInsightsAppTests {
         #expect(dictatedTexts == ["l'erreur est dans sentri"])
         let entry = try #require(f.model.dictionary.first)
         #expect(entry.term == "Sentry")
-        #expect(entry.origin == .learned(jev))
+        #expect(entry.origin == .learned(Self.judge))
         #expect(entry.heard == "sentri")
         #expect(entry.source == .repeatedFix)
         #expect(f.model.coordinator.learningOfferedTerms == ["Sentry"])
@@ -108,13 +105,12 @@ struct DictionaryInsightsAppTests {
         #expect(judged.count == 1)
     }
 
-    @Test func aRejectedNameIsNotResubmittedButASilentJudgeIsRetried() async throws {
+    @Test func aRejectedNameIsNotResubmittedButAnInterruptedJudgementIsRetried() async throws {
         var calls = 0
         var answers = true
         let f = try InsightsFixture(judge: { _, _, _ in
             calls += 1
-            return TermJudgement(kept: [], usages: answers ? Self.answered
-                                 : [UsageEvent(api: .typesafeJudge, model: "modele-fictif", costUSD: nil, succeeded: false)])
+            return TermJudgement(kept: [], isSettled: answers)
         })
         defer { f.dispose() }
         try await f.dictate("a", raw: "on branche sentri sur l'app", final: "On branche Sentry sur l'app.")
@@ -134,8 +130,7 @@ struct DictionaryInsightsAppTests {
         var calls = 0
         let f = try InsightsFixture(judge: { candidates, _, _ in
             calls += 1
-            return TermJudgement(kept: candidates.map { LearnedTerm(term: $0.corrected, judge: DictionaryJudge(kind: .jev, provider: "TypeSafe", model: "modele-fictif")) },
-                                 usages: Self.answered)
+            return TermJudgement(kept: candidates.map { LearnedTerm(term: $0.corrected, judge: Self.judge) })
         })
         defer { f.dispose() }
         f.model.settings.learnCorrections = false

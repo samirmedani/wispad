@@ -77,11 +77,11 @@ struct InsertionContinuationTests {
         var request = CorrectionRequest(transcript: "demain c'est mieux")
         #expect(!CorrectionPrompt.userText(request).contains("Texte juste avant le curseur"))
         request.textBeforeCursor = "Je pense que"
-        #expect(CorrectionPrompt.userText(request).contains("Texte juste avant le curseur (la dictée sera collée juste après ; ne jamais le recopier): « Je pense que »"))
+        #expect(CorrectionPrompt.userText(request).contains("Texte juste avant le curseur (ne pas recopier): « Je pense que »"))
         request.textBeforeCursor = ""
-        #expect(CorrectionPrompt.userText(request).contains("ne jamais le recopier): «  »"))
+        #expect(CorrectionPrompt.userText(request).contains("Texte juste avant le curseur (ne pas recopier): «  »"))
         #expect(CorrectionPrompt.system(for: request).contains("S'il s'arrête en milieu de phrase"))
-        #expect(CorrectionPrompt.system(for: CorrectionRequest(transcript: "x", language: .english)).contains("If mid-sentence"))
+        #expect(sentPrompt(.english).contains("If it stops mid-sentence"))
     }
 
     @Test func agreementContextKeepsTheParagraphBeforeTheCursor() {
@@ -94,11 +94,11 @@ struct InsertionContinuationTests {
         #expect(prompt.contains(paragraph))
         #expect(!prompt.contains(String(repeating: "x", count: CorrectionRequest.cursorContextLimit)))
         #expect(!prompt.contains("replacent les agendas"))
-        #expect(prompt.contains("orthographe uniquement): Victor"))
-        #expect(!prompt.contains("champ de saisie vide"))
-        #expect(CorrectionPrompt.system(for: request).contains("même après saut de ligne"))
+        #expect(prompt.contains("Termes des dictées précédentes (orthographe seulement): Victor"))
+        #expect(!prompt.contains("utilisable pour un accord"))
+        #expect(CorrectionPrompt.system(for: request).contains("même après un saut de ligne, puis dans la conversation si elle est marquée utilisable"))
         request.windowMayResolveAgreement = true
-        #expect(CorrectionPrompt.userText(request).contains("champ de saisie vide"))
+        #expect(CorrectionPrompt.userText(request).contains("Conversation visible, utilisable pour un accord (ne pas recopier)"))
     }
 
     @Test func exactContinuationKeepsItsEarlierSubject() {

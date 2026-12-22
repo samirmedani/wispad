@@ -1,6 +1,6 @@
 #!/bin/sh
 # Avant chaque commit : aucun secret ni fichier interdit dans ce qui est indexé.
-# Installé par scripts/install-hooks.sh. Contournement exceptionnel : git commit --no-verify.
+# Installé par scripts/install-hooks.sh.
 bad=$(git diff --cached --name-only --diff-filter=ACR | grep -Ei '\.(wav|m4a|mp3|aiff|caf|flac|sqlite|db|p8|p12|pfx|pem|key|cer|mobileprovision|provisionprofile|dmg|pkg|zip|ipa)$|(^|/)(review|PROJECT)\.md$|Signing\.local\.xcconfig|api-keys\.json|(^|/)\.env' || true)
 if [ -n "$bad" ]; then
   echo "Commit refusé : fichiers interdits (voir CONTRIBUTING.md) :" >&2

@@ -90,6 +90,28 @@ struct ShiftToSendTests {
         #expect(logic.engine.isIdle)
     }
 
+    /// ⌃ ⇧ D pour dicter : sa Maj est celle du raccourci. Sans cette règle, chaque dictée partait avec Entrée.
+    @Test func aShortcutThatContainsShiftNeverSends() {
+        let combination = ModifierMask.control | shift
+        for handsFree in [false, true] {
+            var logic = HotkeyLogic()
+            let config = HotkeyConfig(keyCode: 2, modifierFlags: combination)
+            func key(_ phase: KeyPhase, at time: Int) -> KeyEvent { KeyEvent(phase: phase, keyCode: 2, flags: combination, time: time) }
+            _ = logic.handle(key(.down, at: 1_000), config: config)
+            if handsFree {
+                _ = logic.handle(key(.up, at: 1_050), config: config)
+                #expect(logic.handle(key(.down, at: 1_150), config: config).effects == [.startToggle])
+                _ = logic.handle(key(.up, at: 1_200), config: config)
+                let stop = logic.handle(key(.down, at: 3_000), config: config)
+                #expect(stop.effects == [.stopToggle] && !stop.sendAfterPaste)
+            } else {
+                _ = logic.tick(at: 1_200, keyStillDown: true)
+                let stop = logic.handle(key(.up, at: 3_000), config: config)
+                #expect(stop.effects == [.stopPushToTalk] && !stop.sendAfterPaste)
+            }
+        }
+    }
+
     @Test func aShortcutThatAlreadyUsesShiftIsLeftAlone() {
         let event = flags(fn, fnFlag | shift, at: 1_000)
         var config = HotkeyConfig(keyCode: fn, modifierFlags: fnFlag | shift, capturing: true)

@@ -11,7 +11,13 @@ struct UpdateInstallerTests {
         var steps: [String] = []
         var opened: [URL] = []
         var removed: [URL] = []
+        /// Copies cachées renommées : « ancien nom → nouveau nom ».
+        var moved: [String] = []
+        var movesFail = false
         var relaunched: [String]?
+        /// Copie de secours confiée à l'aide de relance.
+        var backup: URL?
+        var forgotten: [String] = []
         var terminated = false
         /// Étape affichée au moment où la fermeture est demandée.
         var phaseAtTerminate: UpdateInstaller.Phase?
@@ -20,17 +26,16 @@ struct UpdateInstallerTests {
         var downloadError: Error?
         var signatureValid = true
         var diskVersion: String? = "0.1.2"
+        /// Ce que demande l'app du disque (macOS, processeurs).
+        var diskRequirement = MacRequirement(system: MacOSVersion(major: 14), processors: [.appleSilicon, .intel])
         var idle = true
         /// Étape affichée à chaque pause : chacune doit rester visible un instant.
         var paused: [UpdateInstaller.Phase?] = []
-        /// Installation notée pour la nouvelle version : « tag ← version d'avant ».
-        var handoff: String?
-        /// Effacements de la copie cachée notés à chaque pause (le premier, avant la copie, la vide seulement).
-        var stagedRemovalsAtPause: [Int] = []
     }
 
     private static var app: URL { URL(fileURLWithPath: "/Applications/Wispad.app") }
     private static var staged: URL { UpdateInstallRules.stagingURL(for: app) }
+    private static var backup: URL { UpdateInstallRules.backupURL(for: app) }
     private static var release: ReleaseInfo {
         ReleaseInfo(
             version: SemanticVersion(major: 0, minor: 1, patch: 2), tag: "v0.1.2", notes: "",
@@ -58,18 +63,28 @@ struct UpdateInstallerTests {
         }
         system.detach = { _ in journal.steps.append("detach") }
         system.bundleVersion = { _ in journal.diskVersion }
+        system.requirement = { _ in journal.diskRequirement }
+        system.mac = { HostMac(system: MacOSVersion(major: 14, minor: 6), processor: .intel) }
         system.verify = { url, _ in
             journal.steps.append("verify " + url.lastPathComponent)
             return journal.signatureValid
         }
         system.copy = { _, destination in journal.steps.append("copy " + destination.lastPathComponent) }
         system.swap = { staged, app in journal.steps.append("swap \(staged.lastPathComponent) \(app.lastPathComponent)") }
+        system.move = { source, destination in
+            guard !journal.movesFail else { return false }
+            journal.moved.append("\(source.lastPathComponent) → \(destination.lastPathComponent)")
+            return true
+        }
         system.remove = { journal.removed.append($0) }
+        system.discard = { journal.removed.append($0) }
+        system.forgetFailure = { journal.forgotten.append($0) }
         // Verrou entre instances toujours libre ici (le vrai est testé dans UpdateToolsTests) : les tests, lancés en
         // parallèle, ne se le disputent pas.
         system.lock = { {} }
-        system.relaunch = { _, arguments in
+        system.relaunch = { _, arguments, backup in
             journal.relaunched = arguments
+            journal.backup = backup
             return true
         }
         // Le vrai NSApp.terminate ne rend la main que si macOS refuse de fermer l'app : ici, il la rend toujours.
@@ -81,11 +96,7 @@ struct UpdateInstallerTests {
         system.forceQuit = { journal.quitSteps.append("arrêt forcé") }
         system.open = { journal.opened.append($0) }
         // Aucune attente réelle : seule l'étape affichée au moment de la pause est notée.
-        system.pause = { [weak installer] _ in
-            journal.paused.append(installer?.phase)
-            journal.stagedRemovalsAtPause.append(journal.removed.filter { $0 == Self.staged }.count)
-        }
-        system.handoff = { release, previous in journal.handoff = release.tag + " ← " + previous }
+        system.pause = { [weak installer] _ in journal.paused.append(installer?.phase) }
         installer.system = system
         return installer
     }
@@ -150,19 +161,48 @@ struct UpdateInstallerTests {
                                   "verify .Wispad.nouveau.app", "detach", "swap .Wispad.nouveau.app Wispad.app"])
         #expect(journal.relaunched == ["--updated", "--section", "home"])
         #expect(journal.phaseAtTerminate == .relaunching)
-        // Chaque étape rapide reste visible un instant, puis la nouvelle version reprend l'avancement.
+        // Chaque étape rapide reste visible un instant.
         #expect(journal.paused == [.verifying, .installing, .relaunching])
-        #expect(journal.handoff == "v0.1.2 ← 0.1.1")
-        // Après l'échange, la copie cachée contient l'ancienne version : elle reste sur le disque pendant la pause de
-        // la relance (cette instance tourne encore), puis est effacée.
-        #expect(journal.stagedRemovalsAtPause.last == 1)
-        #expect(journal.removed.filter { $0 == Self.staged }.count == 2)
-        // La fenêtre de mise à jour (en feuille) se ferme avant la demande : sinon macOS refuse de quitter.
+        // Après l'échange, la copie cachée contient l'ancienne version : gardée sous son nom de secours, confiée à
+        // l'aide de relance, jamais effacée ici (le seul effacement est celui d'avant la copie).
+        #expect(journal.moved == [".Wispad.nouveau.app → .Wispad.ancien.app"])
+        #expect(journal.backup == Self.backup)
+        #expect(journal.removed.filter { $0 == Self.staged }.count == 1)
+        // Ce qui doit se fermer avant la relance se ferme avant la demande de quitter.
         #expect(journal.quitSteps.prefix(2) == ["fenêtres", "fermeture"])
-        // L'ancienne version (dans la copie cachée après l'échange) est effacée ; l'app elle-même jamais.
-        #expect(journal.removed.contains(Self.staged))
         #expect(!journal.removed.contains(Self.app))
         #expect(journal.opened.isEmpty)
+    }
+
+    /// Copie de secours impossible à garder : la mise à jour se termine comme avant, sans essai ni reste.
+    @Test func anUpdateWithoutABackupStillFinishes() async throws {
+        let journal = Journal()
+        journal.movesFail = true
+        let installer = makeInstaller(journal)
+        install(installer, journal)
+        try await waitUntil { journal.terminated }
+        #expect(journal.backup == nil && journal.relaunched != nil)
+        #expect(journal.removed.filter { $0 == Self.staged }.count == 2)
+    }
+
+    /// Une minute de marche : l'ancienne version part, renommée d'abord, et la nouvelle n'est plus écartée.
+    @Test func theFormerVersionIsRemovedAtTheEndOfTheTrial() async {
+        let journal = Journal()
+        let installer = makeInstaller(journal)
+        installer.system.exists = { $0 == Self.backup }
+        await installer.concludeTrial()
+        #expect(journal.moved == [".Wispad.ancien.app → .Wispad.nouveau.app"])
+        #expect(journal.removed == [Self.staged, Self.staged])
+        #expect(journal.forgotten == ["0.1.2"])
+        // Sans essai, ou pendant qu'un autre Wispad installe : rien.
+        let idle = Journal()
+        let other = makeInstaller(idle)
+        other.system.exists = { _ in false }
+        await other.concludeTrial()
+        other.system.exists = { $0 == Self.backup }
+        other.system.lock = { nil }
+        await other.concludeTrial()
+        #expect(idle.moved.isEmpty && idle.removed.isEmpty)
     }
 
     /// Fermeture refusée par macOS (feuille ou fenêtre modale restée ouverte) : l'ancienne instance, qui ne peut plus
@@ -224,6 +264,25 @@ struct UpdateInstallerTests {
         #expect(!journal.steps.contains { $0.hasPrefix("swap") })
     }
 
+    /// Version que macOS refuserait d'ouvrir (macOS trop ancien, autre processeur) : arrêtée avant la copie. Avant,
+    /// elle remplaçait l'app, et ce Mac n'avait plus de Wispad du tout.
+    @Test func aVersionThisMacCannotOpenReplacesNothing() async throws {
+        for (requirement, obstacle) in [
+            (MacRequirement(system: MacOSVersion(major: 15), processors: [.appleSilicon, .intel]), MacObstacle.system(MacOSVersion(major: 15))),
+            (MacRequirement(system: MacOSVersion(major: 14), processors: [.appleSilicon]), .processor),
+        ] {
+            let journal = Journal()
+            journal.diskRequirement = requirement
+            let installer = makeInstaller(journal)
+            install(installer, journal)
+            try await waitUntil { !installer.isBusy }
+            #expect(installer.phase == .failed(.unsupported(obstacle)))
+            #expect(journal.steps == ["download", "mount", "detach"])
+            #expect(journal.quitSteps.isEmpty)
+            #expect(!journal.removed.contains(Self.app))
+        }
+    }
+
     @Test func downloadFailureIsExplained() async throws {
         let journal = Journal()
         journal.downloadError = URLError(.notConnectedToInternet)
@@ -271,11 +330,12 @@ struct UpdateInstallerTests {
         #expect(journal.steps.last == "swap .Wispad.nouveau.app Wispad.app")
     }
 
-    /// Wispad quitté entre la copie et le remplacement : la copie cachée part au lancement suivant, jamais l'app.
+    /// Wispad quitté entre la copie et le remplacement : la copie cachée part au lancement suivant, jamais l'app ni
+    /// l'ancienne version gardée pendant l'essai.
     @Test func leftoverCopyIsRemovedAtLaunch() {
         let journal = Journal()
         let installer = makeInstaller(journal)
-        installer.system.exists = { $0 == Self.staged }
+        installer.system.exists = { $0 == Self.staged || $0 == Self.backup }
         installer.removeLeftovers()
         #expect(journal.removed == [Self.staged])
         installer.system.exists = { _ in false }

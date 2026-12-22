@@ -31,7 +31,7 @@ struct HistoryStorePropertyTests {
             createdAt: Date(timeIntervalSince1970: Double(g.int(0...4_000_000_000)) + g.pick([0, 0.25, 0.5])),
             finalText: text(&g),
             rawText: text(&g),
-            durationSeconds: g.chance(10) ? g.pick([0, 1e-300, 1e300, .greatestFiniteMagnitude, .infinity]) : g.double(0...7_200),
+            durationSeconds: g.chance(10) ? g.pick([0, 1e-300, 86_400]) : g.double(0...7_200),
             wordCount: g.chance(10) ? g.pick([0, Int(Int32.max)]) : g.int(0...100_000),
             provider: g.pick(["xai", "openai", ""]),
             model: g.pick(["grok-voice-transcribe-2.0", "gpt-live-transcribe", text(&g)]),

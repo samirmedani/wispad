@@ -92,9 +92,6 @@ private actor CleanupRetryStub {
         #expect(log.events.map(\.succeeded) == [false, false])
         #expect(log.events.map(\.fallback) == [fallback, fallback])
         #expect(log.events[1].retryOf == log.events[0].id)
-        let summary = FallbackSummary.make(events: log.events, period: .all)
-        #expect(summary.total == 1)
-        #expect(summary.failures == 1)
     }
 
     @Test func disabledReasoningFlagNeverAddsCompatibilityRetry() async {

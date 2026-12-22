@@ -47,9 +47,9 @@ STREAM_CUT_SECONDS, STREAM_SECONDS = 200, 480
 # Ce qui, dans le code, décide des paramètres envoyés au flux et au fichier : s'ils changent, l'enregistrement de
 # l'étape flux ne vaut plus et text-bench.sh demande --record.
 FINGERPRINT_PARTS = [
-    ('Sources/WispadCore/SpeechClient.swift', 'func endpoint() -> URL', 'case .openAI:'),
-    ('Sources/WispadCore/SpeechClient.swift', 'private static func xai(fileURL', 'return try await textResponse('),
-    ('Sources/WispadCore/Catalog.swift', 'public var defaultLiveModel', 'public var defaultCleanupModel'),
+    ('LiveSpeechSession.swift', 'func endpoint() -> URL', 'case .openAI:'),
+    ('BatchTranscriber.swift', 'func batchEndpointAndFields(', 'case .openAI:'),
+    ('Catalog.swift', 'public var defaultLiveModel', 'public var defaultCleanupModel'),
 ]
 # Seuils du verdict (docs/BANC-TEXTE.md).
 FIDELITY_MARGIN = 0.5
@@ -275,12 +275,17 @@ def build_corpus(args):
 
 def fingerprint(tree):
     parts = []
-    for relative, start, end in FINGERPRINT_PARTS:
-        source = (pathlib.Path(tree) / relative).read_text(encoding='utf-8')
+    core = pathlib.Path(tree) / 'Sources/WispadCore'
+    for name, start, end in FINGERPRINT_PARTS:
+        # Les fichiers ont changé de dossier au fil des versions ; les plus anciens étaient un seul SpeechClient.swift.
+        path = next((found for wanted in (name, 'SpeechClient.swift') for found in core.rglob(wanted)), None)
+        if path is None:
+            fail(f'{name} introuvable dans {core}.')
+        source = path.read_text(encoding='utf-8')
         begin = source.find(start)
         finish = source.find(end, begin + 1) if begin >= 0 else -1
         if begin < 0 or finish < 0:
-            fail(f'paramètres du flux introuvables dans {relative} ({start}) : mets à jour FINGERPRINT_PARTS.')
+            fail(f'paramètres du flux introuvables dans {name} ({start}) : mets à jour FINGERPRINT_PARTS.')
         block = re.sub(r'(?m)^\s*//.*$', '', source[begin:finish])
         parts.append(' '.join(block.split()))
     return hashlib.sha256('\n'.join(parts).encode()).hexdigest()[:16]

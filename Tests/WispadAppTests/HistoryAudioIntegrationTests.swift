@@ -57,7 +57,7 @@ private final class HistoryAudioIntegrationFixture {
             historyPlayer: player
         )
         model.overlay.displaysPanel = false
-        model.selectedSection = .home
+        model.show(.dictations)
     }
 
     func record(id: String, expiresAt: Date? = nil) throws -> DictationRecord {
@@ -135,10 +135,10 @@ struct HistoryAudioIntegrationTests {
         fixture.model.play(record)
         #expect(fixture.log.active?.isPlaying == true)
 
-        fixture.model.selectedSection = .home
+        fixture.model.show(.dictations)
         #expect(fixture.model.historyPlayer.isPlaying)
         #expect(fixture.log.stops == 0)
-        fixture.model.selectedSection = .profile
+        fixture.model.show(.statistics)
 
         #expect(!fixture.model.historyPlayer.isPlaying)
         #expect(fixture.model.historyPlayer.recordID == nil)

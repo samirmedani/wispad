@@ -1,4 +1,5 @@
 import Foundation
+import LocalVoice
 import Testing
 @testable import WispadApp
 @testable import WispadCore
@@ -46,9 +47,11 @@ struct SettingsUpgradeTests {
     /// remis à sa valeur par défaut se voit forcément.
     private static var customized: AppSettings {
         var settings = AppSettings()
+        settings.voiceSource = .mac
+        settings.voiceMovesHere = true
+        settings.voiceModelChoice = "cohere-2-nano"
         settings.provider = .openAI
         settings.xaiModel = "grok-voice-transcribe-1.0"
-        settings.openAIModel = "gpt-4o-mini-transcribe"
         settings.language = .english
         settings.cleanupEnabled = false
         settings.cleanupChoice = .grok
@@ -64,7 +67,8 @@ struct SettingsUpgradeTests {
         settings.numberFormat = DictationNumberFormat(thousands: .none, symbols: false)
         settings.useWindowContext = false
         settings.onboardingCompleted = false
-        settings.onboardingResume = OnboardingStep.permissions.rawValue
+        settings.onboardingResume = OnboardingStep.everywhere.rawValue
+        settings.limitedMode = true
         settings.microphoneUID = "fixture-usb-mic"
         settings.voiceIsolation = true
         settings.retention = .keepWithHistory
@@ -86,38 +90,23 @@ struct SettingsUpgradeTests {
         settings.blurRecentDictations = true
         settings.muteWhileDictating = false
         settings.muteMode = .always
-        settings.githubStarClicked = true
-        settings.dismissedLastDictationID = "fixture-dictation"
         settings.updateRemindedVersion = "0.1.2"
-        settings.homePeriod = .days30
-        settings.usagePeriod = .all
-        settings.profilePeriod = .days30
-        settings.profileHiddenWords = ["fixture"]
-        settings.profileTopicsEnabled = true
-        settings.profilePortraitEnabled = true
-        settings.profileTopicsWeekly = true
-        settings.profileCards.brain = true
-        settings.profileCards.tics = false
+        settings.contactsYatofix = false
+        settings.mainTab = .statistics
+        settings.statisticsSpan = .year
         settings.localModelURL = "http://localhost:11434/v1"
-        settings.usageTaxRate = 8.1
-        settings.lastSection = .dictionary
-        settings.statsTab = .usage
-        settings.settingsTab = .permissions
+        settings.settingsPane = .permissions
+        settings.showInDock = false
+        settings.showsBubble = false
         settings.disabledKeys = ["typesafe"]
-        settings.dictionaryOriginFilter = .learned
-        settings.dictionaryPeriod = .days30
-        settings.dictionaryKind = .phrase
-        settings.dictionarySort = .originDescending
         settings.overlayPlacement.avoidsInput = true
         settings.overlayPlacement.setAnchor(OverlayAnchor(x: 0.25, y: 0.75), for: .info)
         settings.appearance = .dark
-        settings.bubbleStyle = .glass
         settings.bubbleSize = 1.3
-        settings.bubbleGlass = BubbleGlass(variant: .regular, intensity: 0.6, appearance: .dark)
         return settings
     }
 
-    /// Clés coupées dans Fournisseurs : absentes (version précédente) ou illisibles, aucune ; lues, elles le restent.
+    /// Clés coupées dans Moteurs : absentes (version précédente) ou illisibles, aucune ; lues, elles le restent.
     @Test func disabledKeysAreReadTolerantly() throws {
         #expect(try decode(#"{"provider": "openai"}"#).disabledKeys.isEmpty)
         let wrong = try decode(#"{"disabledKeys": "deepseek", "provider": "openai"}"#)
@@ -141,19 +130,44 @@ struct SettingsUpgradeTests {
         #expect(old.cleanupRelay == .automatic)
         #expect(old.voiceRelay == "")
         #expect(try decode(#"{"cleanupRelay": "modele-futur"}"#).cleanupRelay == .automatic)
-        let read = try decode(#"{"cleanupRelay": "off", "voiceRelay": "gpt-4o-mini-transcribe"}"#)
+        let read = try decode(#"{"cleanupRelay": "off", "voiceRelay": "grok-voice-transcribe-1.0"}"#)
         #expect(read.cleanupRelay == .off)
-        #expect(read.voiceRelay == "gpt-4o-mini-transcribe")
+        #expect(read.voiceRelay == "grok-voice-transcribe-1.0")
     }
 
-    /// Nouvelle installation : bulle en noir profond, à sa taille d'origine. Rien d'enregistré ne change ce choix.
-    @Test func aFreshInstallStartsWithTheBlackBubble() throws {
+    /// Modèles arrêtés par OpenAI : à la lecture, le modèle recommandé du même fournisseur les remplace. La valeur enregistrée reste
+    /// pour une version plus ancienne, tant que le réglage ne change pas.
+    @Test func stoppedModelsGiveWayToTheRecommendedOne() throws {
         let fixture = try Defaults()
         defer { fixture.dispose() }
-        #expect(AppSettings().bubbleStyle == .black)
-        let fresh = AppSettings.load(from: fixture.defaults)
-        #expect(fresh.bubbleStyle == .black)
-        #expect(fresh.bubbleSize == 1)
+        fixture.store(#"""
+        {"openAIModel": "gpt-4o-mini-transcribe", "voiceRelay": "gpt-4o-mini-transcribe",
+         "cleanupChoice": "deepseek-flash", "cleanupRelay": "openai/gpt-4.1-nano-2025-04-14"}
+        """#)
+        let settings = AppSettings.load(from: fixture.defaults)
+        #expect(settings.openAIModel == "gpt-live-transcribe" && settings.voiceRelay == "gpt-live-transcribe")
+        #expect(settings.cleanupChoice == .deepSeekFlash && settings.cleanupRelay == .openAIMini)
+        settings.save(to: fixture.defaults)
+        #expect(try fixture.storedObject()["openAIModel"] as? String == "gpt-4o-mini-transcribe")
+        #expect(AppSettings.load(from: fixture.defaults) == settings)
+        // Le modèle et son relais deviennent le même : le relais se choisit de nouveau.
+        let both = try decode(#"{"cleanupChoice": "openai/gpt-4.1-nano", "cleanupRelay": "gpt-5.4-mini"}"#)
+        #expect(both.cleanupChoice == .openAIMini && both.cleanupRelay == .automatic)
+        // Les autres choix ne bougent pas.
+        let kept = try decode(#"{"cleanupChoice": "openai/gpt-4.1-mini", "cleanupRelay": "off", "voiceRelay": "off"}"#)
+        #expect(kept.cleanupChoice.model == "gpt-4.1-mini" && kept.cleanupRelay == .off && kept.voiceRelay == "off")
+    }
+
+    /// Un modèle arrêté ne se propose plus, mais l'historique garde son nom et son prix.
+    @Test func stoppedModelsAreOnlyKeptForTheHistory() {
+        let offered = TextModelCatalog.usable(["gpt-4.1-nano", "gpt-4.1-nano-2025-04-14", "gpt-5-nano"], account: "openai").map(\.model)
+        #expect(offered.contains("gpt-5-nano") && !offered.contains { $0.hasPrefix("gpt-4.1-nano") })
+        #expect(Pricing.tokenRate(model: "gpt-4.1-nano", at: Date()) != nil)
+        let stopped = "gpt-4o-mini-transcribe"
+        #expect(!ProviderCatalog.models(for: .openAI).contains { $0.id == stopped })
+        #expect(ProviderCatalog.liveModel(id: stopped, provider: .openAI).id == "gpt-live-transcribe")
+        #expect(ProviderCatalog.model(id: stopped, provider: .openAI)?.displayName == "GPT-4o mini Transcribe")
+        #expect(Pricing.audioCost(provider: .openAI, model: stopped, streaming: true, seconds: 3_600) == 0.18)
     }
 
     /// Taille de la bulle : absente (avant la 0.3.2) ou hors bornes, la taille d'origine ; lue, elle reste.
@@ -161,18 +175,6 @@ struct SettingsUpgradeTests {
         #expect(try decode(#"{"provider": "openai"}"#).bubbleSize == 1)
         #expect(try decode(#"{"bubbleSize": 9}"#).bubbleSize == 1)
         #expect(try decode(#"{"bubbleSize": 1.4}"#).bubbleSize == 1.4)
-    }
-
-    /// Verre de la bulle lu champ par champ : une intensité hors bornes reprend son défaut, le verre choisi reste.
-    /// Sans apparence enregistrée (réglages d'avant la 0.2.11), le verre est clair.
-    @Test func bubbleGlassKeepsItsReadableField() throws {
-        let read = try decode(#"{"bubbleStyle":"glass","bubbleGlass":{"variant":"regular","intensity":5}}"#)
-        #expect(read.bubbleStyle == .glass)
-        #expect(read.bubbleGlass == BubbleGlass(variant: .regular, intensity: BubbleGlass.defaultIntensity, appearance: .light))
-        let dark = try decode(#"{"bubbleGlass":{"variant":"clear","intensity":0,"appearance":"dark"}}"#)
-        #expect(dark.bubbleGlass == BubbleGlass(variant: .clear, intensity: 0, appearance: .dark))
-        let unknown = try decode(#"{"bubbleGlass":{"variant":"clear","intensity":0,"appearance":"neon"}}"#)
-        #expect(unknown.bubbleGlass.appearance == .light)
     }
 
     /// Le son joué prend le volume général multiplié par celui du début ou de la fin ; l'annulation suit la fin, et un
@@ -194,7 +196,9 @@ struct SettingsUpgradeTests {
         let customized = try encoded(Self.customized)
         let defaults = try encoded(AppSettings.existingInstallDefaults)
         #expect(Set(customized.keys) == Set(defaults.keys))
-        for (key, value) in customized {
+        // OpenAI n'a plus qu'un modèle de voix en direct : son réglage n'a pas d'autre valeur à prendre.
+        #expect(ProviderCatalog.models(for: .openAI).count == 1)
+        for (key, value) in customized where key != "openAIModel" {
             #expect(!StoredJSON.same(value, try #require(defaults[key])), "\(key) : donne-lui dans `customized` une autre valeur que son défaut")
         }
         #expect(try decode(String(decoding: JSONEncoder().encode(Self.customized), as: UTF8.self)) == Self.customized)
@@ -240,13 +244,13 @@ struct SettingsUpgradeTests {
 
     /// Retour en arrière, cas concret : une version plus récente a enregistré un fournisseur, un modèle, une langue, un
     /// mode, une durée, un format de date (ordre et champ nouveaux), une place de bulle (rôle nouveau) et un ton que
-    /// cette version ne connaît pas. Elle les lit à leur valeur par défaut, on change de section : rien n'est perdu.
+    /// cette version ne connaît pas. Elle les lit à leur valeur par défaut, on change d'écran : rien n'est perdu.
     @Test func choicesOfANewerVersionSurviveAnOlderOne() throws {
         let fixture = try Defaults()
         defer { fixture.dispose() }
         fixture.store(#"""
         {"provider": "fournisseur-futur", "xaiModel": "grok-voice-transcribe-9.0", "openAIModel": "gpt-live-transcribe",
-         "language": "de", "muteMode": "mode-futur", "temporaryHours": 2000, "lastSection": "history",
+         "language": "langue-future", "muteMode": "mode-futur", "temporaryHours": 2000, "mainTab": "dictations",
          "dateFormat": {"order": "ordre-futur", "separator": "dot", "champFutur": "court"},
          "overlayPlacement": {"avoidsInput": false, "anchors": {"roleFutur": {"x": 0.1, "y": 0.2}, "info": {"x": 0.3, "y": 0.4}}},
          "tones": {"email": "ton-futur", "notes": "casual"}, "reglageFutur": {"actif": true}}
@@ -265,14 +269,14 @@ struct SettingsUpgradeTests {
         #expect(settings.overlayPlacement.anchors == ["info": OverlayAnchor(x: 0.3, y: 0.4)])
         #expect(settings.tones == ["notes": .casual])
 
-        settings.lastSection = .profile
+        settings.mainTab = .statistics
         settings.save(to: fixture.defaults)
 
         let after = try fixture.storedObject()
-        for (key, value) in before where key != "lastSection" {
+        for (key, value) in before where key != "mainTab" {
             #expect(StoredJSON.same(try #require(after[key]), value), "\(key)")
         }
-        #expect(after["lastSection"] as? String == "profile")
+        #expect(after["mainTab"] as? String == "statistics")
         #expect(AppSettings.load(from: fixture.defaults) == settings)
     }
 
@@ -379,33 +383,14 @@ struct SettingsUpgradeTests {
         #expect(fixture.defaults.data(forKey: AppSettings.unreadableBackupKey) == Data(bytes))
     }
 
-    @Test func dictionaryFiltersPersistAndReadOlderSettings() throws {
-        let old = try decode(#"{"provider": "openai"}"#)
-        #expect(old.dictionaryOriginFilter == .all)
-        #expect(old.dictionaryPeriod == .all)
-        #expect(old.dictionarySort == .newest)
-        #expect(try decode(#"{"dictionarySort":"future"}"#).dictionarySort == .newest)
-        let invalid = try decode(#"{"dictionaryOriginFilter":"future", "dictionaryPeriod":7, "provider":"openai"}"#)
-        #expect(invalid.dictionaryOriginFilter == .all)
-        #expect(invalid.dictionaryPeriod == .all)
-        #expect(invalid.provider == .openAI)
+    @Test func numberFormatPersists() throws {
         let fixture = try Defaults()
         defer { fixture.dispose() }
-        var settings = old
-        settings.dictionaryOriginFilter = .learned
-        settings.dictionaryPeriod = .days30
-        settings.dictionaryKind = .phrase
-        settings.dictionarySort = .originDescending
+        var settings = try decode(#"{"provider": "openai"}"#)
+        #expect(settings.numberFormat == DictationNumberFormat())
         settings.numberFormat = DictationNumberFormat(thousands: .none, symbols: false)
         settings.save(to: fixture.defaults)
-        let reloaded = AppSettings.load(from: fixture.defaults)
-        #expect(reloaded.dictionaryOriginFilter == .learned)
-        #expect(reloaded.dictionaryPeriod == .days30)
-        #expect(reloaded.dictionaryKind == .phrase)
-        #expect(reloaded.dictionarySort == .originDescending)
-        #expect(reloaded.numberFormat == DictationNumberFormat(thousands: .none, symbols: false))
-        #expect(old.numberFormat == DictationNumberFormat())
-        #expect(reloaded.provider == .openAI)
+        #expect(AppSettings.load(from: fixture.defaults) == settings)
     }
 
     /// Bloc d'une ancienne version : modes et fournisseurs depuis retirés (transcription « Sur ce Mac », serveur
@@ -442,20 +427,6 @@ struct SettingsUpgradeTests {
         #expect(settings.muteWhileDictating == false)
         #expect(settings.muteMode == .always)
         #expect(settings.onboardingCompleted)
-        #expect(settings.githubStarClicked == false)
-    }
-
-    /// Bandeau étoile : absent ou illisible, il reste proposé ; une fois cliqué, il le reste après un rechargement.
-    @Test func githubStarClickIsReadLenientlyAndPersists() throws {
-        #expect(try decode(#"{"githubStarClicked": "oui", "provider": "openai"}"#).githubStarClicked == false)
-        #expect(try decode(#"{"githubStarClicked": "oui", "provider": "openai"}"#).provider == .openAI)
-        let fixture = try Defaults()
-        defer { fixture.dispose() }
-        var settings = AppSettings.load(from: fixture.defaults)
-        #expect(settings.githubStarClicked == false)
-        settings.githubStarClicked = true
-        settings.save(to: fixture.defaults)
-        #expect(AppSettings.load(from: fixture.defaults).githubStarClicked)
     }
 
     /// « Coller la dernière dictée » : absent d'un ancien bloc, ⌃⌥V activé ; illisible ou invalide, ⌃⌥V sans toucher
@@ -550,7 +521,17 @@ struct SettingsUpgradeTests {
     @Test func absentBlockIsAFreshInstall() throws {
         let fixture = try Defaults()
         defer { fixture.dispose() }
-        #expect(AppSettings.load(from: fixture.defaults) == AppSettings())
+        #expect(AppSettings.load(from: fixture.defaults) == .firstInstall)
+        // Sur une puce Apple, on dicte sans clé ni compte ; des réglages d'avant la 1.0 gardent leur fournisseur.
+        #expect(AppSettings.firstInstall.voiceSource == (VoiceModel.runsWell ? .mac : .online))
+        #expect(try decode(#"{"provider": "xai"}"#).voiceSource == .online)
+        // Une date s'écrit comme elle se dit, dans l'ordre du pays ; des réglages déjà là gardent « 03/11 ».
+        func november(_ region: String, english: Bool) -> String {
+            AppSettings.firstInstall(in: Locale(identifier: region)).dateFormat.date(day: 3, month: 11, year: nil, english: english)
+        }
+        #expect(november("fr_FR", english: false) == "3 novembre" && november("fr_FR", english: true) == "3 November")
+        #expect(november("en_US", english: true) == "November 3" && november("en_US", english: false) == "3 novembre")
+        #expect(try decode(#"{"provider": "xai"}"#).dateFormat.date(day: 3, month: 11, year: nil, english: false) == "03/11")
     }
 
     /// Bloc illisible en entier : rien n'est réécrit à la lecture, une copie est mise de côté avant toute écriture,
@@ -636,14 +617,13 @@ struct SettingsUpgradeTests {
         defer { fixture.dispose() }
         var settings = AppSettings()
         settings.provider = .openAI
-        settings.openAIModel = "gpt-4o-mini-transcribe"
+        settings.xaiModel = "grok-voice-transcribe-1.0"
         settings.language = .auto
         settings.tones = ["email": .polished]
         settings.temporaryHours = 72
         settings.typingWPM = 52.5
         settings.modifierFlags = 0x100000
         settings.onboardingCompleted = true
-        settings.githubStarClicked = true
         settings.updateRemindedVersion = "0.1.2"
         settings.dateFormat = DictationDateFormat(order: .iso, clock: .twelveHour)
         settings.save(to: fixture.defaults)
@@ -652,7 +632,7 @@ struct SettingsUpgradeTests {
 }
 
 /// Identité et emplacements dont dépendent les données d'un utilisateur : les changer ferait perdre réglages,
-/// historique et clés à la mise à jour suivante. Toute modification doit passer par une reprise (`LegacyMigration`).
+/// historique et clés à la mise à jour suivante. Toute modification doit reprendre les données de l'ancien emplacement.
 struct StorageIdentityTests {
     private static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -662,7 +642,6 @@ struct StorageIdentityTests {
         #expect(AppIdentity.supportFolderName == "Wispad")
         #expect(AppIdentity.databaseName == "wispad.sqlite")
         #expect(AppSettings.defaultsKey == "wispad.settings.v1")
-        #expect(LegacyMigration.legacyBundleID == "com.yatofix.openflow")
         #expect(APIKeys.Vault.names(for: ProviderID.xai.rawValue) == ["WISPAD_XAI_API_KEY"])
         #expect(APIKeys.Vault.names(for: ProviderID.openAI.rawValue) == ["WISPAD_OPENAI_API_KEY"])
         #expect(APIKeys.Vault.names(for: CleanupModel.deepSeekAccount) == ["WISPAD_DEEPSEEK_API_KEY"])
@@ -672,7 +651,15 @@ struct StorageIdentityTests {
 
     @Test func projectKeepsTheBundleIdentifier() throws {
         let project = try String(contentsOf: Self.root.appendingPathComponent("project.yml"), encoding: .utf8)
-        #expect(project.contains("PRODUCT_BUNDLE_IDENTIFIER: \(AppIdentity.bundleID)"))
+        #expect(project.contains("PRODUCT_BUNDLE_IDENTIFIER: \(AppIdentity.bundleID)\n"))
+        #expect(project.contains("PRODUCT_BUNDLE_IDENTIFIER: \(AppIdentity.developmentBundleID)\n"))
+    }
+
+    /// « Wispad Dev » s'ouvre à côté de l'app installée : son historique, ses réglages et ses clés sont ailleurs.
+    @Test func theDevelopmentCopyHasItsOwnData() {
+        #expect(AppIdentity.supportFolderName(for: AppIdentity.developmentBundleID) == "Wispad Dev")
+        #expect(AppIdentity.supportFolderName(for: AppIdentity.bundleID) == "Wispad")
+        #expect(AppIdentity.supportFolderName(for: nil) == "Wispad")
     }
 
     /// La réinstallation ne remplace que le paquet .app : jamais les données, les préférences ni les autorisations.

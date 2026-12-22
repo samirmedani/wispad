@@ -11,7 +11,8 @@ import Testing
 // retiré et des mots corrigés. Les délais simulés sont courts. Après chaque événement :
 // - micro, spectre et son coupé du Mac sont fermés hors de l'écoute, et `stop()` n'attend jamais le micro ;
 // - jamais deux collages pour une dictée, jamais de collage après une annulation, toujours dans l'ordre dicté ;
-// - une dictée n'apparaît qu'une fois dans l'historique ; copie et surveillance des corrections suivent un collage ;
+// - une dictée n'apparaît qu'une fois dans l'historique ; la surveillance des corrections suit un collage, et rien
+//   n'est copié sans le bouton Copier ;
 // - l'écoute du clavier sait si une dictée écoute ou se termine (Échap avalé ou non).
 // En fin de séquence : retour au repos dans une borne de temps ; chaque dictée terminée et entendue est dans
 // l'historique une seule fois, avec le statut de ce qui s'est passé ; raccourci libre (geste au repos, un double
@@ -112,7 +113,7 @@ private enum FileText: Equatable, Sendable {
     case empty
 }
 
-/// Fournisseurs d'une dictée : flux en direct, fichier, relais et correction (délais en ms).
+/// Moteurs d'une dictée : flux en direct, fichier, relais et correction (délais en ms).
 private struct ProviderPlan: Sendable {
     var streamStartMs = 0
     var streamStartFails = false
@@ -1017,7 +1018,7 @@ private final class ModelWorld {
             guard let self else { return CleanupOutcome(text: text) }
             return await self.clean(text, appName: request.appName, enabled: enabled)
         }
-        deps.probeDeepSeek = { _ in nil }
+        deps.probeCorrection = { _, _ in nil }
         deps.probeVoice = { _, _ in true }
         deps.playCue = { [weak self] cue, _ in self?.cue(cue) }
         deps.muteOutput = { [weak self] _, _ in self?.mute() }
@@ -1204,17 +1205,9 @@ private final class ModelWorld {
         if restores > mutes { fail("son du Mac rétabli sans avoir été coupé") }
     }
 
-    /// Copie automatique : seulement d'un texte qui n'a pas pu être écrit (aucun champ, collage raté), jamais d'un
-    /// champ sécurisé ; ou bouton Copier.
+    /// Bouton Copier seulement : une copie d'office effacerait ce que l'utilisateur avait copié.
     private func copy(_ text: String) {
-        guard !copying else { return }
-        guard let call = pasteCalls.last(where: { $0.text == text && $0.result != nil }) else {
-            return fail("texte copié sans collage")
-        }
-        switch call.result {
-        case .noTarget?, .failed?: break
-        default: fail("texte copié après un collage \(call.result?.rawValue ?? "?")")
-        }
+        if !copying { fail("texte copié sans que l'utilisateur le demande") }
     }
 
     /// Surveillance des corrections : après un collage confirmé de ce texte dans ce champ, une seule fois, et
@@ -1280,9 +1273,8 @@ private final class ModelWorld {
         case .noTarget: return .noTarget
         case .secure: return .refusedSecure
         case .untrusted:
-            // Comme `TextInserter` : ni ⌘V ni lecture du champ, la bulle dira quelle autorisation manque.
-            context.accessibilityRefused = true
-            return .failed
+            // Comme `TextInserter` : ni ⌘V ni lecture du champ, le texte part dans le presse-papiers.
+            return .copied
         case .inserted, .pasteSent, .notArrived: break
         }
         // ⌘V part dans le même tour que la dernière vérification.
@@ -1382,6 +1374,7 @@ private final class ModelWorld {
             case .startPushToTalk: start(.pushToTalk)
             case .startToggle: start(.toggle)
             case .stopPushToTalk, .stopToggle: coordinator.enqueue { coordinator.endCapture() }
+            case .abandon: coordinator.enqueue { coordinator.abandonCapture() }
             }
         }
     }
@@ -1467,7 +1460,7 @@ private final class ModelWorld {
             // Comme `KeyboardTap.withdraw`, puis `HotkeyMonitor.keyboardLost`.
             guard keyboard.listening else { return note("—") }
             keyboard.withdraw()
-            coordinator.keyboardLost(KeyboardPermissions(listen: latest % 2 == 0, accessibility: latest % 2 != 0))
+            coordinator.keyboardLost(latest % 2 == 0 ? KeyboardPermissions() : KeyboardPermissions(access: .everywhere, listenRefused: true))
         case .keyboardBack:
             keyboard.restore()
         case .microphoneRevoked:

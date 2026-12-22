@@ -20,13 +20,13 @@ struct BuildStatusTests {
     @Test func versionLineShowsVersionAndShortCommit() {
         let status = BuildStatus(info: ["CFBundleShortVersionString": "0.1.0", BuildStatus.commitInfoKey: "0123abcdef"])
         #expect(status.kind == .development)
-        #expect(status.versionLine == "Wispad 0.1.0 · 0123abc")
+        #expect(status.versionLine == "Wispad 0.1 · 0123abc")
     }
 
     @Test func versionLineWithoutBuildCommitShowsOnlyTheVersion() {
         let status = BuildStatus(info: ["CFBundleShortVersionString": "0.1.0"])
         #expect(status.commit == nil)
-        #expect(status.versionLine == "Wispad 0.1.0")
+        #expect(status.versionLine == "Wispad 0.1")
         // Sans commit, la version reste comparable à une release ; le diagnostic de commits reste inconnu.
         #expect(status.freshness == .unknown)
     }
@@ -116,6 +116,97 @@ struct BuildStatusTests {
         #expect(status.coolingDown)
     }
 
+    private static func labelled(_ version: String, _ label: String) -> ReleaseInfo {
+        var release = release(version)
+        release.diskImage = DiskImageAsset(url: ReleaseCheck.releasesURL.appendingPathComponent("download/v\(version)/Wispad.dmg"),
+                                           requirement: MacRequirement(label: label))
+        return release
+    }
+
+    /// Dernière version réservée à un macOS plus récent : ce Mac se voit proposer la plus récente qu'il sait ouvrir, et
+    /// la liste des versions n'est lue que dans ce cas.
+    @Test func aMacIsOfferedTheNewestVersionItCanOpen() async {
+        let status = BuildStatus(info: ["CFBundleShortVersionString": "1.0.0", BuildKind.infoKey: true])
+        status.mac = HostMac(system: MacOSVersion(major: 14), processor: .intel)
+        let recorder = Recorder()
+        let reachable = Self.labelled("1.1.0", "macOS 14.0, arm64 et x86_64")
+        let newest = Self.labelled("1.2.0", "macOS 26.0, arm64 et x86_64")
+        status.fetchLatest = { .release(newest) }
+        status.fetchHistory = { @MainActor in
+            recorder.requests += 1
+            return [newest, reachable, Self.release("1.0.0")]
+        }
+        #expect(await status.checkNow() == reachable)
+        #expect(status.display == .available(reachable))
+        #expect(status.outOfReach == newest)
+        #expect(recorder.requests == 1)
+
+        let recent = BuildStatus(info: ["CFBundleShortVersionString": "1.0.0", BuildKind.infoKey: true])
+        recent.mac = HostMac(system: MacOSVersion(major: 26), processor: .intel)
+        recent.fetchLatest = { .release(newest) }
+        recent.fetchHistory = {
+            Issue.record("la liste n'est pas nécessaire")
+            return nil
+        }
+        #expect(await recent.checkNow() == newest)
+        #expect(recent.outOfReach == nil)
+    }
+
+    /// Rien de plus récent pour ce Mac : la recherche à la main le dit, avec la raison ; rien n'est proposé.
+    @Test func manualCheckSaysWhyTheNewestVersionIsNotForThisMac() async {
+        let newest = Self.labelled("1.2.0", "macOS 26.0, arm64")
+        let mine = Self.labelled("1.1.0", "macOS 14.0, arm64 et x86_64")
+        for (mac, expected) in [
+            (HostMac(system: MacOSVersion(major: 15), processor: .appleSilicon), MacObstacle.system(MacOSVersion(major: 26))),
+            (HostMac(system: MacOSVersion(major: 26), processor: .intel), .processor),
+        ] {
+            let status = BuildStatus(info: ["CFBundleShortVersionString": "1.1.0", BuildKind.infoKey: true])
+            status.mac = mac
+            status.fetchLatest = { .release(newest) }
+            status.fetchHistory = { [newest, mine] }
+            #expect(await status.checkNow() == nil)
+            let outcome = ManualCheckOutcome.outOfReach(newest.version, expected)
+            #expect(status.manualPhase == .finished(outcome))
+            #expect(outcome.message.hasPrefix("Wispad 1.2 "))
+            #expect(outcome.message.contains("macOS 26") == (expected != .processor))
+            #expect(status.display == .upToDate)
+        }
+    }
+
+    /// Liste illisible : rien n'est proposé (surtout pas la version que ce Mac ne sait pas ouvrir), nouvel essai plus tôt.
+    @Test func aVersionThisMacCannotOpenIsNeverOfferedForLackOfTheList() async {
+        let status = BuildStatus(info: ["CFBundleShortVersionString": "1.0.0", BuildKind.infoKey: true])
+        status.mac = HostMac(system: MacOSVersion(major: 14), processor: .intel)
+        let newest = Self.labelled("1.2.0", "macOS 26.0, arm64")
+        status.fetchLatest = { .release(newest) }
+        status.fetchHistory = { nil }
+        #expect(await status.checkNow() == nil)
+        #expect(status.available == nil)
+        #expect(status.manualPhase == .finished(.failed))
+    }
+
+    /// Version retirée après avoir échoué sur ce Mac : plus de rappel ni de « Mettre à jour » pour elle, une recherche à
+    /// la main la retrouve, et la suivante est proposée comme d'habitude.
+    @Test func aVersionThatFailedHereIsNeverOfferedAgainOnItsOwn() async {
+        let status = BuildStatus(info: ["CFBundleShortVersionString": "1.0.0", BuildKind.infoKey: true])
+        status.failedVersion = SemanticVersion("1.1.0")
+        let recorder = Recorder()
+        status.onAvailable = { recorder.available.append($0.version) }
+        let failed = Self.release("1.1.0")
+        status.apply(.release(failed))
+        #expect(status.available == nil && status.display == .setAside(failed))
+        #expect(recorder.available.isEmpty)
+        #expect(BuildStatus.setAsideMessage(failed).contains("La 1.1 n'a pas démarré"))
+        status.fetchLatest = { .release(failed) }
+        #expect(await status.checkNow() == failed)
+        #expect(status.manualPhase == .finished(.available))
+        #expect(recorder.available.isEmpty)
+        let next = Self.release("1.1.1")
+        status.apply(.release(next))
+        #expect(status.available == next)
+        #expect(recorder.available == [next.version])
+    }
+
     /// L'aide et la mise à jour partagent les métadonnées : une version absente n'est jamais inventée.
     @Test func releaseWithoutVersionDoesNotOfferAnUpdate() {
         let status = BuildStatus(info: [BuildKind.infoKey: true, BuildStatus.commitInfoKey: "0123abcdef"])
@@ -191,8 +282,6 @@ struct BuildStatusTests {
         #expect(await status.checkNow() == nil)
         #expect(status.manualPhase == .finished(.behind))
         #expect(status.display == .development(.behind(2)))
-        #expect(ManualCheckOutcome.behind.symbol == "arrow.triangle.branch")
-        #expect(ManualCheckOutcome.available.symbol == "arrow.down.circle.fill")
     }
 
     /// Une limitation de l'API arrête aussi le diagnostic secondaire et la seconde demande à la main.
@@ -216,20 +305,17 @@ struct BuildStatusTests {
     }
 
     @Test func installProgressLabels() {
-        #expect(UpdateInstaller.Phase.idle.sidebarText == nil)
-        #expect(UpdateInstaller.Phase.downloading(nil).sidebarText == "Téléchargement…")
-        let downloading = UpdateInstaller.Phase.downloading(0.42).sidebarText ?? ""
+        #expect(UpdateInstaller.Phase.downloading(nil).detailText == "Téléchargement…")
+        let downloading = UpdateInstaller.Phase.downloading(0.42).detailText
         #expect(downloading.hasPrefix("Téléchargement…") && downloading.contains("42"))
-        #expect(UpdateInstaller.Phase.failed(.signature).sidebarText == "Échec de la mise à jour")
+        // Le trait n'avance que dans un sens, et finit avec la relance.
+        let steps: [UpdateInstaller.Phase] = [.downloading(nil), .downloading(0.5), .downloading(1), .verifying, .installing, .relaunching]
+        #expect(steps.map(\.share) == steps.map(\.share).sorted() && steps.last?.share == 1)
         #expect(UpdateInstaller.Phase.failed(.signature).detailText == UpdateFailure.signature.message)
         #expect(UpdateFailure.signature.message.contains("rien n'a été installé"))
         #expect(UpdateFailure.replace.message.contains("reste en place"))
-    }
-
-    /// Bandeau étoile : proposé tant qu'il n'a pas été cliqué, un merci juste après le clic, puis plus jamais.
-    @Test func starBannerDisappearsForGoodAfterTheClick() {
-        #expect(StarBanner.state(clicked: false, thanking: false) == .offer)
-        #expect(StarBanner.state(clicked: true, thanking: true) == .thanks)
-        #expect(StarBanner.state(clicked: true, thanking: false) == .hidden)
+        let tooOld = UpdateFailure.unsupported(.system(MacOSVersion(major: 15, minor: 2)))
+        #expect(tooOld.message.contains("macOS 15.2") && tooOld.message.contains("reste en place"))
+        #expect(!tooOld.canRetry && !UpdateFailure.unsupported(.processor).canRetry && UpdateFailure.download.canRetry)
     }
 }
