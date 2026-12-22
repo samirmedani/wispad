@@ -35,6 +35,9 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      # Un macOS en anglais n'a pas les mots français d'Apple : le dictionnaire personnel ne saurait plus rien.
+      - name: Mots français de macOS
+        run: swift scripts/language-data.swift
       - name: Tests, traductions et compilation Release
         run: scripts/check.sh
 
