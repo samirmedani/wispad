@@ -1,6 +1,5 @@
 import Foundation
 import NaturalLanguage
-import os
 
 /// Ce que les langues du système savent d'un mot, sans liste à embarquer : `NLTagger` ne donne de forme de base qu'aux mots
 /// qu'il connaît. Le reste est un nom propre rare, un terme technique ou un mot mal entendu.
@@ -25,10 +24,10 @@ struct WordLexicon {
         return isKnown ? .common : .unknown
     }
 
-    private static let probes: [DictationLanguage: String] = [.french: "maisons", .english: "houses", .german: "Häuser", .spanish: "casas", .italian: "case", .portuguese: "casas"]
-
     /// Le dernier élément porte un verbe, au pluriel : « les pentes, les virages et le vent ralentissent » est une phrase.
     static func hasVerb(_ item: String, english: Bool) -> Bool {
+        // Dans le doute, une phrase reste une phrase.
+        guard knows(english ? .english : .french) else { return true }
         let tagger = NLTagger(tagSchemes: [.lexicalClass, .lemma]), range = item.startIndex..<item.endIndex
         tagger.string = item
         tagger.setLanguage(english ? .english : .french, range: range)
@@ -45,19 +44,8 @@ struct WordLexicon {
         return found
     }
 
-    /// Vrai : la langue est là, pour de bon. Faux : elle manquait, et macOS a été prié de la télécharger.
-    private static let known = OSAllocatedUnfairLock(initialState: [DictationLanguage: Bool]())
-
-    /// Le système connaît-il les mots de cette langue ? Absente, elle est demandée une fois à macOS et sert dès son arrivée.
-    static func knows(_ language: DictationLanguage) -> Bool {
-        guard let probe = probes[language] else { return false }
-        let state = known.withLock { $0[language] }
-        if state == true { return true }
-        let found = lemma(of: probe, language, with: NLTagger(tagSchemes: [.lemma])) != nil
-        if found || state == nil { known.withLock { $0[language] = found } }
-        if !found, state == nil { NLTagger.requestAssets(for: NLLanguage(language.rawValue), tagScheme: .lemma) { _, _ in } }
-        return found
-    }
+    /// Le système connaît-il les mots de cette langue ? À demander avant tout `NLTagger` : voir `LanguageData`.
+    static func knows(_ language: DictationLanguage) -> Bool { LanguageData.isReady(language) }
 
     private static func lemma(of word: String, english: Bool, with tagger: NLTagger) -> String? {
         lemma(of: word, english ? .english : .french, with: tagger)
@@ -68,13 +56,5 @@ struct WordLexicon {
         tagger.string = word
         tagger.setLanguage(NLLanguage(language.rawValue), range: word.startIndex..<word.endIndex)
         return tagger.tag(at: word.startIndex, unit: .word, scheme: .lemma).0?.rawValue
-    }
-}
-
-/// Les mots que macOS connaît, langue par langue. Un Mac réglé en anglais n'a pas ceux du français : ils se demandent.
-public enum LanguageData {
-    /// Au lancement, pour qu'elles soient là à la première dictée. Le dictionnaire compare toujours au français et à l'anglais.
-    public static func prepare(for language: DictationLanguage) {
-        for needed in Set([.french, .english, language]) { _ = WordLexicon.knows(needed) }
     }
 }

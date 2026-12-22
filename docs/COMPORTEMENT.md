@@ -379,7 +379,7 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 ## Dictionnaire
 
 - Il s'appuie sur les mots que macOS connaît en français et en anglais. S'ils manquent (Mac réglé dans une autre langue),
-  Wispad les demande à macOS au lancement.
+  Wispad les demande à macOS au lancement ; ils servent une vingtaine de secondes plus tard.
 ### Mots
 
 - Un mot s'ajoute à la main, par une liste collée, par un fichier (texte, CSV, TSV, moins de 5 Mo) ou par apprentissage.

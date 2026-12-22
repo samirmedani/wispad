@@ -10,6 +10,7 @@ enum WispadMain {
             print(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             return
         }
+        if let found = LanguageDataLoader.answer(CommandLine.arguments) { return print(found) }
         // Lancé depuis la copie de secours d'une mise à jour, par la veille : se remettre en place, sans rien ouvrir.
         if let status = UpdateTrial.run(CommandLine.arguments) { exit(status) }
         #if DEBUG

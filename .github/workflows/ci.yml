@@ -37,7 +37,7 @@ jobs:
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       # Un macOS en anglais n'a pas les mots français d'Apple : le dictionnaire personnel ne saurait plus rien.
       - name: Mots français de macOS
-        run: swift scripts/language-data.swift
+        run: scripts/language-data.sh
       - name: Tests, traductions et compilation Release
         run: scripts/check.sh
 

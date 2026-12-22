@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions {
         do {
             let model = try AppModel()
             self.model = model
-            Task.detached(priority: .utility) { [language = model.settings.language] in LanguageData.prepare(for: language) }
+            LanguageDataLoader.start(for: model.settings.language)
             let moved = CommandLine.arguments.contains(AppMover.argument)
             // L'ouverture à la connexion suit l'app à sa nouvelle place.
             if moved, model.settings.launchAtLogin { try? LoginItemController.setEnabled(true) }

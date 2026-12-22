@@ -54,7 +54,7 @@ scripts/check.sh
 ```
 
 - `scripts/test.sh` runs every test, without a microphone, a network, a key or a window. `--filter` runs some of them.
-- If your Mac is not in French, run `swift scripts/language-data.swift` once: macOS then downloads the French words that
+- If your Mac is not in French, run `scripts/language-data.sh` once: macOS then downloads the French words that
   the text tests need.
 - `scripts/check.sh` is what GitHub runs on a pull request: tests, translations, Release build.
 - To see the screens without opening the app: `WISPAD_APERCU=/tmp/wispad scripts/test.sh --filter SnapshotTests` writes

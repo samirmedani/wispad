@@ -8,8 +8,8 @@ struct LanguageDataTests {
         #expect(WordLexicon().kind(of: "fietsenmaker", language: .dutch) == .common)
     }
 
+    /// Les autres tests du texte en dépendent. Rouge sur un Mac sans le français : lancer `scripts/language-data.sh`.
     @Test func frenchAndEnglishAreReady() {
-        LanguageData.prepare(for: .auto)
         #expect(WordLexicon.knows(.french) && WordLexicon.knows(.english))
     }
 }
