@@ -111,6 +111,8 @@ enum WrittenGrammar {
                         let whole = source.substring(with: match.range) as NSString
                         let second = whole.substring(from: whole.length - (first as NSString).length)
                         let words = first.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+                        // « un point un point un » : une adresse IP ou une version.
+                        if words.first == "point", words.count == 2, ["un", "one"].contains(words[1]) { continue }
                         if first.contains(where: \.isNumber) || words.contains(where: { intendedRepeats.contains($0) || isSpokenNumber($0) }) { continue }
                         if whole.range(of: ",").location != NSNotFound {
                             guard pattern === repeatedWordPattern,
@@ -171,7 +173,7 @@ enum WrittenGrammar {
         "nous", "vous", "elle", "elles", "lui", "eux", "si", "non", "oui", "ouais", "très", "trop", "bien", "bon",
         "vite", "encore", "doucement", "allez", "bye", "ciao", "ah", "ha", "oh", "eh", "hé", "hein", "ok", "okay",
         "hop", "bla", "toc", "tic", "tac", "coucou", "chut", "pareil", "petit", "nan", "ça", "là", "qui", "tout",
-        "beaucoup", "méga", "super", "hyper", "machin", "truc", "voilà", "vas-y", "cetera", "d'accord", "d’accord",
+        "beaucoup", "moitié", "méga", "super", "hyper", "machin", "truc", "voilà", "vas-y", "cetera", "d'accord", "d’accord",
         "plus", "faire",
     ]
     /// Petits mots qu'une hésitation répète avant une virgule (« c'est, c'est », « il, il », « le, le fader »).

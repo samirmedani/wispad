@@ -36,6 +36,7 @@ public enum LocalFinish {
         var text = Hesitations.remove(text, english: english)
         if !english { text = WrittenGrammar.removeRepeatedWords(Hesitations.elide(text)) }
         text = DictatedAddress.apply(text, english: english)
+        text = DictatedSymbols.apply(text, english: english)
         text = PersonalTerms.apply(text, glossary: glossary, english: english)
         if !english { text = FamiliarWords.apply(text, dictionary: request.dictionary) }
         text = DictatedPunctuation.apply(text, english: english, lines: request.structureDictation)
@@ -46,6 +47,8 @@ public enum LocalFinish {
     /// Formats choisis dans les réglages, puis grammaire écrite du ton : les deux chemins finissent ici.
     private static func finish(_ text: String, from source: Source, request: CorrectionRequest, english: Bool) -> String {
         var text = text
+        // Un modèle laisse parfois des nombres en lettres.
+        if source == .correction { text = DictatedNumbers.apply(text, numbers: request.numberFormat, dates: request.dateFormat, english: english) }
         if !english { text = ContinuationAgreement.reapply(in: text, after: request.textBeforeCursor) }
         text = DateTimeWriter.apply(text, format: request.dateFormat, english: english)
         text = NumberWriter.apply(text, format: request.numberFormat, english: english)

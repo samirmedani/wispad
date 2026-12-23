@@ -39,6 +39,11 @@ struct DictatedNumbersTests {
         ("J'ai un disque de deux to et seize go de mémoire.", "J'ai un disque de 2 To et 16 Go de mémoire."),
         ("Va page quarante-trois, étape trois, voie trois.", "Va page 43, étape 3, voie 3."),
         ("Il y aura entre huit et douze personnes.", "Il y aura entre 8 et 12 personnes."),
+        ("On a deux heures devant nous.", "On a 2 heures devant nous."),
+        ("Lyon est à deux heures de Paris.", "Lyon est à 2 heures de Paris."),
+        ("On a roulé pendant deux heures et demie.", "On a roulé pendant 2 heures et demie."),
+        ("Louis quatorze a vécu longtemps.", "Louis XIV a vécu longtemps."),
+        ("Dans les années vingt, tout allait bien.", "Dans les années 20, tout allait bien."),
     ])
     func measuresAndCounts(said: String, written: String) {
         #expect(apply(said).replacingOccurrences(of: "\u{202F}", with: "\u{00A0}") == written)
@@ -46,9 +51,9 @@ struct DictatedNumbersTests {
 
     /// Ces nombres-là ne comptent pas, ou un écrivain les garderait en lettres.
     @Test(arguments: [
-        "Louis quatorze a vécu longtemps.", "Je te l'ai dit trente-six mille fois.", "Dans les années vingt, tout allait bien.",
+        "Je te l'ai dit trente-six mille fois.",
         "Supprime les deux premières lignes.", "On a testé trois fois et ça marche deux fois sur trois.", "Trente quarante personnes attendaient.",
-        "On a deux heures devant nous.", "Lyon est à deux heures de Paris.", "On a roulé pendant deux heures et demie.", "On se voit à midi et demi.",
+        "On a roulé une heure et demie.", "On se voit à midi et demi.",
         "On se voit à une heure moins le quart.", "Mille mercis pour hier.", "C'est la troisième fois en deux jours.", "Un jour, un homme est venu.",
         "Un deux trois quatre cinq.", "Il manque 2.5 premières minutes.",
     ])

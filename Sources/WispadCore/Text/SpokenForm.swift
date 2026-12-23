@@ -49,7 +49,7 @@ struct SpokenForm {
         var reader = Reader(commas: english ? Self.commas(in: text) : [])
         reader.read(Self.pieces(of: words), words: words)
         self.words = words
-        let read = Self.readNumbers(reader.tokens, particles: reader.particles)
+        let read = Self.readNumbers(reader.tokens, particles: reader.particles, english: english)
         (tokens, particles) = (asSaid ? Self.currenciesLast(read.tokens) : read.tokens, read.particles)
     }
 
@@ -261,6 +261,13 @@ struct SpokenForm {
         private mutating func letters(_ piece: Piece, next: Piece?, in word: Word) {
             let key = CorrectionLearner.key(piece.text)
             guard !key.isEmpty, !TranscriptEquivalence.fillers.contains(key) else { return }
+            // « livres sterling » et « £ » : une seule unité.
+            if key == "sterling", !broken, let last = tokens.last, ["livre", "livres"].contains(last.key) {
+                tokens[tokens.count - 1].key = key
+                tokens[tokens.count - 1].words = last.words.lowerBound...piece.word
+                tokens[tokens.count - 1].range.length = NSMaxRange(piece.range) - last.range.location
+                return
+            }
             if piece.afterApostrophe, let ending = SpokenForm.englishEndings[key], let last = tokens.last {
                 // « don't » → « do not » : le « n » appartient à la négation.
                 if key == "t" {
@@ -298,7 +305,7 @@ struct SpokenForm {
 
     /// Nombres dits en lettres, ordinaux compris, lus sans franchir une ponctuation ; « douze pour cent » et « 12 % »,
     /// « cinquante mille » et « 50 k » se valent. Les « ne » gardent leur jeton suivant.
-    private static func readNumbers(_ tokens: [Token], particles: [Particle]) -> (tokens: [Token], particles: [Particle]) {
+    private static func readNumbers(_ tokens: [Token], particles: [Particle], english: Bool) -> (tokens: [Token], particles: [Particle]) {
         var result: [Token] = [], index = 0
         // Dernier nombre en millions ou en milliards : « cinq cent mille » le complète.
         var scaled = (index: -1, factor: 0)
@@ -355,7 +362,8 @@ struct SpokenForm {
             } else {
                 var end = index + 1
                 while end < tokens.count, end - index < 14, !tokens[end].afterBreak { end += 1 }
-                let run = tokens[index..<end].map { ordinals[$0.key] ?? $0.key }
+                // « fifty cents » : la monnaie, pas « cinquante cents ».
+                let run = tokens[index..<end].map { english && ["cent", "cents"].contains($0.key) ? "¢" : ordinals[$0.key] ?? $0.key }
                 guard let (value, count) = SpokenNumbers.parse(run, from: 0), count > 0 else {
                     result.append(tokens[index])
                     moved.append(result.count - 1)

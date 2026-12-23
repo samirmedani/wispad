@@ -279,6 +279,8 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Après une relecture, seuls les formats, la grammaire et les redites sont repris.
 - Au ton Détendu, un « il » ou un « ne » ajouté par la relecture repart : « y a », « faut », « je vais pas », « c'est pas »
   restent comme ils ont été entendus.
+- Signes dits par leur nom : « emoji cœur », « hashtag dictée », « arobase nom », « et cetera », « trait d'union », crochets et
+  accolades. Avec un article (« un emoji cœur »), la phrase en parle et les mots restent.
 - « Deux ou trois » reste en lettres devant un mot courant, si les petits nombres s'écrivent en lettres.
 - Quatre mots ou plus redits aussitôt, d'un trait ou après « et », ne s'écrivent qu'une fois. Une redite après une virgule
   ou un point, ou qui contient un nombre, reste.
@@ -323,7 +325,18 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 ### Nombres, montants et unités
 
-- De zéro à dix, un nombre s'écrit en lettres selon la phrase, ou toujours en chiffres, au choix.
+- De zéro à dix, un nombre s'écrit en lettres selon la phrase, ou toujours en chiffres, au choix. Au-delà, en chiffres, même
+  en début de phrase.
+- Toujours en chiffres, même petits : durée en heures ou minutes, âge, prix, mesure, fourchette avec son unité, jour du mois
+  (« le 3 »), numéro après son nom (« page 3 », « ticket 3 »), numéro de rue. « Deux secondes » reste.
+- « Quinze sur vingt » après une note devient « 15/20 », « trois à un » après « gagné » ou « perdu » devient « 3-1 ». Un calcul
+  s'écrit avec ses signes s'il a son résultat ou si on le demande (« combien font »).
+- « trois mètres par quatre » devient « 3 × 4 m », « mille neuf cent vingt par mille quatre-vingts » devient « 1920 × 1080 ».
+- Un rang au-delà de dix s'abrège (« 15e »), un siècle et un roi connu prennent leur chiffre romain (« XXIe siècle »,
+  « Louis XIV »), un arrondissement s'écrit « 5e ». « 3ème » devient « 3e ».
+- Un nom suivi de son numéro le prend en chiffres : « iPhone 15 », « PS5 », « GPT-5 », « A4 », « 5G ».
+- Les expressions restent : « mille mercis », « trente-six fois », « jamais deux sans trois », « les cent pas ».
+- Après une relecture, un nombre resté en lettres suit les mêmes règles.
 - Les unités s'écrivent en symbole ou en lettres, avec une espace insécable devant le symbole.
 - Le séparateur des milliers suit la langue, ou le choix de la personne.
 - Un téléphone français est groupé par paires.

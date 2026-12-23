@@ -47,6 +47,8 @@ enum SpokenNumbers {
                 afterMultiplier = false
                 continue
             }
+            // « un cent mètres », « un mille » : l'article, pas « un × cent ».
+            if ["cent", "cents", "mille"].contains(token), total == 0, current == 1, ["un", "une"].contains(tokens[start]) { break }
             if token == "mille" || token == "mil" || token == "thousand" {
                 guard let scaled = product(max(current, 1), 1_000), let next = sum(total, scaled) else { break }
                 total = next

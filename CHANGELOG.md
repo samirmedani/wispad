@@ -7,8 +7,14 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 
 **Nouveau**
 - **Adapter Wispad à ta voix** : lis quelques phrases, et Wispad retient les mots qu'il entend mal chez toi. Deux minutes, sans IA et sans rien envoyer. Dans Réglages › Moteurs.
+- **Chiffres, sans relecture** : bien plus de nombres dits en lettres s'écrivent en chiffres. Durées et âges (« 5 minutes », « 8 ans »), prix (« 3,50 € », « 10 k€ »), fourchettes (« entre 5 et 10 % »), notes et scores (« 15/20 », « 3-1 »), calculs (« 2 + 2 = 4 »), dimensions (« 1920 × 1080 »), rangs et siècles (« 15e étage », « XXIe siècle »), années 90, adresses, codes, températures (« -5 degrés »).
+- **Noms avec un numéro** : « iPhone 15 », « PS5 », « GPT-5 », « A4 », « MP3 », « 5G », « Louis XIV ».
+- **Signes dictés** : « emoji cœur » écrit ❤️, « hashtag dictée » écrit « #dictée », « et cetera » écrit « etc. ». Crochets, accolades et trait d'union aussi.
+- **Unités** : mAh, watts, volts, décibels, hertz, millisecondes, débits en Mbit/s et Gbit/s, km², Ko.
 
 **Corrigé**
+- **« Le four »** : il s'écrivait « le 4 », lu comme le mot anglais. « Fifty cents » s'écrivait « 5000 ».
+- **Mise au propre des chiffres** : « 1m85 » devient « 1 m 85 », « 3ème » devient « 3e », « 2000 abonnés » devient « 2 000 abonnés ».
 - **Mots familiers, sans relecture** : « géga » redevient « giga » quand le Mac entend mal une voyelle.
 
 **Changé**

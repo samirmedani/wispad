@@ -31,7 +31,7 @@ enum DictatedPunctuation {
             }
         }
         return (entries(SpokenPunctuation.marks) { _ in .mark } + entries(SpokenPunctuation.breaks) { _ in .line }
-                + entries(SpokenPunctuation.pairs) { "«“(".contains($0) ? .opening : .closing })
+                + entries(SpokenPunctuation.pairs) { "«“([{".contains($0) ? .opening : .closing })
             .sorted { $0.tokens.count > $1.tokens.count }
     }()
     /// Mots qui veulent dire autre chose bien plus souvent.
@@ -157,7 +157,7 @@ enum DictatedPunctuation {
             switch hit.kind {
             case .mark:
                 // La ponctuation que la transcription avait posée autour de la commande s'efface devant elle.
-                output += before.filter { "»”\")]?!…".contains($0) }
+                output += before.filter { "»”\")]}?!…".contains($0) }
                 trimEnd(" \u{00A0}\u{202F},;:.")
                 let closes = output.last.map { "?!…".contains($0) } ?? false
                 if !closes { output += (!english && "?!;:".contains(hit.mark) ? " " : "") + hit.mark }
@@ -170,7 +170,7 @@ enum DictatedPunctuation {
                 capital = true
             case .opening:
                 output += before.filter { !",; ".contains($0) }
-                if let last = output.last, !last.isWhitespace, !"(«“".contains(last) { output += " " }
+                if let last = output.last, !last.isWhitespace, !"(«“[{".contains(last) { output += " " }
                 output += hit.mark + (hit.mark == "«" ? " " : "")
             case .closing:
                 trimEnd(" ,")
@@ -185,7 +185,7 @@ enum DictatedPunctuation {
 
     // MARK: Entourage
 
-    private static let closing = ["«": "»", "“": "”", "(": ")"]
+    private static let closing = ["«": "»", "“": "”", "(": ")", "[": "]", "{": "}"]
     private static func words(_ text: String) -> Set<String> { Set(text.split(whereSeparator: \.isWhitespace).map(String.init)) }
     /// Avant un signe dont on parle : « sans virgule », « mets un gros point », « comme point de départ ».
     private static let describing = words("""

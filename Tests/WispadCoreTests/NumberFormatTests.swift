@@ -37,7 +37,7 @@ struct NumberFormatTests {
             "Le code postal est 75001 Paris.",
             "Passe en version 2.1.295 ce soir.",
             "Les 3 l'ont vu, 5 m'ont écrit.",
-            "Ça prend 5 min et 300 ms.",
+            "Ça prend 5 min et 300\u{00A0}ms.",
             "Il dure 2 heures de route.",
             "La DDR5 6000 tient.",
             "C'est 12 500 personnes.",

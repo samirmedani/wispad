@@ -6,7 +6,7 @@ import Foundation
 enum DictatedAddress {
     static func apply(_ text: String, english: Bool) -> String {
         guard text.range(of: #"(?i)\b(?:arobase|slash|point|dot|tiret|underscore)\b"#, options: .regularExpression) != nil else { return text }
-        let source = text as NSString
+        let text = numbered(text), source = text as NSString
         let result = NSMutableString(string: text)
         for match in pattern.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
             func group(_ index: Int) -> String { match.range(at: index).location == NSNotFound ? "" : source.substring(with: match.range(at: index)) }
@@ -30,9 +30,23 @@ enum DictatedAddress {
         return result as String
     }
 
+    /// « lea deux arobase… » → « lea2 arobase… », « arobase g mail » → « arobase gmail ».
+    private static func numbered(_ text: String) -> String {
+        let text = text.replacingOccurrences(of: #"(?i)(?<=\b(?:arobase|at) )(g|hot|proton) mail(?= (?:point|dot)\b)"#, with: "$1mail", options: .regularExpression)
+        let source = text as NSString, result = NSMutableString(string: text)
+        for match in numberBeforeSign.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
+            let words = CorrectionLearner.key(source.substring(with: match.range(at: 2)).replacingOccurrences(of: "-", with: " ")).split(separator: " ").map(String.init)
+            guard let number = SpokenNumbers.parse(words, from: 0), number.next == words.count else { continue }
+            result.replaceCharacters(in: match.range, with: source.substring(with: match.range(at: 1)) + "\(number.value)")
+        }
+        return result as String
+    }
+
+    private static let numberBeforeSign = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}'’])([\p{L}]{2,}) ((?:[\p{L}]+[ \-]){0,3}?[\p{L}]+)(?= arobase )"#, options: .caseInsensitive)
+
     /// Les signes dits prennent leur place, sans espace.
     private static func join(_ spoken: String) -> String {
-        let words = spoken.split(separator: " ").map(String.init)
+        let words = spoken.replacingOccurrences(of: #"(?i)tiret (?:du )?bas"#, with: "underscore", options: .regularExpression).split(separator: " ").map(String.init)
         return words.map { signs[$0.lowercased()] ?? $0 }.joined()
     }
 
@@ -43,7 +57,7 @@ enum DictatedAddress {
     private static let path = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}@./\-])"# + part + "(?: slash " + part + #"){2,}(?![\p{L}\p{N}@'’\-])"#, options: .caseInsensitive)
     private static let part = #"[\p{L}\p{N}]+(?:[._\-][\p{L}\p{N}]+)*"#
     private static let pattern = try! NSRegularExpression(pattern:
-        #"(?<![\p{L}\p{N}@./\-])(?:("# + part + "(?: (?:point|dot|tiret|dash|underscore) " + part + #")*)( arobase | at |@))?("# + part + "(?: (?:point|dot|tiret|dash) " + part
+        #"(?<![\p{L}\p{N}@./\-])(?:("# + part + "(?: (?:point|dot|tiret du bas|tiret bas|tiret|dash|underscore) " + part + #")*)( arobase | at |@))?("# + part + "(?: (?:point|dot|tiret du bas|tiret bas|tiret|dash|underscore) " + part
         + #")*(?: (?:point|dot) |\.)(?:com|fr|net|org|io|dev|app|ai|eu|be|ch|ca|uk|info|tv|xyz|tech|edu|"# + files.sorted().joined(separator: "|") + #"))((?: slash "# + part + #"|/[\p{L}\p{N}._\-]+)*)(?![\p{L}\p{N}@'’\-])"#,
         options: .caseInsensitive)
 }

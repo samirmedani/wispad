@@ -21,6 +21,9 @@ enum SpokenPunctuation {
         ("fermez les guillemets", "»"), ("ferme les guillemets", "»"), ("fermer les guillemets", "»"), ("guillemet fermant", "»"),
         ("ouvrez la parenthèse", "("), ("ouvre la parenthèse", "("), ("ouvrir la parenthèse", "("), ("parenthèse ouvrante", "("),
         ("fermez la parenthèse", ")"), ("ferme la parenthèse", ")"), ("fermer la parenthèse", ")"), ("parenthèse fermante", ")"),
+        ("ouvrez le crochet", "["), ("ouvre le crochet", "["), ("crochet ouvrant", "["), ("fermez le crochet", "]"), ("ferme le crochet", "]"),
+        ("crochet fermant", "]"), ("ouvre l'accolade", "{"), ("ouvrez l'accolade", "{"), ("accolade ouvrante", "{"), ("ferme l'accolade", "}"),
+        ("fermez l'accolade", "}"), ("accolade fermante", "}"), ("open bracket", "["), ("close bracket", "]"),
         ("open quotes", "“"), ("open quote", "“"), ("close quotes", "”"), ("close quote", "”"), ("end quote", "”"),
         ("open parenthesis", "("), ("close parenthesis", ")"),
     ]

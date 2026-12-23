@@ -25,9 +25,14 @@ import Testing
             == "We need paint, a door that opens outside.")
     }
 
+    /// Un code redit garde tous ses chiffres.
+    @Test func aRepeatedCodeKeepsItsDigits() {
+        #expect(finish("Le code est quatre deux six un quatre deux six un.", from: .correction) == "Le code est 42614261.")
+    }
+
     @Test(arguments: [
         "Il avance encore et encore et encore.", "Une porte qui grince dehors et une porte qui grince dedans.",
-        "Le code est quatre deux six un quatre deux six un.", "Il pleut sur la ville. Il pleut sur la ville.",
+        "Il pleut sur la ville. Il pleut sur la ville.",
         "Il faut y aller maintenant, il faut y aller maintenant.", "Elle chante « une porte qui grince dehors et une porte qui grince dehors ».",
         "Les verres de la cuisine et les verres de la cuisine d'été.",
     ]) func whatIsNotARetakeStays(_ text: String) {
