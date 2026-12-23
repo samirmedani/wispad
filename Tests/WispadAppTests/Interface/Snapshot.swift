@@ -76,7 +76,8 @@ enum Snapshot {
 
     /// Une app vide, sur un dossier temporaire : ni clé, ni micro, ni réglages réels.
     static func model(_ settings: AppSettings = existing, keys: [String: String] = [:], permissions: PermissionReading? = nil,
-                      voice: @escaping @MainActor (URL) -> VoiceEngine = { FakeVoice.engine(in: $0) }) throws -> AppModel {
+                      voice: @escaping @MainActor (URL) -> VoiceEngine = { FakeVoice.engine(in: $0) },
+                      reading: @escaping () -> any AudioRecording = { EndAudio() }) throws -> AppModel {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-apercu-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var dependencies = AppDependencies()
@@ -84,6 +85,7 @@ enum Snapshot {
         dependencies.loadKey = { keys[$0] }
         dependencies.keyStore = .file
         dependencies.makeVoice = { url in MainActor.assumeIsolated { voice(url) } }
+        dependencies.makeReadingCapture = reading
         dependencies.saveKey = { _, _ in true }
         dependencies.refreshKeys = { true }
         if let permissions { dependencies.permissions = { permissions } }

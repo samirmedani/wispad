@@ -5,6 +5,9 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 
 ## Prochaine version
 
+**Nouveau**
+- **Adapter Wispad à ta voix** : lis quelques phrases, et Wispad retient les mots qu'il entend mal chez toi. Deux minutes, sans IA et sans rien envoyer. Dans Réglages › Moteurs.
+
 **Corrigé**
 - **Mots familiers, sans relecture** : « géga » redevient « giga » quand le Mac entend mal une voyelle.
 

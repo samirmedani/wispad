@@ -50,6 +50,7 @@ struct SettingsUpgradeTests {
         settings.voiceSource = .mac
         settings.voiceMovesHere = true
         settings.voiceModelChoice = "cohere-2-nano"
+        settings.voiceFixes = [VoiceFix(heard: "versel", meant: "Vercel")]
         settings.provider = .openAI
         settings.xaiModel = "grok-voice-transcribe-1.0"
         settings.language = .english

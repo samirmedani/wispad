@@ -160,6 +160,8 @@ struct AppDependencies {
     /// Elle reste en mémoire le temps de la correction : jamais journalisée ni enregistrée.
     var readWindow: (pid_t) async -> String? = { pid in await WindowTextProbe.context(pid: pid) }
     var makeCapture: () -> any AudioRecording = { AudioCapture.shared }
+    /// Micro d'une lecture (`VoiceFitting`), à part de celui des dictées.
+    var makeReadingCapture: () -> any AudioRecording = { AudioCapture() }
     /// Le moteur de voix de ce Mac, qui range ses modèles dans ce dossier.
     var makeVoice: (URL) -> VoiceEngine = { VoiceEngine(directory: $0) }
     /// CoreAudio est resté bloqué dans Wispad : la dictée suivante n'aurait pas de micro non plus.

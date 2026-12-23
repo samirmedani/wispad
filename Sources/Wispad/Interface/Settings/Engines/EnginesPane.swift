@@ -14,6 +14,9 @@ struct EnginesPane: View {
             KeysGroup()
             SpendingGroup()
         }
+        .sheet(item: Binding(get: { model.voiceFitting }, set: { if $0 == nil { model.voiceFitting?.close() } })) { fitting in
+            VoiceFittingSheet(fitting: fitting).environment(model)
+        }
         .task(id: model.cleanupKeys.keys.sorted()) { await TextModelDirectory.shared.refresh(keys: model.cleanupKeys) }
     }
 
@@ -74,6 +77,7 @@ private struct LocalVoiceRows: View {
                 Segments(selection: Binding(get: { chosen }, set: { model.chooseVoiceModel($0) }), options: VoiceModel.all) { $0.name }
             }
             SettingLine { VoiceModelStatus() }
+            VoiceFittingRows()
         }
     }
 }

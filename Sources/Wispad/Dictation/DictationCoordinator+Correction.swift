@@ -105,7 +105,7 @@ extension DictationCoordinator {
             local: local, otherCloud: heard.otherCloud
         )
         current.run.trace.localPassages = max(current.run.trace.localPassages ?? 0, request.localDivergences.count)
-        request.alternativeTranscript = heard.alternative.map { FranglaisNormalizer.normalize($0, language: model.settings.language) }
+        request.alternativeTranscript = heard.alternative.map(model.asMeant)
         return request
     }
 }

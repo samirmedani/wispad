@@ -140,6 +140,18 @@ Sommaire : [Raccourci](#raccourci) · [Dictée](#dictée) · [Bulle](#bulle) · 
 - Le modèle s'ouvre à l'appui du raccourci et se referme après 90 secondes sans dictée, ou si la mémoire manque.
 - Un échec garde l'enregistrement et propose « Retranscrire ».
 
+### Adapter Wispad à une voix
+
+- Facultatif : Réglages › Moteurs, et un lien à la fin de l'accueil. Seulement quand la voix reste sur ce Mac, en français ou
+  en anglais.
+- La personne lit trois petits textes, plus un avec ses propres mots (six au plus, repris du dictionnaire). Chacun peut être passé.
+- Wispad compare ce qu'il a écrit au texte attendu, sans IA ni réseau. L'enregistrement est effacé aussitôt.
+- Les phrases où un mot est raté se relisent une fois. Un mot raté deux fois devient une correction ; une seule fois, rien.
+- Seul un mot qui n'existe ni en français ni en anglais se corrige (« versel » → « Vercel »). « danger » entendu pour « banger »
+  est signalé, jamais remplacé.
+- Rien ne change avant « Garder ». Chaque correction s'oublie d'un clic, et reste sur ce Mac : ni export, ni synchro.
+- Une correction s'applique à toutes les dictées, avant la relecture. Elle ne touche ni adresse, ni chemin, ni nom de fichier.
+
 ### Téléchargement du modèle
 
 - Il reprend là où il s'était arrêté, même après une fermeture de l'app.
