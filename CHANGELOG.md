@@ -13,6 +13,7 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 - **Unités** : mAh, watts, volts, décibels, hertz, millisecondes, débits en Mbit/s et Gbit/s, km², Ko.
 
 **Corrigé**
+- **Bulle absente** : en passant d'une app en plein écran à une autre, le son de début jouait mais la bulle restait invisible.
 - **« Le four »** : il s'écrivait « le 4 », lu comme le mot anglais. « Fifty cents » s'écrivait « 5000 ».
 - **Mise au propre des chiffres** : « 1m85 » devient « 1 m 85 », « 3ème » devient « 3e », « 2000 abonnés » devient « 2 000 abonnés ».
 - **Mots familiers, sans relecture** : « géga » redevient « giga » quand le Mac entend mal une voyelle.

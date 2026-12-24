@@ -102,6 +102,8 @@ Sommaire : [Raccourci](#raccourci) · [Dictée](#dictée) · [Bulle](#bulle) · 
 - En mains libres, la bulle s'élargit : annuler, trait, temps, terminer.
 - « Réduire les animations » de macOS est respecté.
 - La bulle ne prend jamais le premier plan ni le clavier.
+- Elle suit d'une app en plein écran à l'autre, même en pleine dictée. Si macOS la laisse sur un autre bureau, Wispad la
+  recrée, puis réessaie tant qu'elle n'est pas visible.
 
 ### Messages
 
