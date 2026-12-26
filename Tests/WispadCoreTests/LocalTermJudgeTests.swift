@@ -49,6 +49,11 @@ struct LocalTermJudgeTests {
         Fix("important", "IMPORTANT"), Fix("non", "NON"),
         // Fautes de frappe en corrigeant.
         Fix("bonjour", "bonjuor"), Fix("université", "univeristé"), Fix("Réunion", "Réuinon", in: "… demain à dix heures."),
+        // Façons d'écrire et abréviations de message.
+        Fix("10 minutes", "10min"), Fix("1 er", "1er"), Fix("15 heures", "15h"), Fix("patin", "PTN"), Fix("mdr", "MDR"), Fix("frero", "Frérot"),
+        // Verbes du moment, mots courants, touche de trop.
+        Fix("reclique", "recliquer"), Fix("re clique", "recliquer"), Fix("débugué", "débugger"), Fix("relou", "reloud"), Fix("comite", "commit"),
+        Fix("bouton", "Boutton"), Fix("navigateur", "navigateuR"), Fix("widescreen", "White Screen"), Fix("widescreen", "white screen"),
         // Un nom connu, que la voix écrit déjà : sa majuscule n'apprend rien.
         Fix("paris", "Paris"), Fix("nice", "Nice"),
         // La majuscule d'un début de phrase ne dit rien.

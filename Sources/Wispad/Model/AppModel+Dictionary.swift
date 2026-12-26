@@ -104,7 +104,8 @@ extension AppModel {
     /// dans une autre dictée récente passent par le même juge que les mots corrigés à la main, puis sont appris.
     /// L'analyse de l'historique tourne hors du fil principal ; seules les nouvelles dictées sont analysées.
     func considerRepeatedFixes(raw: String, final: String, dictationID: String, speech: SpeechRequest, traceID: String? = nil) {
-        guard raw != final else { return }
+        // Sans relecture, personne n'a réparé de nom : l'écart n'est que de la mise en forme.
+        guard raw != final, settings.cleanupEnabled else { return }
         enqueueLearning { model, refused in
             let recent = model.recentDictations(), known = model.insightFixes
             // Même une longue dictée s'analyse hors du fil principal : la bulle ne doit pas saccader.

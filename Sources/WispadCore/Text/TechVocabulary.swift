@@ -59,7 +59,7 @@ public enum TechVocabulary {
     /// produit. Pour trier les mots corrigés à la main (`LocalTermJudge`) ; rien n'est envoyé à la reconnaissance.
     static let brands = [
         "Airtable", "Apple", "Arc", "Asana", "Atlas", "Bear", "Blender", "Bolt", "Brave", "Canva", "Chrome", "Claude", "Codex", "Copilot",
-        "Craft", "Cursor", "Discord", "Docker", "Drive", "Dropbox", "Edge", "Electron", "Excel", "Express", "Finder", "Flask", "Framer",
+        "Craft", "Cursor", "Discord", "Docker", "Drive", "Dropbox", "Edge", "Electron", "Excel", "Express", "Figma", "Final Cut", "Finder", "Flask", "Framer",
         "Gemini", "Ghost", "Gmail", "Grok", "Kafka", "Keynote", "Linear", "Loom", "Make", "Meet", "Messenger", "Meta", "Mistral", "Modal",
         "Notion", "Obsidian", "Opera", "Outlook", "Perplexity", "Pinterest", "Pixel", "Play", "Postman", "Prisma", "Python", "Railway",
         "Rails", "Raycast", "Reddit", "Redis", "Render", "Ruby", "Rust", "Safari", "Sentry", "Shortcuts", "Signal", "Sketch", "Slack",

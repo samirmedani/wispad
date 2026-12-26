@@ -478,7 +478,10 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Rien n'est appris après la réécriture d'une sélection.
 - Trois mots au plus par dictée.
 - Avec la relecture active, son service juge le mot. Il reçoit la phrase dictée (600 caractères au plus) et la correction.
-- Avec la relecture coupée, ce Mac juge seul et rien ne part. Dans le doute, il n'apprend pas.
+- Un mot encore en train d'être tapé au moment de l'envoi n'est pas appris : il faut l'avoir lu deux fois.
+- Avec la relecture coupée, ce Mac juge seul et rien ne part. Il ne garde que des noms, des marques, des sigles épelés et du
+  jargon. Jamais un mot courant, un verbe du moment (« recliquer »), une durée ou un rang (« 10min », « 1er »), une abréviation
+  de message (« ptn ») ni une faute de frappe. Dans le doute, il n'apprend pas.
 - Un mot refusé (« Retirer » dans la bulle, « Non » dans la liste) n'est plus appris ni proposé.
 - L'apprentissage se coupe dans les réglages.
 
