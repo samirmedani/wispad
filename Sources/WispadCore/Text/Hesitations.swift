@@ -8,7 +8,13 @@ enum Hesitations {
         return cleaned.contains(where: \.isLetter) ? cleaned : text
     }
 
-    private static func removed(from text: String, english: Bool) -> String {
+    /// Le bruit seul : aucun mot répété, repris ni mal entendu ne change.
+    static func removeSounds(_ text: String, english: Bool) -> String {
+        let cleaned = WrittenGrammar.transformingUnprotected(text) { removed(from: $0, english: english, keepsWords: true) }
+        return cleaned.contains(where: \.isLetter) ? cleaned : text
+    }
+
+    private static func removed(from text: String, english: Bool, keepsWords: Bool = false) -> String {
         let source = text as NSString
         let result = NSMutableString(string: text)
         for match in (english ? englishPattern : frenchPattern).matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
@@ -22,7 +28,7 @@ enum Hesitations {
             if isOpening { range.length += source.substring(from: NSMaxRange(range)).prefix { ".?!… \u{00A0}".contains($0) }.utf16.count }
             let after = source.substring(from: NSMaxRange(range))
             var joint: String
-            if !isOpening, let dropped = restarted(before, after, english: english) {
+            if !keepsWords, !isOpening, let dropped = restarted(before, after, english: english) {
                 // « Je pense que euh, je pense que c'est bon » : la phrase est repartie.
                 range = NSRange(location: range.location - dropped, length: range.length + dropped)
                 joint = range.location == 0 || before.dropLast(dropped).last?.isWhitespace == true ? "" : " "
@@ -50,7 +56,7 @@ enum Hesitations {
                 result.replaceCharacters(in: NSRange(location: range.location + (joint as NSString).length, length: String(next).utf16.count), with: next.uppercased())
             }
         }
-        return english ? stutter(result as String) : result as String
+        return english && !keepsWords ? stutter(result as String) : result as String
     }
 
     /// Longueur, à la fin de `before`, du morceau que la suite redit : « je pense que » devant « je pense que c'est bon », « le »

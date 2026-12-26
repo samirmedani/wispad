@@ -15,7 +15,7 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 - **Unités** : mAh, watts, volts, décibels, hertz, millisecondes, débits en Mbit/s et Gbit/s, km², Ko.
 
 **Corrigé**
-- **Relecture coupée** : avec « Relire avant d'écrire » éteint, le texte sortait brut, sans nombres, sans ménage et sans listes. Il est maintenant mis au propre sur ton Mac, comme sans clé.
+- **Relecture coupée** : avec « Relire avant d'écrire » éteint, tes mots restent tels que tu les as dits. Ton Mac retire seulement les « euh », pose la ponctuation dictée, écrit les nombres et les dates, et fait les paragraphes. Il n'ajoute, ne remplace et ne supprime aucun autre mot.
 - **« Deux points »** : dit entre deux pauses, il s'écrit « : ». Il restait en lettres, ou devenait une puce.
 - **Phrases reprises** : « on devrait, on devrait partir » ne garde que la bonne.
 - **Français parlé, sans relecture** : « demain y a pas école » s'écrit « demain il n'y a pas école », et « j'ai plus rien » « je n'ai plus rien ». Le « ne » ne se pose plus là où il change le sens : « le meilleur film que j'ai jamais vu », « il me dit pas de problème ».

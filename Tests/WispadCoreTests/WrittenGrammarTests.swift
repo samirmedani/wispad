@@ -184,8 +184,8 @@ struct WrittenGrammarTests {
             await counter.increment()
             throw URLError(.badServerResponse)
         }
-        // Relecture coupée dans Réglages : aucun appel, mais les finitions de ce Mac.
-        #expect(disabled.text == written && !disabled.uncorrected)
+        // Relecture coupée dans Réglages : aucun appel, et les mots dits.
+        #expect(disabled.text == heard && !disabled.uncorrected)
         #expect(await counter.calls == 1)
     }
 }

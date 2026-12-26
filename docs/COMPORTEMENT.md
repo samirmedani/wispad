@@ -273,9 +273,12 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 ### Finitions sans modèle
 
-- Elles passent toujours : relecture active, coupée dans Réglages, sans clé ou en panne. Les repasser sur un texte fini ne
-  change rien.
-- Sans relecture : hésitations et répétitions retirées, adresses épelées réunies, ponctuation dictée, reprises, mots du
+- Relecture coupée dans Réglages : les mots dits restent. Seuls partent les « euh » ; la ponctuation et le code dictés, les
+  adresses épelées, les nombres, les dates et les paragraphes prennent leur forme, et un mot du dictionnaire dit lettre pour lettre
+  prend la sienne. Ni « ne » ni « il » ajouté, ni reprise ou répétition retirée, ni mot remplacé par un autre qui sonne
+  pareil, ni liste devinée, quel que soit le ton.
+- Relecture active, sans clé ou en panne : toutes les finitions passent. Les repasser sur un texte fini ne change rien.
+- Relecture voulue mais sans réponse, ou sans clé : hésitations et répétitions retirées, adresses épelées réunies, ponctuation dictée, reprises, mots du
   dictionnaire, dates, nombres, listes évidentes.
 - Sans relecture, un mot familier mal entendu d'une voyelle est rétabli (« géga » → « giga »), s'il n'existe ni en français ni
   en anglais. Un nom, une adresse ou un mot du dictionnaire ne change pas.

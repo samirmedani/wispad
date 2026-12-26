@@ -63,12 +63,8 @@ public enum TextCleaner {
         }
         let original = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !original.isEmpty else { return CleanupOutcome(text: original) }
-        // Relecture coupée dans Réglages : les finitions de ce Mac, et rien à signaler.
-        guard enabled else {
-            var outcome = withoutCorrection(original, request: request)
-            outcome.uncorrected = false
-            return outcome
-        }
+        // Relecture coupée dans Réglages : les mots dits, et rien à signaler.
+        guard enabled else { return CleanupOutcome(text: asSaid(original, request: request)) }
         let requests = RequestLog()
         // Une longue dictée demande plus de jetons et plus de temps : la correction ne doit jamais la couper.
         let answer = await ask(request, bytes: original.utf8.count, speech: speech, maxTokens: max(400, original.count / 2),
@@ -122,6 +118,13 @@ public enum TextCleaner {
         var request = request
         request.transcript = original
         return CleanupOutcome(text: SpokenParagraphs.apply(finished, request: request), uncorrected: true)
+    }
+
+    /// Relecture coupée : les mots dits, seulement mis en forme (`LocalFinish.keepingWords`) et en paragraphes.
+    public static func asSaid(_ transcript: String, request: CorrectionRequest) -> String {
+        var request = request
+        request.transcript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SpokenParagraphs.apply(LocalFinish.keepingWords(request.transcript, request: request), request: request)
     }
 
     /// Finitions faites sur ce Mac, sans requête (`LocalFinish`).

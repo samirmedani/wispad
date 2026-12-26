@@ -31,6 +31,33 @@ public enum LocalFinish {
 
     private static let passes = 4
 
+    /// Relecture coupée dans Réglages : la personne veut ses mots. Les « euh » partent, la ponctuation et le code dictés, les nombres et
+    /// les dates prennent leur forme écrite, un mot du dictionnaire dit lettre pour lettre prend la sienne. Aucun autre mot n'est
+    /// ajouté, remplacé ni retiré : ni « ne », ni « il », ni reprise, ni répétition, ni mot qui sonne pareil.
+    public static func keepingWords(_ text: String, request: CorrectionRequest) -> String {
+        guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return text }
+        let language = CorrectionPrompt.language(for: request)
+        guard language.hasGrammar else { return PlainFinish.apply(text, from: .transcript, request: request, language: language) }
+        let english = language == .english
+        var text = text
+        for _ in 0..<passes {
+            var written = Hesitations.removeSounds(trimmed(text), english: english)
+            written = DictatedCode.apply(written, english: english)
+            written = DictatedAddress.apply(written, english: english)
+            written = PlainTerms.apply(written, dictionary: request.dictionary, language: language)
+            written = DictatedPunctuation.apply(written, english: english, lines: request.structureDictation)
+            written = DictatedNumbers.apply(written, numbers: request.numberFormat, dates: request.dateFormat, english: english)
+            written = DateTimeWriter.apply(trimmed(written), format: request.dateFormat, english: english)
+            written = NumberWriter.apply(written, format: request.numberFormat, english: english)
+            if request.structureDictation { written = DictationStructure.format(written) }
+            written = DictationStructure.collapseLoneItem(written, transcript: request.transcript)
+            written = fit(written, request: request)
+            guard written != text else { break }
+            text = written
+        }
+        return text
+    }
+
     /// De la parole au texte : ce qu'un modèle aurait compris, limité à ce qui est sûr.
     private static func write(_ text: String, request: CorrectionRequest, glossary: PersonalTerms.Glossary, english: Bool) -> String {
         var text = Hesitations.remove(text, english: english)
