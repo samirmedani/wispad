@@ -13,12 +13,18 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 - **Unités** : mAh, watts, volts, décibels, hertz, millisecondes, débits en Mbit/s et Gbit/s, km², Ko.
 
 **Corrigé**
+- **Mémoire** : chaque dictée laissait 0,4 Mo en mémoire, jusqu'à la relance de Wispad. Plus maintenant.
+- **Noms coupés en deux, sans relecture** : « chat GPT », « type script » ou « you tube » s'écrivent « ChatGPT », « TypeScript », « YouTube ».
+- **Adresses en « www »** : « trois double v point exemple point fr » s'écrit « www.exemple.fr ».
+- **Durées et heures** : « deux heures et demie » s'écrit « 2h30 », et « three thirty p m » s'écrit « 3:30 PM ».
 - **Bulle absente** : en passant d'une app en plein écran à une autre, le son de début jouait mais la bulle restait invisible.
 - **« Le four »** : il s'écrivait « le 4 », lu comme le mot anglais. « Fifty cents » s'écrivait « 5000 ».
 - **Mise au propre des chiffres** : « 1m85 » devient « 1 m 85 », « 3ème » devient « 3e », « 2000 abonnés » devient « 2 000 abonnés ».
 - **Mots familiers, sans relecture** : « géga » redevient « giga » quand le Mac entend mal une voyelle.
 
 **Changé**
+- **Copie de l'historique chaque jour**, au lieu de chaque semaine : elle sert si la base s'abîme.
+- **Au repos**, le moteur du Mac ne se réveille plus pour rien.
 - **Puce Apple seulement** : Wispad ne contient plus de version pour les Mac Intel, et pèse moins lourd. Un Mac Intel garde la 1.0.1.
 
 ## 1.0.1 (22 décembre 2026)

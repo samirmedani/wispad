@@ -67,6 +67,13 @@ public enum TechVocabulary {
         "Threads", "Twitch", "Vault", "Warp", "Whisper", "Windows", "Word", "Zapier", "Zoom",
     ]
 
+    /// Noms d'un seul bloc que la transcription coupe ou met en minuscules : « chat GPT » → « ChatGPT ». `PersonalTerms` les
+    /// recolle, sauf quand chaque morceau est un mot courant de la langue (« I phone him », « linked in the text »).
+    static let joined = [
+        "ChatGPT", "OpenAI", "YouTube", "LinkedIn", "WhatsApp", "TikTok", "Facebook", "Snapchat", "PayPal", "iPhone", "iPad", "iCloud", "iMessage",
+        "MacBook", "AirPods", "AirDrop", "FaceTime", "PowerPoint",
+    ]
+
     /// Vocabulaire de la correction et du garde-fou : celui de la reconnaissance, puis le jargon de l'IA.
     public static let correction: [String] = all + ai
 }

@@ -51,6 +51,8 @@ final class FranglaisTests: XCTestCase {
         "Il a imprimé une pièce en 3D sur la 7800 de l'atelier.",
         "La ligne 13600 K de l'inventaire est vide.",
         "Les outils sont rangés dans le garage.",
+        "Ce mot s'écrit avec trois double v à la fin.",
+        "Choisis un fichier de type script.",
         "",
     ]
 
@@ -70,6 +72,20 @@ final class FranglaisTests: XCTestCase {
             ("Une RTX 4070 TI et une RTX 50 70 ti.", "Une RTX 4070 Ti et une RTX 5070 Ti."),
             ("Une RX 7900 X T X face à un Ryzen 9 7945 HX.", "Une RX 7900 XTX face à un Ryzen 9 7945HX."),
             ("Un Core Ultra 9 285 K et un MacBook Pro M 4 Pro.", "Un Core Ultra 9 285K et un MacBook Pro M4 Pro."),
+        ]
+        for (input, expected) in cases { XCTAssertEqual(FranglaisNormalizer.normalize(input), expected, input) }
+    }
+
+    /// Noms de deux mots courants, que `PersonalTerms` ne recolle pas, et « www » dit lettre à lettre.
+    func testNamesHeardInTwoWordsAreJoined() {
+        let cases = [
+            ("On réécrit le module en type script.", "On réécrit le module en TypeScript."),
+            ("On fait du type script et du java script.", "On fait du TypeScript et du JavaScript."),
+            ("Envoie la photo sur what's app.", "Envoie la photo sur WhatsApp."),
+            ("Va sur trois double v point exemple point fr.", "Va sur www point exemple point fr."),
+            ("Va sur double v double v double v point exemple point fr.", "Va sur www point exemple point fr."),
+            ("Tape 3 double v.exemple.fr dans la barre.", "Tape www.exemple.fr dans la barre."),
+            ("Go to triple w dot example dot com for details.", "Go to www dot example dot com for details."),
         ]
         for (input, expected) in cases { XCTAssertEqual(FranglaisNormalizer.normalize(input), expected, input) }
     }

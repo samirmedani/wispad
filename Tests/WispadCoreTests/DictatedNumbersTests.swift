@@ -41,7 +41,7 @@ struct DictatedNumbersTests {
         ("Il y aura entre huit et douze personnes.", "Il y aura entre 8 et 12 personnes."),
         ("On a deux heures devant nous.", "On a 2 heures devant nous."),
         ("Lyon est à deux heures de Paris.", "Lyon est à 2 heures de Paris."),
-        ("On a roulé pendant deux heures et demie.", "On a roulé pendant 2 heures et demie."),
+        ("On a roulé pendant deux heures et demie.", "On a roulé pendant 2h30."),
         ("Louis quatorze a vécu longtemps.", "Louis XIV a vécu longtemps."),
         ("Dans les années vingt, tout allait bien.", "Dans les années 20, tout allait bien."),
     ])

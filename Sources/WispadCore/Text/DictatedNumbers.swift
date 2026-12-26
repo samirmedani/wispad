@@ -118,7 +118,7 @@ struct DictatedNumbers {
         return end
     }
 
-    /// « à neuf heures et quart » → « à 9h15 », « sept heures moins le quart » → « 6h45 » ; « deux heures et demie de route » reste.
+    /// « à neuf heures et quart » → « à 9h15 », « sept heures moins le quart » → « 6h45 », « deux heures et demie de route » → « 2h30 de route ».
     private mutating func readClock(_ index: Int) -> Int? {
         guard !english else { return readEnglishClock(index) }
         guard let hour = value(index) ?? (spoken.key(index) == "1" ? 1 : nil), hour < 24, next(index + 1) == "h" else { return nil }
@@ -137,16 +137,19 @@ struct DictatedNumbers {
         // « entre midi et deux heures ».
         let isLinked = (clockEnd == index - 1 || Self.noons.contains(previous(index, 2))) && ["a", "et", "ou"].contains(previous(index))
         let before = previous(index)
+        // « à deux heures de Paris » est une distance.
+        let isDistance = before == "a" && next(end) == "de" && next(end + 2) != "apres"
         // « On a deux heures » n'est pas « on arrive à deux heures ».
-        let isAt = before == "a" && spoken.text(index - 1) != "a"
-        // « à deux heures de Paris » est une distance, « à une heure » aussi peut-être.
-        if before == "a", next(end) == "de" && next(end + 2) != "apres" || hour == 1 && minute == 0 { return keepHour(index, hour, end) }
+        let isAt = before == "a" && spoken.text(index - 1) != "a" && !isDistance
+        // « à une heure » aussi, peut-être.
+        if isDistance && minute == 0 || hour == 1 && (minute == 0 || isDistance) { return keepHour(index, hour, end) }
         // « Une heure moins le quart » : midi ou minuit et quarante-cinq, on ne sait pas.
         if isExact, hour <= 1 { return end }
         let isMoment = isExact || isRange || isLinked || isAt || ["vers", "des"].contains(before) || before == "est" && previous(index, 2) == "il" || moments.contains(before)
             || before == "avant" && next(end) != "de" || before == "apres" && hour >= 7 && next(end).isEmpty
-        // « le bus de sept heures cinquante » : heure ou durée, « 7h50 » s'écrit pareil, sauf sur douze heures.
-        let hasMinutes = end > index + 2 && !isRound
+        // « le bus de sept heures cinquante », « deux heures et demie de route » : heure ou durée, « 7h50 » s'écrit pareil, sauf
+        // sur douze heures. « Une heure et demie » se lit mieux en lettres, et « 2:30 de route » ne se lit pas.
+        let hasMinutes = end > index + 2 && !(isRound && (hour == 1 || dates.timeStyle == .colon))
         guard isMoment || hasMinutes && !dates.usesTwelveHour(english: english) else { return hasMinutes || isRound ? keepHour(index, hour, end) : nil }
         if isMoment { clockEnd = end }
         // Le mot « heures » écrit entre des chiffres garde sa place : le format des dates s'en charge.
@@ -157,7 +160,7 @@ struct DictatedNumbers {
         return end
     }
 
-    /// Une durée : « deux heures et demie de route » → « 2 heures et demie de route » ; « une heure » reste.
+    /// Une durée : « deux heures de route » → « 2 heures de route » ; « une heure » reste.
     private mutating func keepHour(_ index: Int, _ hour: Int, _ end: Int) -> Int {
         if hour > 1, isSpelled(index..<(index + 1)) { write(index..<(index + 1), "\(hour)") }
         return end
@@ -165,8 +168,19 @@ struct DictatedNumbers {
 
     /// « at three thirty » → « at 3:30 », « by nine fifteen pm » → « by 9:15 pm » ; `DateTimeWriter` pose le format choisi.
     private mutating func readEnglishClock(_ index: Int) -> Int? {
-        guard let hour = value(index) ?? (spoken.key(index) == "1" ? 1 : nil), (1...12).contains(hour), let minute = number(index + 1), (10...59).contains(minute),
-              isSpelled(index..<(index + 2)), ["am", "pm"].contains(next(index + 2)) || ["at", "by", "until", "around", "before", "after", "from", "to"].contains(previous(index))
+        guard let hour = value(index) ?? (spoken.key(index) == "1" ? 1 : nil), (1...12).contains(hour) else { return nil }
+        // « three p m » : les deux lettres se disent une à une.
+        func isSpaced(_ at: Int) -> Bool { ["a", "p"].contains(next(at)) && next(at + 1) == "m" }
+        if isSpaced(index + 1), isSpelled(index..<(index + 1)) {
+            write(index..<(index + 3), "\(hour) \(next(index + 1))m")
+            return index + 3
+        }
+        guard let minute = number(index + 1), (10...59).contains(minute), isSpelled(index..<(index + 2)) else { return nil }
+        if isSpaced(index + 2) {
+            write(index..<(index + 4), "\(hour):\(minute) \(next(index + 2))m")
+            return index + 4
+        }
+        guard ["am", "pm"].contains(next(index + 2)) || ["at", "by", "until", "around", "before", "after", "from", "to"].contains(previous(index))
                 && (next(index + 2).isEmpty || ["on", "in", "to", "and", "or", "for", "with", "tomorrow", "today", "tonight"].contains(next(index + 2))) else { return nil }
         write(index..<(index + 2), "\(hour):\(minute)")
         return index + 2
@@ -347,7 +361,9 @@ struct DictatedNumbers {
         let before = previous(index), after = next(index + 1)
         if value < 25, Self.reigns.contains(before) { return true }
         if ["mon", "ton", "son"].contains(before) && value == 31 { return true }
-        if !before.isEmpty, spoken.text(index - 1).first?.isUppercase == true, !opensSentence(index - 1), !weekdays.contains(before), !labels.contains(before), !Self.products.contains(before) { return true }
+        // « le vol AF mille deux cent trois », « la BMW trois cent vingt » : un sigle, pas un nom.
+        let isAcronym = !before.isEmpty && value > 10 && spoken.text(index - 1).count > 1 && spoken.text(index - 1).allSatisfy(\.isUppercase)
+        if !before.isEmpty, !isAcronym, spoken.text(index - 1).first?.isUppercase == true, !opensSentence(index - 1), !weekdays.contains(before), !labels.contains(before), !Self.products.contains(before) { return true }
         return [36, 36_000, 107, 107_000].contains(value) && ["fois", "choses", "chandelles", "solutions", "raisons", "facons", "manieres"].contains(after)
             || value >= 1_000 && value % 1_000 == 0 && ["merci", "mercis", "excuses", "pardons", "bisous", "baisers", "thanks"].contains(after) || value == 400 && after == "coups" || value == 13 && after == "a" && next(index + 2) == "la"
     }

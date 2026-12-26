@@ -439,6 +439,8 @@ extension DictatedNumbers {
     /// « 12 500 habitants » se groupe, une année, un port ou un ticket non.
     func isGrouped(_ value: Int, at index: Int) -> Bool {
         let before = previous(index), after = next(index + 1)
+        // « AF 1203 » est un numéro.
+        if index > 0, !before.isEmpty, spoken.text(index - 1).count > 1, spoken.text(index - 1).allSatisfy(\.isUppercase) { return false }
         guard value >= 1_000, !labels.contains(before), !["en", "annee", "annees", "depuis", "in", "since", "saison"].contains(before) else { return false }
         if after.isEmpty { return value >= 10_000 && !isSecret(index) }
         guard (1_900...2_099).contains(value) else { return true }

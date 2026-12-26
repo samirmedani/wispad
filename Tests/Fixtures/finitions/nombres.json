@@ -42,7 +42,7 @@
 {"heard": "La réponse met huit secondes à arriver.", "written": "La réponse met 8 secondes à arriver."},
 {"heard": "Une minute s'il te plaît."},
 {"heard": "Ça prend une heure et demie."},
-{"heard": "Ça prend deux heures et demie.", "written": "Ça prend 2 heures et demie."},
+{"heard": "Ça prend deux heures et demie.", "written": "Ça prend 2h30."},
 {"heard": "Le film dure deux heures quinze.", "written": "Le film dure 2h15."},
 {"heard": "Le film dure une heure trente.", "written": "Le film dure 1h30."},
 {"heard": "La vidéo dure trois minutes vingt.", "written": "La vidéo dure 3 min 20."},

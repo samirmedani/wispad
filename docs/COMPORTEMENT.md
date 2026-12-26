@@ -298,6 +298,9 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
   aucun mot d'aide : seules la relecture et les finitions s'en servent.
 - « FreeJS » et « Free.js » deviennent « Three.js ». « Free JS » aussi quand la dictée parle de code, et « Three Jews » quand sa
   phrase nomme un outil du web. « free » et « Jews » ne changent jamais ailleurs.
+- Un nom coupé en deux se recolle : « chat GPT », « type script », « you tube », « i phone ». Pas quand la phrase dit autre
+  chose : « un fichier de type script », « I phone him ».
+- « trois double v point exemple point fr » s'écrit « www.exemple.fr ».
 
 ### Consigne sur une sélection
 
@@ -330,7 +333,8 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - De zéro à dix, un nombre s'écrit en lettres selon la phrase, ou toujours en chiffres, au choix. Au-delà, en chiffres, même
   en début de phrase.
 - Toujours en chiffres, même petits : durée en heures ou minutes, âge, prix, mesure, fourchette avec son unité, jour du mois
-  (« le 3 »), numéro après son nom (« page 3 », « ticket 3 »), numéro de rue. « Deux secondes » reste.
+  (« le 3 »), numéro après son nom (« page 3 », « ticket 3 », « AF 1203 »), numéro de rue. « Deux secondes » reste.
+- « Deux heures et demie » s'écrit « 2h30 », durée ou heure. « Une heure et demie de route » reste en lettres.
 - « Quinze sur vingt » après une note devient « 15/20 », « trois à un » après « gagné » ou « perdu » devient « 3-1 ». Un calcul
   s'écrit avec ses signes s'il a son résultat ou si on le demande (« combien font »).
 - « trois mètres par quatre » devient « 3 × 4 m », « mille neuf cent vingt par mille quatre-vingts » devient « 1920 × 1080 ».
@@ -569,7 +573,7 @@ Le coffre est une commande, choisie dans les préférences de `com.yatofix.wispa
 
 ### Base des dictées
 
-- Une copie saine est faite avant chaque évolution, chaque semaine, et après une suppression.
+- Une copie saine est faite avant chaque évolution, chaque jour, et après une suppression.
 - Une base abîmée est réparée, complétée par la copie, et l'original gardé 30 jours. La bulle le dit.
 - Les notes de réunion des anciennes versions sont rendues une fois en Markdown, dans le dossier « Notes de réunion ».
 

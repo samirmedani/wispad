@@ -30,7 +30,9 @@ enum DictatedPunctuation {
                 (SpokenForm($0.phrase).tokens.map(\.key), $0.mark, kind($0.mark), !unsure.contains($0.phrase))
             }
         }
-        return (entries(SpokenPunctuation.marks) { _ in .mark } + entries(SpokenPunctuation.breaks) { _ in .line }
+        // « entre parenthèses … ferme la parenthèse » : sans la fin, les mots restent.
+        let halves = [("entre parenthèses", "("), ("entre guillemets", "«")]
+        return (entries(halves) { _ in .opening } + entries(SpokenPunctuation.marks) { _ in .mark } + entries(SpokenPunctuation.breaks) { _ in .line }
                 + entries(SpokenPunctuation.pairs) { "«“([{".contains($0) ? .opening : .closing })
             .sorted { $0.tokens.count > $1.tokens.count }
     }()

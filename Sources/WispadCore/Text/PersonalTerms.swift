@@ -104,6 +104,8 @@ struct PersonalTerms {
         let words = words[window]
         let letters = words.map(\.letters).joined()
         if let term = glossary.byLetters[letters] {
+            // « I phone him » : en anglais, « I » est d'abord le pronom.
+            if english, words.count > 1, words.first!.text == "I", TechVocabulary.joined.contains(term) { return nil }
             // « tuile » du dictionnaire garde sa majuscule de début de phrase.
             if term == written(window) || words.first!.isOpening && term.capitalizedStart == written(window) { return nil }
             return isNamed(window) || words.contains(where: { kind($0, english) != .common }) ? Match(words: window, term: term, distance: -1) : nil
@@ -206,5 +208,5 @@ struct PersonalTerms {
 
     private static let pattern = try! NSRegularExpression(pattern: #"[\p{L}\p{M}\p{N}]+"#)
     /// Produits dont la casse est la marque. « REST » n'y est pas : « le rest » serait plutôt un mot mal écrit.
-    private static let products = TechVocabulary.products.filter { $0 != "REST" }.compactMap(Term.init)
+    private static let products = (TechVocabulary.products.filter { $0 != "REST" } + TechVocabulary.joined).compactMap(Term.init)
 }

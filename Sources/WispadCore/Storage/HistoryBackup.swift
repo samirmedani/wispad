@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-/// Copie saine de la base, une seule, à côté d'elle : faite avant chaque évolution, puis chaque semaine. Une base qui ne se
+/// Copie saine de la base, une seule, à côté d'elle : faite avant chaque évolution, puis chaque jour. Une base qui ne se
 /// lit plus est remplacée, au lieu d'empêcher Wispad de s'ouvrir. Tout ce qui écrit ici attend le disque : hors du fil
 /// principal, sauf pour ouvrir.
 public struct HistoryBackup: Sendable {
@@ -17,7 +17,8 @@ public struct HistoryBackup: Sendable {
         case empty
     }
 
-    static let period: TimeInterval = 7 * 86_400
+    /// L'entretien passe chaque jour (`AppModel.startUpkeep`) : à 24 h pile, quelques secondes d'avance feraient sauter un jour.
+    static let period: TimeInterval = 20 * 3_600
     /// La base abîmée reste à côté ce temps-là, pour qui voudrait en tirer davantage.
     static let asideLifetime: TimeInterval = 30 * 86_400
     /// Plus grosse, la copie ne part pas dans Time Machine : la base y est déjà.
@@ -49,7 +50,7 @@ public struct HistoryBackup: Sendable {
         return version < HistoryStore.schemaVersion
     }
 
-    /// Une copie de plus d'une semaine, ou qui garde encore ce que la base a supprimé depuis.
+    /// Une copie de la veille, ou qui garde encore ce que la base a supprimé depuis.
     public func isDue(for store: HistoryStore, now: Date = Date()) -> Bool {
         guard let date else { return true }
         let deleted = (try? store.lastDeletion()) ?? nil

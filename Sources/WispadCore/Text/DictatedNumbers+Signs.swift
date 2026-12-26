@@ -31,13 +31,17 @@ extension DictatedNumbers {
             if value == 33, let end = readInternational(index) { return end }
             guard next(index + 2) == "pourcent", opensGroup(index) else { return nil }
         } else {
-            let isCold = next(index + 2) == "degre" || ["a", "et", "to", "and"].contains(next(index + 2)) && number(index + 3) != nil && next(index + 4) == "degre", isWeather = ["fait", "faisait", "fera"].contains(previous(index)) && closesNumber(index + 2)
+            let isCold = next(index + 2) == "degre" || ["a", "et", "to", "and"].contains(next(index + 2)) && number(index + 3) != nil && next(index + 4) == "degre",
+                isWeather = (["fait", "faisait", "fera"].contains(previous(index)) || ["de", "a", "est"].contains(previous(index)) && saysTemperature(index)) && closesNumber(index + 2) && number(index + 3) == nil
             guard isCold && previous(index) != "de" || isWeather || next(index + 2) == "pourcent" && (opensGroup(index) || ["a", "est", "affiche", "de"].contains(previous(index)) && previous(index) != "de")
                     || word == "minus" && isCold else { return nil }
         }
         write(index..<(index + 2), (word == "plus" ? "+" : "-") + "\(value)")
         return index + 2
     }
+
+    /// « la température est de moins cinq ».
+    private func saysTemperature(_ index: Int) -> Bool { sentence(around: index).contains { $0 < index && spoken.key($0) == "temperature" } }
 
     private func opensGroup(_ index: Int) -> Bool { index == 0 || !spoken.follows(index) }
 

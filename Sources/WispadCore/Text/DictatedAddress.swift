@@ -16,7 +16,7 @@ enum DictatedAddress {
             let first = CorrectionLearner.key(String(domain.prefix { $0.isLetter || $0.isNumber }))
             let previous = source.substring(to: match.range.location).suffix(12).split(whereSeparator: \.isWhitespace).last.map(String.init) ?? ""
             // « le point com », « un bon point com » : on en parle.
-            if local.isEmpty, path.isEmpty, [first, CorrectionLearner.key(previous)].contains(where: SpokenText.determiners.contains) || MeaningGuard.light.contains(first) { continue }
+            if local.isEmpty, path.isEmpty, first != "www", [first, CorrectionLearner.key(previous)].contains(where: SpokenText.determiners.contains) || MeaningGuard.light.contains(first) { continue }
             let address = (local.isEmpty ? "" : local + "@") + domain + path
             guard source.substring(with: match.range) != address else { continue }
             // La casse d'un nom de fichier compte (« README.md »).
