@@ -6,7 +6,10 @@ import Foundation
 struct DictatedNumbers {
     static func apply(_ text: String, numbers: DictationNumberFormat, dates: DictationDateFormat, english: Bool) -> String {
         // Certains moteurs écrivent « at 2.30 in the afternoon ».
-        let text = english ? dottedClock.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1:$2") : text
+        let text = english ? retirement.stringByReplacingMatches(in: dottedClock.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1:$2"),
+                                                                 range: NSRange(text.startIndex..., in: text), withTemplate: "401k")
+            // « 06 000 Nice » : un code postal coupé comme un compte.
+            : splitPostcode.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1$2")
         var pass = DictatedNumbers(spoken: SpokenText(text, english: english), numbers: numbers, dates: dates, english: english)
         guard pass.spoken.tokens.contains(where: { $0.isNumber || $0.key == "1" }) || pass.spoken.tokens.contains(where: { Self.noons.contains($0.key) }) else { return text }
         var index = 0
@@ -105,8 +108,12 @@ struct DictatedNumbers {
     private mutating func readCode(_ index: Int) -> Int? {
         var end = index
         while end < spoken.count, end == index || spoken.follows(end), spoken.tokens[end].isNumber || spoken.key(end) == "1", !isOrdinal(end) { end += 1 }
-        // « four oh four » : trois chiffres dits un par un, un zéro au milieu.
+        // « four oh four » : trois chiffres dits un par un, un zéro au milieu ; « at seven oh five » : une heure.
         if english, end - index == 2, isSpelled(index..<end), ["oh ", "o "].contains(where: spoken.text(index + 1).lowercased().hasPrefix), !isGlued(index), !isGlued(end) {
+            if let hour = count(index), (1...12).contains(hour), ["at", "by", "until", "till", "around", "before", "after"].contains(previous(index)) || ["am", "pm"].contains(next(end)) || ["a", "p"].contains(next(end)) && next(end + 1) == "m" {
+                write(index..<end, "\(hour):" + spoken.tokens[index + 1].writtenDigits)
+                return end
+            }
             write(index..<end, spoken.tokens[index..<end].map(\.writtenDigits).joined())
             return end
         }
@@ -127,10 +134,12 @@ struct DictatedNumbers {
         case ("et", "quart", _): (minute, end, isRound) = (15, end + 2, true)
         case ("et", "demi", _), ("et", "demie", _): (minute, end, isRound) = (30, end + 2, true)
         case ("moins", "le", "quart"): (minute, end, isExact) = (-15, end + 3, true)
+        case ("3", "quarts", _), ("3", "quart", _): (minute, end) = (45, end + 2)
+        case ("et", "3", "quarts"), ("et", "3", "quart"): (minute, end) = (45, end + 3)
         case ("moins", _, _):
             if let less = number(end + 1), [5, 10, 20, 25].contains(less), !isUnit(end + 2) { (minute, end, isExact) = (-less, end + 2, true) }
         default:
-            if let more = number(end), more < 60, !isUnit(end + 1), !timeUnits.contains(next(end + 1)) { (minute, end) = (more, end + 1) }
+            if let more = number(end), more < 60, !isUnit(end + 1), !timeUnits.contains(next(end + 1)), !countsNoun(end) { (minute, end) = (more, end + 1) }
         }
         let isRange = ["de", "entre"].contains(previous(index)) && ["a", "et"].contains(next(end))
             && (number(end + 1) != nil && next(end + 2) == "h" || Self.noons.contains(next(end + 1)))
@@ -153,11 +162,19 @@ struct DictatedNumbers {
         guard isMoment || hasMinutes && !dates.usesTwelveHour(english: english) else { return hasMinutes || isRound ? keepHour(index, hour, end) : nil }
         if isMoment { clockEnd = end }
         // Le mot « heures » écrit entre des chiffres garde sa place : le format des dates s'en charge.
-        guard isSpelled(index..<end) || isExact || isRound else { return end }
+        // « 6 heures 5 » de la transcription aussi : « 6h05 ».
+        guard isSpelled(index..<end) || isExact || isRound || (1...9).contains(minute) && spoken.text(end - 1).count == 1 && spoken.text(index + 1).lowercased().hasPrefix("heure") else { return end }
         let total = (hour * 60 + minute + 1_440) % 1_440
         write(index..<end, dates.usesTwelveHour(english: english) ? "\(total / 60) h" + (total % 60 == 0 ? "" : " " + DictationDateFormat.twoDigits(total % 60))
               : dates.time(hour: total / 60, minute: total % 60, english: english))
         return end
+    }
+
+    /// « à huit heures deux personnes attendaient », « à huit heures vingt clients » : le second nombre compte la suite.
+    func countsNoun(_ index: Int) -> Bool {
+        let after = next(index + 1)
+        guard isSpelled(index..<(index + 1)), !after.isEmpty, after.allSatisfy(\.isLetter), !Self.unspecific.contains(after), !["precises", "precise", "tapantes", "petantes", "pile"].contains(after) else { return false }
+        return after.count > 3 && "sx".contains(after.last ?? " ") && !weekdays.contains(after)
     }
 
     /// Une durée : « deux heures de route » → « 2 heures de route » ; « une heure » reste.
@@ -200,7 +217,10 @@ struct DictatedNumbers {
                 return index + 2
             }
             let suffix = isOrdinal(index) ? ["1": "st", "2": "nd", "3": "rd"][String(day % 10)].flatMap { (11...13).contains(day) ? nil : $0 } ?? "th" : ""
-            let follows = isMonth(previous(index)) && spoken.text(index - 1).first?.isUppercase == true
+            // « In June twenty people applied » : vingt compte des gens.
+            let follows = isMonth(previous(index)) && spoken.text(index - 1).first?.isUppercase == true && (isOrdinal(index) || !countsPeople(index))
+            // « Happy Fourth of July » : la fête, pas la date.
+            if day == 4, next(index + 1) == "of", next(index + 2) == "july", spoken.text(index).first?.isUppercase == true, !opensSentence(index) { return index + 3 }
             guard follows || isMonth(next(index + 1)) || next(index + 1) == "of" && isMonth(next(index + 2)), isSpelled(index..<(index + 1)) else { return nil }
             write(index..<(index + 1), "\(day)" + suffix)
             return index + 1
@@ -223,6 +243,12 @@ struct DictatedNumbers {
         return index + 1
     }
 
+    /// « twenty people », « two members » : un nom au pluriel suit.
+    private func countsPeople(_ index: Int) -> Bool {
+        let after = next(index + 1)
+        return ["people", "men", "women", "children"].contains(after) || after.count > 3 && after.hasSuffix("s") && !MeaningGuard.light.contains(after)
+    }
+
     /// « version trois point cinq » → « version 3.5 » ; en français, les décimales se disent « virgule ». En anglais, trois parts.
     private mutating func readVersion(_ index: Int) -> Int? {
         var parts = [spoken.tokens[index].writtenDigits], end = index + 1
@@ -240,9 +266,18 @@ struct DictatedNumbers {
     /// « deux virgule cinq » → « 2,5 ».
     private mutating func readDecimal(_ index: Int) -> Int? {
         guard !isOrdinal(index), next(index + 1) == (english ? "point" : "virgule"), spoken.isDecimal(at: index + 1, english: english), !isOrdinal(index + 2) else { return nil }
+        // « At one point two people left » : à un moment.
+        if english, spoken.key(index) == "1", ["at", "to"].contains(previous(index)), !isUnit(index + 3), !["million", "billion", "percent", "pourcent"].contains(next(index + 3)), !next(index + 3).isEmpty { return nil }
         let parts = [index, index + 2].map { spoken.tokens[$0].digits.isEmpty ? "1" : spoken.tokens[$0].digits }
-        write(index..<(index + 3), parts.joined(separator: english ? "." : ","))
-        return index + 3
+        // « zero point two five », « trois virgule un quatre » : les décimales se disent aussi chiffre par chiffre.
+        var end = index + 3, decimals = parts[1]
+        while decimals.count == end - index - 2, spoken.follows(end), end < spoken.count, !isOrdinal(end), isSpelled(end..<(end + 1)), let digit = number(end), digit < 10 {
+            decimals += "\(digit)"
+            end += 1
+        }
+        if !isSpelled((index + 2)..<(index + 3)) || !next(end).isEmpty && !closesNumber(end) && !isUnit(end) && next(end) != "pourcent" { (end, decimals) = (index + 3, parts[1]) }
+        write(index..<end, parts[0] + (english ? "." : ",") + decimals)
+        return end
     }
 
     /// « vingt-cinq euros », « trois euros cinquante », « quinze pour cent », « deux millions ».
@@ -306,9 +341,24 @@ struct DictatedNumbers {
         guard let value = value(index) else { return }
         let range = index..<(index + 1), written = spoken.text(index), after = next(index + 1)
         if labels.contains(previous(index)) { labelled = index }
+        // « le zéro quatre », « le lot zéro trois » : le zéro a été dit.
+        let digits = spoken.tokens[index].digits
+        if digits == "00" {
+            // « Match nul, zéro zéro ».
+            if isNear(index, Self.playing.union(["nul", "match"]), within: 8), isSpelled(range) { write(range, "0-0") }
+            return
+        }
+        if isSpelled(range), digits.hasPrefix("0"), digits.count > 1, closesNumber(index + 1), number(index + 1) == nil, !(spoken.follows(index) && self.value(index - 1) != nil) { return write(range, digits) }
+        // « Le loyer est passé à mille cinq » : 1 500 ; ailleurs, on ne sait pas.
+        if !english, (1_000...9_999).contains(value), (2...9).contains(value % 1_000), isSpelled(range), closesNumber(index + 1), !["en", "depuis", "annee", "annees", "saison", "euro"].contains(previous(index)), !labels.contains(previous(index)) {
+            if isNear(index, Self.earning, within: 6) { return write(range, numbers.grouped("\(value / 1_000 * 1_000 + value % 1_000 * 100)", english: false)) }
+            if value < 2_000 { return }
+        }
         guard isSpelled(range) else { return group(value, at: index) ? () : spell(value, at: index) }
         let isAdjacent = number(index + 1) != nil || spoken.follows(index) && self.value(index - 1) != nil
         guard value > 0, !isAdjacent, !isIdiom(value, at: index), !["cent", "cents", "mille", "hundred", "thousand"].contains(written.lowercased()) || counts(round: index) else { return }
+        // « At one point three of us left » : à un moment.
+        if english, previous(index) == "point", previous(index, 2) == "1" { return }
         if labels.contains(previous(index)) || isSerial(index), closesNumber(index + 1) || !after.allSatisfy(\.isLetter) {
             labelled = index
             return write(range, "\(value)")
@@ -361,15 +411,20 @@ struct DictatedNumbers {
         let before = previous(index), after = next(index + 1)
         if value < 25, Self.reigns.contains(before) { return true }
         if ["mon", "ton", "son"].contains(before) && value == 31 { return true }
+        // « L'Euro deux mille vingt-quatre », « un Bordeaux deux mille dix-huit » : une année.
+        if (1_900...2_099).contains(value), closesNumber(index + 1) { return false }
+        if value == 1_000, ["morceaux", "facettes", "feux", "sabords", "bornes", "merveilles", "tours"].contains(after) { return true }
         // « le vol AF mille deux cent trois », « la BMW trois cent vingt » : un sigle, pas un nom.
         let isAcronym = !before.isEmpty && value > 10 && spoken.text(index - 1).count > 1 && spoken.text(index - 1).allSatisfy(\.isUppercase)
-        if !before.isEmpty, !isAcronym, spoken.text(index - 1).first?.isUppercase == true, !opensSentence(index - 1), !weekdays.contains(before), !labels.contains(before), !Self.products.contains(before) { return true }
+        if !before.isEmpty, !isAcronym, spoken.text(index - 1).first?.isUppercase == true, !opensSentence(index - 1), !weekdays.contains(before), !labels.contains(before), !Self.products.contains(before), DateTimeWriter.monthsByName[before] == nil { return true }
         return [36, 36_000, 107, 107_000].contains(value) && ["fois", "choses", "chandelles", "solutions", "raisons", "facons", "manieres"].contains(after)
             || value >= 1_000 && value % 1_000 == 0 && ["merci", "mercis", "excuses", "pardons", "bisous", "baisers", "thanks"].contains(after) || value == 400 && after == "coups" || value == 13 && after == "a" && next(index + 2) == "la"
     }
 
     // MARK: Mots
 
+    private static let retirement = try! NSRegularExpression(pattern: #"\bfour (?:oh|o|zero) one k\b"#, options: .caseInsensitive)
+    private static let splitPostcode = try! NSRegularExpression(pattern: #"(?<![0-9.,/])(?<![0-9][ \u00A0\u202F])(0[1-9])[ \u00A0\u202F]([0-9]{3})(?=[ ]\p{Lu}[\p{Ll}\-]{2,}|[ ]cedex)"#)
     private static let dottedClock = try! NSRegularExpression(
         pattern: #"(?<=\b(?:at|by|to|from|until|around|before|after) )(1[0-2]|[1-9])\.([0-5][0-9])(?= ?(?:[ap]\.?m\b|in the (?:morning|afternoon|evening)|at night|tonight|tomorrow))"#,
         options: .caseInsensitive)
@@ -394,6 +449,7 @@ struct DictatedNumbers {
         semaine jalon palier top formule ligue division classe groupe issue ticket pr port erreur error code facture commande reference ref matricule vol bug dossier lettre annee metro tram rer \
         sprint phase figure tableau annexe option episode saison tome volume colonne case point step chapter number line room gate season episode part
         """)
+    private static let earning = words("loyer loyers salaire gagne gagner gagnait touche paie paye payer coute coutait prix budget facture devis vaut monte descend net brut")
     private static let reigns = words("louis henri charles philippe francois napoleon jean pie benoit leon gregoire clement innocent")
     private static let everyday = words("""
         fois derniers dernieres autres jour semaines mois personnes enfants amis amies choses times first last other days weeks \

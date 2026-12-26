@@ -19,13 +19,17 @@ enum SpokenPunctuation {
     static let pairs: [(phrase: String, mark: String)] = [
         ("ouvrez les guillemets", "«"), ("ouvre les guillemets", "«"), ("ouvrir les guillemets", "«"), ("guillemet ouvrant", "«"),
         ("fermez les guillemets", "»"), ("ferme les guillemets", "»"), ("fermer les guillemets", "»"), ("guillemet fermant", "»"),
-        ("ouvrez la parenthèse", "("), ("ouvre la parenthèse", "("), ("ouvrir la parenthèse", "("), ("parenthèse ouvrante", "("),
+        ("ouvrez la parenthèse", "("), ("ouvre la parenthèse", "("), ("ouvrir la parenthèse", "("), ("ouvre une parenthèse", "("), ("ouvrez une parenthèse", "("), ("parenthèse ouvrante", "("),
         ("fermez la parenthèse", ")"), ("ferme la parenthèse", ")"), ("fermer la parenthèse", ")"), ("parenthèse fermante", ")"),
         ("ouvrez le crochet", "["), ("ouvre le crochet", "["), ("crochet ouvrant", "["), ("fermez le crochet", "]"), ("ferme le crochet", "]"),
         ("crochet fermant", "]"), ("ouvre l'accolade", "{"), ("ouvrez l'accolade", "{"), ("accolade ouvrante", "{"), ("ferme l'accolade", "}"),
         ("fermez l'accolade", "}"), ("accolade fermante", "}"), ("open bracket", "["), ("close bracket", "]"),
         ("open quotes", "“"), ("open quote", "“"), ("close quotes", "”"), ("close quote", "”"), ("end quote", "”"),
-        ("open parenthesis", "("), ("close parenthesis", ")"),
+        ("open parenthesis", "("), ("close parenthesis", ")"), ("open parentheses", "("), ("close parentheses", ")"),
+        ("ouvrez parenthèse", "("), ("ouvre parenthèse", "("), ("ouvrir parenthèse", "("),
+        ("fermez parenthèse", ")"), ("ferme parenthèse", ")"), ("fermer parenthèse", ")"),
+        ("ouvrez guillemets", "«"), ("ouvre guillemets", "«"), ("ouvrir guillemets", "«"),
+        ("fermez guillemets", "»"), ("ferme guillemets", "»"), ("fermer guillemets", "»"),
     ]
     /// Signes d'une adresse, d'un code ou d'un calcul : le modèle les écrit, les finitions locales n'y touchent pas.
     private static let symbols: [(phrase: String, mark: String)] = [

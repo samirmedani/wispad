@@ -17,10 +17,10 @@ struct WritingPane: View {
                     SettingToggle(String(localized: "Listes"), String(localized: "Une énumération devient une liste."),
                                   isOn: model.setting(\.structureDictation))
                 }
-                if model.proofreads {
-                    SettingToggle(String(localized: "Paragraphes"), String(localized: "Une longue dictée passe à la ligne à chaque changement d'idée."),
-                                  isOn: model.setting(\.autoParagraphs))
-                }
+                SettingToggle(String(localized: "Paragraphes"),
+                              model.proofreads ? String(localized: "Une longue dictée passe à la ligne à chaque changement d'idée.")
+                                  : String(localized: "Une longue dictée passe à la ligne quand tu marques une vraie pause ou que tu changes de sujet."),
+                              isOn: model.setting(\.autoParagraphs))
             }
             if hasGrammar {
                 DatesGroup()
@@ -55,7 +55,7 @@ struct WritingPane: View {
                               isOn: model.setting(\.selectionCommands))
             } else {
                 SettingRow(String(localized: "Avec une relecture"),
-                           String(localized: "Traduire ou reformuler une sélection à la voix, et découper les longues dictées en paragraphes.")) {
+                           String(localized: "Traduire ou reformuler une sélection à la voix.")) {
                     Button("Choisir un modèle") { model.setDisplayChoice(\.settingsPane, .engines) }.buttonStyle(.quiet)
                 }
             }

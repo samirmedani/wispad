@@ -22,7 +22,8 @@ enum DictatedSymbols {
 
     /// « un emoji », « l'arobase » : la phrase parle du signe.
     private static func isNamed(_ before: String) -> Bool {
-        before.last.map { "'’".contains($0) } == true || SpokenText.determiners.contains(CorrectionLearner.key(before))
+        let word = CorrectionLearner.key(before)
+        return before.last.map { "'’".contains($0) } == true || SpokenText.determiners.contains(word) || ["touche", "signe", "symbole", "caractere", "mot", "key", "sign", "symbol", "character"].contains(word)
     }
 
     /// Chaque trouvaille devient ce que rend `rewrite` ; nil la laisse.
@@ -91,8 +92,8 @@ enum DictatedSymbols {
     // MARK: Autres signes
 
     private static let etcetera = expression(#"(?<![\p{L}\p{N}])(?:et[ \-]?c(?:e|é|æ|ae)t[eé]ra|ec?c[eé]t[eé]ra)(?![\p{L}\p{N}])([.,]?)"#)
-    private static let hashtag = expression(#"(?<![\p{L}\p{N}])"# + word + #"([ ]?)(?<![\p{L}\p{N}])hashtag (?!(?:est|qui|du|de|et|a|is|and|for)\b)([\p{L}][\p{L}\p{N}_]*)"#)
-    private static let mention = expression(#"(?<![\p{L}\p{N}])"# + word + #"([ ]?)(?<![\p{L}\p{N}])arobase (?!(?:est|qui|du|de|et|a|dans|au|en)\b)([\p{L}][\p{L}\p{N}_]*)"#)
+    private static let hashtag = expression(#"(?<![\p{L}\p{N}])"# + word + #"([ ]?)(?<![\p{L}\p{N}])hashtag (?!(?:est|qui|du|de|et|a|is|and|for|ne|sur|pour|avec|support|supports|symbol|sign|key)\b)([\p{L}][\p{L}\p{N}_]*)"#)
+    private static let mention = expression(#"(?<![\p{L}\p{N}])"# + word + #"([ ]?)(?<![\p{L}\p{N}])arobase (?!(?:est|qui|que|du|de|et|a|dans|au|en|sur|sous|devant|derrière|avant|après|pour|entre|ne|marche|manque|avec|sans|ou|comme|c|on|il|je|tu)\b)([\p{L}][\p{L}\p{N}_]*)"#)
     private static let hyphen = expression(#"(?<![\p{L}\p{N}])([\p{L}\p{N}]+) trait d['’]union ([\p{L}\p{N}]+)"#)
     /// « Dupont et commercial fils » : entre deux noms, jamais « technique et commercial ».
     private static let ampersand = try! NSRegularExpression(

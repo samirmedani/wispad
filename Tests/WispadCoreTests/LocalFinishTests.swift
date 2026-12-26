@@ -3,11 +3,14 @@ import Testing
 @testable import WispadCore
 
 /// Finitions sans modèle, du texte de la reconnaissance vocale au texte écrit. `Fixtures/finitions/cas.json` : dictées inventées et
-/// relues une à une, dont les sorties du moteur du Mac sur des voix de synthèse. Sans « written », le texte ne doit pas bouger.
+/// relues une à une, dont les sorties du moteur du Mac sur des voix de synthèse ; `parole.json` : pièges du français parlé, du code et des
+/// nombres. Sans « written », le texte ne doit pas bouger.
 struct LocalFinishTests {
     struct Case: Decodable {
         var theme: String, heard: String
         var written: String?, language: String?, tone: String?, dictionary: [String]?, before: String?
+        /// Lecture que seul le Mac fait (« four oh one k ») : le garde-fou garderait les mots dits.
+        var unreviewed: Bool?
 
         var isEnglish: Bool { language == "en" }
         var expected: String { written ?? heard }
@@ -32,7 +35,7 @@ struct LocalFinishTests {
         return data.flatMap { try? JSONDecoder().decode([T].self, from: $0) } ?? []
     }
 
-    private static let cases: [Case] = load("finitions/cas.json")
+    private static let cases: [Case] = load("finitions/cas.json") + load("finitions/parole.json")
     private struct Dictation: Decodable { var id: String, language: String, tone: String, heard: String, corrected: String }
     private static let dictations: [Dictation] = load("fidelite/corrections.json")
     private static let themes = Set(cases.map(\.theme)).sorted()
@@ -58,7 +61,7 @@ struct LocalFinishTests {
     /// Le garde-fou, qui compare le sens mot à mot, n'a rien à reprendre dans une finition.
     @Test(arguments: themes)
     func theGuardFindsNothingLost(theme: String) {
-        for item in Self.cases where item.theme == theme {
+        for item in Self.cases where item.theme == theme && item.unreviewed != true {
             let checked = FidelityGuard.check(transcript: item.heard, corrected: item.expected, dictionary: item.dictionary ?? [],
                                               language: item.isEnglish ? .english : .french, keepRegister: item.tone != "polished")
             #expect(checked == item.expected, "« \(item.heard) »")
@@ -77,6 +80,13 @@ struct LocalFinishTests {
                                               keepRegister: item.tone != "polished")
             #expect(checked == finished, "\(item.id)")
         }
+    }
+
+    /// Une règle qui relisait toute la dictée à chaque mot prenait une minute et demie sur 6 000 mots.
+    @Test(.timeLimit(.minutes(1)))
+    func aLongDictationWithCodeStaysQuick() {
+        let heard = String(repeating: "Le test d'hier s'est bien passé et la colonne user underscore id est en place, lance git commit tiret m puis va voir source slash app. ", count: 200)
+        #expect(Case(theme: "", heard: heard).finish(heard).contains("la colonne user_id est en place, lance git commit -m"))
     }
 
     /// Le modèle remet parfois le point que le ton Détendu n'écrit pas.

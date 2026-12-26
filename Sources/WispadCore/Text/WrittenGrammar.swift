@@ -79,9 +79,18 @@ enum WrittenGrammar {
             let range = { (s: String) in NSRange(location: 0, length: (s as NSString).length) }
             let pleased = pleasePattern.stringByReplacingMatches(in: fragment, range: range(fragment),
                                                                  withTemplate: "$1$2il $3 plaît")
-            return thereIsPattern.stringByReplacingMatches(in: pleased, range: range(pleased), withTemplate: "$1 $2")
+            return spokenSpellings.reduce(thereIsPattern.stringByReplacingMatches(in: pleased, range: range(pleased), withTemplate: "$1 $2")) { text, form in
+                form.pattern.stringByReplacingMatches(in: text, range: range(text), withTemplate: form.written)
+            }
         }
     }
+
+    /// « s'cuse » → « excuse », « c'te » → « cette » : l'élision seule écrirait « se cuse », « ce te ».
+    private static let spokenSpellings: [(pattern: NSRegularExpression, written: String)] = [
+        ("s['’]cus(e|ez)(-moi)?", "excus$1$2"), ("S['’]cus(e|ez)(-moi)?", "Excus$1$2"), ("m['’]sieur", "monsieur"), ("M['’]sieur", "Monsieur"),
+        ("d['’]j[àa]", "déjà"), ("D['’]j[àa]", "Déjà"), ("c['’]te", "cette"), ("C['’]te", "Cette"),
+        ("([Kk]if) kif", "$1-kif"), ("([Gg]agnant) gagnant", "$1-gagnant"), ("([Dd]onnant) donnant", "$1-donnant"),
+    ].map { (try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}'’\-])"# + $0.0 + #"(?![\p{L}\p{N}'’\-])"#), $0.1) }
 
     private static let pleasePattern = try! NSRegularExpression(
         pattern: #"(?<![\p{L}\p{N}])([Ss])(['’])(te|vous) pla[iî]t(?![\p{L}\p{N}])"#
@@ -114,10 +123,14 @@ enum WrittenGrammar {
                         // « un point un point un » : une adresse IP ou une version.
                         if words.first == "point", words.count == 2, ["un", "one"].contains(words[1]) { continue }
                         if first.contains(where: \.isNumber) || words.contains(where: { intendedRepeats.contains($0) || isSpokenNumber($0) }) { continue }
+                        if isIntended(words, hasComma: whole.range(of: ",").location != NSNotFound, before: source.substring(to: match.range.location), after: source.substring(from: NSMaxRange(match.range))) { continue }
                         if whole.range(of: ",").location != NSNotFound {
                             guard pattern === repeatedWordPattern,
                                   let word = words.first, hesitantWords.contains(word.replacingOccurrences(of: "’", with: "'"))
                             else { continue }
+                            // « Tout ce que j'ai, j'ai peur de le perdre », « Dis-moi où t'es, t'es en retard ».
+                            let before = source.substring(to: match.range.location).lowercased()
+                            if [" que ", " où ", " quand ", " comme ", " si "].contains(where: before.hasSuffix), word.count > 2, word.contains(where: { "'’".contains($0) }) { continue }
                         }
                         // Nom propre doublé (« Bora Bora ») : les deux avec une majuscule.
                         if first.first?.isUppercase == true, second.first?.isUppercase == true { continue }
@@ -131,6 +144,127 @@ enum WrittenGrammar {
             return current
         }
     }
+
+    /// Un mot redit parce que la phrase le demande : « ce qui est fait est fait », « le problème qu'on a a déjà été signalé », « ça en
+    /// en parlant », « de temps en temps en ville », « baisse d'un ton, ton père dort », « mets-en un, un seul suffit », « pas cher cher ».
+    private static func isIntended(_ words: [String], hasComma: Bool, before: String, after: String) -> Bool {
+        let clause = before.suffix(60).lowercased().split { ".?!…;:,\n".contains($0) }.last.map(String.init) ?? ""
+        let said = clause.split { $0.isWhitespace }.map(String.init), previous = before.last.map { ",.;:?!…\n".contains($0) } == true ? "" : said.last ?? ""
+        let next = after.prefix(40).lowercased().split { $0.isWhitespace || ",.;:?!…".contains($0) }.first.map(String.init) ?? ""
+        guard let first = words.first else { return false }
+        // « J'en ai marre marre marre », « merci merci merci » : trois fois, la personne insiste.
+        if !hasComma, words.allSatisfy({ $0 == first }), !hesitantWords.contains(first.replacingOccurrences(of: "’", with: "'")), first.count > 3, words.count == 2 || next == first || previous == first { return true }
+        // « Oh la la ».
+        if words == ["la"], ["oh", "ho", "oula", "ouh", "ah", "tra", "ô"].contains(previous) { return true }
+        // « Score final, un un » : un partout.
+        if words == ["un"], !hasComma, next.isEmpty || after.first.map({ ".,;:!?…".contains($0) }) == true || ["à", "au", "et", "mais", "partout", "pour", "contre"].contains(next),
+           (before.suffix(80).lowercased().split { ".?!…\n".contains($0) }.last.map(String.init) ?? "").range(of: #"\b(?:score|nul|match|mi-temps|égalité|résultat|partie|fini|gagné|perdu|menait|menaient)\b"#, options: .regularExpression) != nil { return true }
+        if words.count == 2 {
+            if !hasComma, repeatable.contains(words[1]), ["de", "d'un", "petit", "peu", "côte", "face", "mot", "pas", "jour", "dos", "bout", "tour", "coup"].contains(previous) || first == previous { return true }
+            return first == "est" && ["qui", "c'"].contains(previous)
+        }
+        if !hasComma {
+            if ["a", "est", "ont", "as", "sont"].contains(first), said.suffix(3).contains(where: { ["que", "qui", "où", "dont"].contains($0) || $0.hasPrefix("qu'") || $0.hasPrefix("qu’") }) { return true }
+            if first == "en", next.hasSuffix("ant") { return true }
+            let sentence = before.suffix(80).lowercased()
+            if !hesitantWords.contains(first), ["identifiant", "mot de passe", "mots de passe", "password", "login", "s'écrit", "s'appelle"].contains(where: sentence.contains) { return true }
+            return previous == "pas" && !hesitantWords.contains(first) && (next.isEmpty || after.first.map { ",.;?!…".contains($0) } == true || next == "mais")
+        }
+        switch first {
+        case "ton", "son", "mes", "ta", "sa": return SpokenText.determiners.contains(CorrectionLearner.key(previous)) || previous.hasPrefix("d'") || previous.hasPrefix("l'")
+        case "un", "une": return said.contains { ["en", "j'en", "t'en", "m'en", "n'en", "l'en", "qu'en", "s'en"].contains($0.replacingOccurrences(of: "’", with: "'")) || $0.hasSuffix("-en") }
+        case "pour": return ["suis", "est", "es", "sont", "étais", "était", "vote", "voté", "voter", "sommes", "êtes"].contains(previous)
+        default: return false
+        }
+    }
+    private static let repeatable: Set<String> = ["à", "en", "sur", "après", "pour", "contre", "par"]
+
+    /// Début de phrase repris après une virgule : « je pense que, je pense que c'est bon » → « je pense que c'est bon », « on devrait,
+    /// on devrait partir » → « on devrait partir ». Le premier essai s'arrête sur un mot qui attend sa suite, et la reprise la
+    /// donne. « Si c'est demain, c'est demain », « je veux, je veux pas », « quand il faut, il faut » restent.
+    static func removeRestarts(_ text: String, english: Bool) -> String {
+        return transformingUnprotected(text) { fragment in
+            var current = fragment
+            for _ in 0..<4 {
+                let source = current as NSString, result = NSMutableString(string: current)
+                for match in restartPattern.matches(in: current, range: NSRange(location: 0, length: source.length)).reversed() {
+                    let phrase = source.substring(with: match.range(at: 1)), next = source.substring(with: match.range(at: 2)).lowercased()
+                    let words = phrase.lowercased().split { $0.isWhitespace }.map(String.init)
+                    // Sans virgule, « de temps en temps en ville » ne reprend rien : il faut trois mots, et la phrase d'avant finie.
+                    let joint = source.substring(with: match.range).dropFirst(phrase.count).prefix { !$0.isLetter && !$0.isNumber }
+                    guard joint.contains(where: { ",….".contains($0) }) || words.count > 2,
+                          !phrase.contains(where: \.isNumber), !words.contains(where: isSpokenNumber),
+                          isRestart(words, next: next, before: source.substring(to: match.range.location).lowercased(), english: english) else { continue }
+                    result.replaceCharacters(in: NSRange(location: match.range.location, length: match.range(at: 2).location - match.range.location), with: phrase + " ")
+                }
+                // « un, une baguette », « le, la facture » : l'article a changé avec le mot.
+                if !english {
+                    for match in changedArticle.matches(in: result as String, range: NSRange(location: 0, length: result.length)).reversed() {
+                        let text = result as NSString, before = text.substring(to: match.range.location)
+                        let first = text.substring(with: match.range(at: 1)).lowercased(), second = text.substring(with: match.range(at: 2)).lowercased()
+                        let previous = before.suffix(30).split { $0.isWhitespace }.last.map(String.init) ?? "", clause = before.suffix(60).split { ".?!…;:,\n".contains($0) }.last.map(String.init) ?? ""
+                        guard first != second, Hesitations.articleFamilies.contains(where: { $0.isSuperset(of: [first, second]) }), !before.trimmingCharacters(in: .whitespaces).hasSuffix(","),
+                              !SpokenText.determiners.contains(CorrectionLearner.key(previous)), clause.range(of: #"(?i)(?:^|[ '’\-])en(?![\p{L}])|\barticles?\b|\bmots?\b"#, options: .regularExpression) == nil else { continue }
+                        let opens = before.isEmpty || before == "x"
+                        result.replaceCharacters(in: NSRange(location: match.range.location, length: match.range(at: 2).location - match.range.location), with: "")
+                        if opens { result.replaceCharacters(in: NSRange(location: match.range.location, length: 1), with: second.prefix(1).uppercased()) }
+                    }
+                }
+                guard result as String != current else { break }
+                current = result as String
+            }
+            return current
+        }
+    }
+
+    private static let changedArticle = try! NSRegularExpression(
+        pattern: #"(?<![\p{L}\p{N}'’\-])(le|la|un|une|ce|cet|cette|mon|ma|ton|ta|son|sa),[ ](le|la|les|un|une|des|ce|cet|cette|ces|mon|ma|mes|ton|ta|tes|son|sa|ses)(?=[ ][\p{L}]+(?![\p{L}]*,[ ](?:le|la|les|un|une|des)\b))"#, options: .caseInsensitive)
+
+    private static func isRestart(_ words: [String], next: String, before: String, english: Bool) -> Bool {
+        guard let last = words.last?.replacingOccurrences(of: "’", with: "'") else { return false }
+        let beforeLast = words.dropLast().last ?? ""
+        // « Il y en a un, il y en a un autre » : « un » y est un pronom.
+        let isPronoun = ["un", "une"].contains(last) && (["en", "ai", "as", "a"].contains(beforeLast) || words.contains { $0.hasSuffix("en") && $0.count < 5 } || ["autre", "deuxième", "second", "seconde", "troisième"].contains(next))
+        if (english ? englishOpen : frenchOpen).contains(last), !isPronoun { return true }
+        // « Il y a, il y a un problème », « j'ai pas, j'ai pas eu le temps ».
+        if !english, last == "a", beforeLast == "y", SpokenText.determiners.contains(CorrectionLearner.key(next)) || ["beaucoup", "plein", "trop", "déjà", "encore", "personne", "rien"].contains(next) { return true }
+        if !english, ["pas", "plus", "jamais"].contains(last), frenchAuxiliaries.contains(beforeLast) || ["j'ai", "t'as", "n'ai", "n'a"].contains(beforeLast),
+           next.range(of: #"(?:é|ée|és|ées|i|is|it|u|us|ait)$|^(?:été|eu|pu|su|vu|fait|dit|mis|pris)$"#, options: .regularExpression) != nil, !["plus", "lui", "aussi", "ici", "si"].contains(next) { return true }
+        // Un verbe peut finir sa phrase : la reprise doit ouvrir la sienne, et dire la suite.
+        let isOpinion = (english ? ["think", "guess", "mean"] : ["pense", "crois", "trouve", "dirais"]).contains(last) && ["que", "qu'", "qu’", "that"].contains { next.hasPrefix($0) }
+        let isAuxiliary = (english ? englishAuxiliaries : frenchAuxiliaries).contains(last) && !["y", "en", "ça", "ca", "yes"].contains(beforeLast)
+        guard isOpinion || isAuxiliary, !["pas", "plus", "jamais", "rien", "not", "or", "ou", "et", "and"].contains(next) else { return false }
+        let previous = before.split { $0.isWhitespace }.last.map(String.init) ?? ""
+        // « Ce que je veux, je veux le finir » : derrière « que », seulement si un verbe l'annonce (« je crois que »).
+        let isReported = ["que", "that"].contains(previous) && before.split { $0.isWhitespace }.dropLast().last.map { reporting.contains(String($0)) } == true
+        return before.count <= 1 || previous.last.map { ",.;:!?…".contains($0) } == true || clauseLinks.contains(previous) || isReported
+    }
+
+    private static let restartPattern = try! NSRegularExpression(
+        pattern: #"(?<![\p{L}\p{N}'’-])((?:[\p{L}\p{N}'’-]++[ \t]++){1,6}?[\p{L}\p{N}'’-]++)[ \t]*(?:,|\.\.\.|…)?[ \t]+\1[ \t]+([\p{L}\p{N}'’-]+)"#, options: .caseInsensitive)
+    private static func set(_ text: String) -> Set<String> { Set(text.split(whereSeparator: \.isWhitespace).map(String.init)) }
+    /// Derrière eux, la phrase n'est jamais finie.
+    private static let frenchOpen = set("""
+        que le la les un une des de du à au aux ce cet cette ces mon ma mes ton ta tes son sa ses notre nos votre vos leur leurs pour par avec dans \
+        sur sous sans chez vers et mais ou où si je tu il ils on qui dont très trop me te se ne
+        """)
+    private static let englishOpen = set("""
+        that the a an to of for with at from by my your his her its our their and but or if i we you they he she very
+        """)
+    private static let frenchAuxiliaries = set("""
+        est es suis sommes êtes sont était étais étaient sera serait ai as a ont avons avez avait avais aurait va vas vais vont allait peut peux \
+        peuvent pouvait pourrait pourrais doit dois doivent devrait devrais faut fallait faudra faudrait veut veux voulait voudrait voudrais aimerait \
+        aimerais j'ai t'as c'est c'était qu'on qu'il qu'elle qu'ils n'est n'a
+        """)
+    private static let englishAuxiliaries = set("""
+        is are was were am be should could would can will must might may have has had need want going it's that's there's i'm i'll i'd i've we're we'll \
+        we've you're they're he's she's don't can't
+        """)
+    /// « Donc on va, on va partir » : un mot de liaison ouvre encore la phrase. « Quand il faut, il faut » n'en a pas.
+    private static let clauseLinks = set("""
+        et mais donc alors bon ben bah oui non ok okay enfin car coup fait sinon après puis là voilà and but so because well yes no now then
+        """)
+    private static let reporting = set("pense crois dis dit sais trouve faut faudrait parce think say said know believe hope")
 
     /// Morceau d'au moins quatre mots redit aussitôt, d'un trait ou après « et » : la personne se reprend, une fois suffit.
     /// Une virgule ou un point peut marquer l'insistance, et un nombre redit compte : ils restent.
@@ -174,7 +308,7 @@ enum WrittenGrammar {
         "vite", "encore", "doucement", "allez", "bye", "ciao", "ah", "ha", "oh", "eh", "hé", "hein", "ok", "okay",
         "hop", "bla", "toc", "tic", "tac", "coucou", "chut", "pareil", "petit", "nan", "ça", "là", "qui", "tout",
         "beaucoup", "moitié", "méga", "super", "hyper", "machin", "truc", "voilà", "vas-y", "cetera", "d'accord", "d’accord",
-        "plus", "faire",
+        "plus", "faire", "gagnant", "perdant", "donnant", "kif",
     ]
     /// Petits mots qu'une hésitation répète avant une virgule (« c'est, c'est », « il, il », « le, le fader »).
     private static let hesitantWords: Set<String> = [
@@ -194,20 +328,32 @@ enum WrittenGrammar {
             let matches = impersonalPattern.matches(in: fragment, range: NSRange(location: 0, length: source.length))
             for match in matches.reversed() {
                 let prefix = source.substring(with: match.range(at: 1))
-                let verbRange = match.range(at: 2)
+                let verbRange = match.range(at: 3)
                 let verb = source.substring(with: verbRange)
                 let afterOffset = NSMaxRange(verbRange)
                 let firstAfter = afterOffset < source.length
                     ? source.substring(with: source.rangeOfComposedCharacterSequence(at: afterOffset)).first : nil
                 // Ni inversion (« faut-il »), ni préfixe d'un identifiant.
                 if let first = firstAfter, !first.isWhitespace, !clauseEnds.contains(first) { continue }
+                // « Quand faut y aller, faut y aller » : une expression.
+                if source.substring(to: match.range(at: 1).location).suffix(40).range(of: #"(?i)\bquand faut [^.?!,]+$"#, options: .regularExpression) != nil { continue }
                 let hasEn = verb.range(of: #"\by\s+en\s+"#, options: [.regularExpression, .caseInsensitive]) != nil
-                guard hasEn || (firstAfter?.isWhitespace == true
+                // « parce que y a », « si faut » : la conjonction attend son sujet.
+                let link = conjunctionPattern.firstMatch(in: prefix, range: NSRange(location: 0, length: (prefix as NSString).length))
+                // « Dans ce cas Paul y a pas pensé » : quelqu'un a le verbe.
+                if match.range(at: 2).location != NSNotFound, source.substring(from: afterOffset).range(of: participle, options: .regularExpression) != nil { continue }
+                guard hasEn || link != nil || (firstAfter?.isWhitespace == true
                     && hasImpersonalComplement(in: fragment, source: source, from: afterOffset)) else { continue }
                 let isThereIs = verb.lowercased().hasPrefix("y")
                 // Les premiers mots suffisent : une longue dictée ne recopie pas toute sa suite à chaque proposition.
                 let clause = source.substring(with: NSRange(location: afterOffset, length: min(300, source.length - afterOffset)))
                 guard let negated = isNegated(clause: clause, needs: !isThereIs) else { continue }
+                if let link {
+                    // « qu'il », « s'il ».
+                    let vowel = link.range(at: 1), start = match.range(at: 1).location + vowel.location
+                    result.replaceCharacters(in: NSRange(location: start, length: NSMaxRange(verbRange) - start), with: "'il " + (negated ? isThereIs ? "n'" : "ne " : "") + verb.lowercased())
+                    continue
+                }
                 let sentenceStart = prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     || prefix.contains(where: { ".!?\n\r".contains($0) })
                 let allCaps = verb == verb.uppercased()
@@ -305,10 +451,18 @@ enum WrittenGrammar {
         "me", "m", "te", "t", "se", "s", "lui", "en", "y", "nous", "vous", "je", "j", "tu", "il", "elle", "ils", "elles",
         "que", "qu", "qui", "si", "à", "au", "aux", "pour", "avec", "sans", "dans", "sur", "sous", "ou", "ni",
     ]
-    // « que » est volontairement absent : « Que faut préparer ? » n'a pas un sujet omis à compléter ici.
+    /// Ce qui précède un « y a » sans sujet : « demain y a pas école », « ce soir y a rien », « à mon avis y a pas de souci ».
+    /// « Que » seul en tête est absent : « Que faut préparer ? » n'a pas un sujet omis à compléter ici.
     private static let impersonalPattern = try! NSRegularExpression(
-        pattern: #"(^[\t ]*|[.!?;:,\n\r][\t ]*|\b(?:et|mais|car|donc|sinon)[\t ]+)(faut|fallait|faudra|faudrait|fallut|y[\t ]+(?:en[\t ]+)?(?:a|avait|aura|aurait|ait))\b"#,
+        pattern: #"(^[\t ]*|[.!?;:,\n\r][\t ]*|\b(?:et|mais|car|donc|sinon)[\t ]+"#
+            + #"|(?<![\p{L}\p{N}'’\-])(?:demain|hier|aujourd['’]hui|maintenant|là|là-bas|ici|dehors|parfois|souvent|alors|après|avant|bref|puis|enfin|ensuite|peut-être|apparemment|normalement|franchement|malheureusement|heureusement|forcément|finalement|actuellement|voilà|ouais|oui|non|bon|ben|bah|ok|écoute|attention|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)[\t ]+"#
+            + #"|(?<![\p{L}\p{N}'’\-])(?:(?:ce|cet|cette|le|la|chaque|tous les|des|du|tout)[\t ]+|l['’])(?:matin|midi|soir|aprèm|après-midi|nuit|week-end|semaine|mois|année|jours?|lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?|coup|temps|fois)(?:[\t ]+(?:matin|midi|soir|prochaine?|dernière?|derniers?))?[\t ]+"#
+            + #"|(?<=[\p{L}'’][\t ])(?<!\b(?:et|mais|alors|donc)[\t ])que[\t ]+|(?<![\p{L}\p{N}'’\-])(?:lorsque|puisque|quoique|si)[\t ]+|(?<![\p{L}\p{N}'’\-])(?:quand|où|comme)[\t ]+(?=y)"#
+            + #"|((?<=^|[.!?;:,\n\r])[\t ]*(?:(?:et|mais|donc|alors|bon|ben|bah|non|oui|ouais)[\t ]+)*(?:chez|dans|sur|sous|à|au|aux|en|avec|depuis|pendant|derrière|devant|pour|par|selon)[\t ]+[\p{L}\p{N}'’\-]+[\t ]+(?:(?!(?:je|tu|ils?|elles?|on|qui|que|ça|ce|nous|vous)[\t ])[\p{L}\p{N}'’\-]+[\t ]+){0,3}?))(faut|fallait|faudra|faudrait|fallut|y[\t ]+(?:en[\t ]+)?(?:a|avait|aura|aurait|ait))\b"#,
         options: .caseInsensitive)
+
+    private static let conjunctionPattern = try! NSRegularExpression(pattern: #"(?:(?<![\p{L}])s|qu)((?:(?<=s)i|(?<=u)e)[\t ]+)$"#, options: .caseInsensitive)
+    private static let participle = #"(?i)^[\t ]+(?:(?:pas|jamais|rien|déjà|bien|vraiment|même|encore|toujours|aussi|plus|trop|beaucoup)[\t ]+)*(?:[\p{L}]+(?:é|ée|és|ées)|mis|mise|cru|vu|pris|fait|répondu|droit)(?![\p{L}'’\-])"#
 
     /// Toutes les retouches partagent les mêmes frontières de citations, de code et d'adresses.
     static func transformingUnprotected(_ transcript: String, transform: (String) -> String) -> String {

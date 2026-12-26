@@ -5,7 +5,8 @@ import Foundation
 /// durées, âges et mesures en chiffres ; un nombre isolé jusqu'à dix, dans une phrase courante, suit le réglage.
 extension DictatedNumbers {
     mutating func readContext(_ index: Int) -> Int? {
-        if let end = readOrdinal(index) ?? readAlways(index) ?? readThousands(index) ?? readCalculation(index) { return end }
+        if let end = readPairs(index) { return end }
+        if let end = readDecade(index) ?? readHeight(index) ?? readOrdinal(index) ?? readAlways(index) ?? readThousands(index) ?? readCalculation(index) { return end }
         if let end = readScore(index) ?? readMark(index) ?? readSize(index) ?? readYears(index) { return end }
         if let end = readNumericDate(index) ?? readPrice(index) ?? readDuration(index) ?? readRange(index) { return end }
         if let end = readAge(index) ?? readAddress(index) ?? readPostcode(index) { return end }
@@ -16,10 +17,10 @@ extension DictatedNumbers {
 
     /// Valeur du jeton, « un » compris.
     func count(_ index: Int) -> Int? { value(index) ?? (index < spoken.count && spoken.key(index) == "1" ? 1 : nil) }
-    private func nextCount(_ index: Int) -> Int? { spoken.follows(index) ? count(index) : nil }
+    func nextCount(_ index: Int) -> Int? { spoken.follows(index) ? count(index) : nil }
 
     /// Un de ces mots précède dans la phrase, à cette distance au plus.
-    private func isNear(_ index: Int, _ words: Set<String>, within distance: Int = 5) -> Bool {
+    func isNear(_ index: Int, _ words: Set<String>, within distance: Int = 5) -> Bool {
         let start = max(sentence(around: index).lowerBound, index - distance)
         return start < index && (start..<index).contains { words.contains(spoken.key($0)) }
     }
@@ -78,6 +79,25 @@ extension DictatedNumbers {
 
     // MARK: Temps
 
+    /// « nineteen nineties » → « 1990s », « eighteen seventies » → « 1870s ».
+    private mutating func readDecade(_ index: Int) -> Int? {
+        // « 20 twenties » : des billets, sauf dit en lettres.
+        guard english, let century = value(index), (17...19).contains(century) || century == 20 && isSpelled(index..<(index + 1)), spoken.follows(index + 1),
+              let decade = Self.decades.firstIndex(of: spoken.text(index + 1).lowercased()) else { return nil }
+        write(index..<(index + 2), "\(century)\(decade + 1)0s")
+        return index + 2
+    }
+    private static let decades = ["tens", "twenties", "thirties", "forties", "fifties", "sixties", "seventies", "eighties", "nineties"]
+
+    /// « six foot two » → « 6 foot 2 » : pieds et pouces se lisent ensemble.
+    private mutating func readHeight(_ index: Int) -> Int? {
+        guard english, let feet = value(index), (3...8).contains(feet), ["foot", "feet"].contains(next(index + 1)), let inches = number(index + 2), inches < 12,
+              closesNumber(index + 3) || ["inches", "tall"].contains(next(index + 3)) else { return nil }
+        writeDigits(index)
+        writeDigits(index + 2)
+        return index + 3
+    }
+
     /// « vingt-quatre heures sur vingt-quatre » → « 24h/24 », « sept jours sur sept » → « 7j/7 », « open twenty-four seven » → « 24/7 ».
     private mutating func readAlways(_ index: Int) -> Int? {
         guard let value = value(index) else { return nil }
@@ -110,8 +130,9 @@ extension DictatedNumbers {
     /// heures » d'un horaire d'ouverture prend deux fois la sienne.
     private mutating func readRange(_ index: Int) -> Int? {
         guard let first = count(index), ["a", "et", "ou", "to", "and", "or"].contains(next(index + 1)), let second = number(index + 2), !isGlued(index),
-              isUnit(index + 3) || next(index + 3) == "sec", first > 1 || ["a", "ou", "to", "or"].contains(next(index + 1)) || previous(index) == "entre", first < second,
-              spoken.key(index) != "1" || !["l", "ou"].contains(previous(index)) else { return nil }
+              isUnit(index + 3) || ["sec"].contains(next(index + 3)) || next(index + 3) == "ans" && (previous(index) == "de" || previous(index) == "entre"), first > 1 || ["a", "ou", "to", "or"].contains(next(index + 1)) || previous(index) == "entre", first < second,
+              // « Il y en a un à dix euros » : un pronom et son prix, pas une fourchette.
+              spoken.key(index) != "1" || !["l", "ou", "et"].contains(previous(index)) && !(1...3).contains(where: { previous(index, $0) == "en" }) else { return nil }
         if !english, next(index + 3) == "h", second < 24, ["de", "entre"].contains(previous(index)), sentenceHas(Self.openings, around: index) {
             write(index..<(index + 1), dates.usesTwelveHour(english: false) ? "\(first) h" : dates.time(hour: first, minute: 0, english: false))
             clockEnd = index + 1
@@ -122,7 +143,7 @@ extension DictatedNumbers {
             return index + 2
         }
         if first >= 1_000, !spoken.text(index).contains(where: \.isWhitespace) || isSpelled(index..<(index + 1)) { write(index..<(index + 1), numbers.grouped("\(first)", english: english)) } else { writeDigits(index) }
-        if next(index + 3) == "sec" { writeDigits(index + 2); return index + 3 }
+        if ["sec", "ans"].contains(next(index + 3)) { writeDigits(index + 2); return index + 3 }
         return index + 2
     }
 
@@ -137,7 +158,8 @@ extension DictatedNumbers {
             guard ["years", "year", "yrs"].contains(next(index + 1)), next(index + 2) == "old" else { return nil }
         } else {
             let before = previous(index), person = previous(index, 2)
-            guard next(index + 1) == "ans", Self.having.contains(before) && person != "y" || before == "de" && Self.people.contains(person) else { return nil }
+            // « extensible à cinq ans » n'est pas « il a cinq ans ».
+            guard next(index + 1) == "ans", Self.having.contains(before) && spoken.text(index - 1).lowercased() != "à" && person != "y" || before == "de" && Self.people.contains(person) else { return nil }
         }
         writeDigits(index)
         return index + 2
@@ -261,7 +283,7 @@ extension DictatedNumbers {
             return index + 2
         }
         let isLinked = [english ? "to" : "a"].contains(next(index + 1)), other = isLinked ? index + 2 : index + 1
-        guard let theirs = nextCount(other), theirs <= 200, isLinked || ours == 0 || theirs == 0, closesNumber(other + 1), next(other + 1) != "de", !isGlued(other) else { return nil }
+        guard let theirs = nextCount(other), theirs <= 200, isLinked || ours == 0 || theirs == 0, closesScore(other + 1), next(other + 1) != "de", !isGlued(other) else { return nil }
         write(index..<(other + 1), "\(ours)-\(theirs)")
         return other + 1
     }
@@ -341,6 +363,8 @@ extension DictatedNumbers {
     private mutating func readAddress(_ index: Int) -> Int? {
         guard !english, let value = count(index), value < 10_000 else { return nil }
         let end = ["bis", "ter", "quater"].contains(next(index + 1)) ? index + 2 : index + 1
+        // « 12 BIS rue » : la transcription a mis des capitales.
+        if end > index + 1, Self.ways.contains(next(end)), spoken.text(index + 1) != spoken.text(index + 1).lowercased() { write((index + 1)..<end, spoken.text(index + 1).lowercased()) }
         guard Self.ways.contains(next(end)), value > 1 || end > index + 1 || ["au", "habite", "habitons"].contains(previous(index)) else { return nil }
         writeDigits(index)
         return end + 1
@@ -348,7 +372,13 @@ extension DictatedNumbers {
 
     /// « Lyon soixante-neuf mille trois », « le code postal est soixante-neuf mille trois » → « 69003 ».
     private mutating func readPostcode(_ index: Int) -> Int? {
-        guard !english, let value = value(index), (1_000...98_999).contains(value), isSpelled(index..<(index + 1)) else { return nil }
+        guard !english, let value = value(index), (1_000...98_999).contains(value) else { return nil }
+        // « 69 300 Caluire », « le code postal est 75 011 » : déjà en chiffres, coupé comme un compte.
+        if !isSpelled(index..<(index + 1)) {
+            guard isSplitPostcode(index) else { return nil }
+            write(index..<(index + 1), "\(value)")
+            return index + 1
+        }
         // « 69003 Lyon ».
         if value % 1_000 < 100, value >= 10_000, spoken.follows(index + 1), spoken.text(index + 1).first?.isUppercase == true, spoken.text(index + 1).count > 2 {
             write(index..<(index + 1), "\(value)")
@@ -360,6 +390,26 @@ extension DictatedNumbers {
         guard isCity || isNear(index, ["postal", "cedex"], within: 3) else { return nil }
         write(index..<(index + 1), value < 10_000 ? "0\(value)" : "\(value)")
         return index + 1
+    }
+
+    /// « 69 300 » d'une adresse, pas « 69 300 habitants » ni « 69 300 Français ».
+    private func isSplitPostcode(_ index: Int) -> Bool {
+        let written = spoken.text(index)
+        guard written.filter(\.isNumber).count == 5, written.contains(where: \.isWhitespace), !written.contains(where: \.isLetter), !isGlued(index + 1), !isUnit(index + 1) else { return false }
+        if isNear(index, ["postal", "cedex"], within: 3), closesNumber(index + 1) || spoken.text(index + 1).first?.isUppercase == true { return true }
+        guard spoken.follows(index + 1), case let city = spoken.text(index + 1), city.count > 2, city.first?.isUppercase == true, city.dropFirst().contains(where: \.isLowercase) else { return false }
+        return isPostal(index)
+    }
+
+    /// Un nombre rond devant un nom (« 20 000 Vues ») compte ; dans une adresse, ou « 75116 Paris », c'est un code postal.
+    private func isPostal(_ index: Int) -> Bool {
+        isNear(index, Self.ways.union(["habite", "habitons", "adresse"]), within: 8)
+            || !isPeople(index + 1) && ((value(index) ?? 0) % 100 != 0 || index > 0 && spoken.gap(index).contains(","))
+    }
+
+    /// « 25 000 Lyonnais » sont des gens, « 62100 Calais » une ville : hors d'une adresse, le premier sens.
+    private func isPeople(_ index: Int) -> Bool {
+        ["ais", "ois", "iens", "éens", "ains", "ands", "ards"].contains { spoken.text(index).lowercased().hasSuffix($0) }
     }
 
     /// La phrase donne un code : « le code de la porte est douze trente-quatre ».
@@ -450,6 +500,8 @@ extension DictatedNumbers {
     /// « 2000 abonnés » de la transcription → « 2 000 abonnés » : devant un pluriel seulement.
     mutating func group(_ value: Int, at index: Int) -> Bool {
         let after = next(index + 1), written = spoken.text(index)
+        // « 75116 Paris » : un code postal.
+        if (10_000...98_999).contains(value), !after.isEmpty, spoken.text(index + 1).first?.isUppercase == true, isPostal(index) { return false }
         guard value >= 1_000, written == "\(value)", !isGlued(index), !isGlued(index + 1), after.count > 3 || after == "ans", after.hasSuffix("s"), !Self.unspecific.contains(after),
               DateTimeWriter.monthsByName[previous(index)] == nil, !(1_900...2_099).contains(value) || value % 100 == 0, isGrouped(value, at: index) else { return false }
         let text = numbers.grouped(written, english: english)
@@ -459,7 +511,7 @@ extension DictatedNumbers {
 
     // MARK: Mots de l'entourage
 
-    private static let unspecific = MeaningGuard.light.union(["plusieurs", "certains", "certaines", "quelques", "alors", "apres", "depuis", "puis", "pixels", "megahertz"])
+    static let unspecific = MeaningGuard.light.union(["plusieurs", "certains", "certaines", "quelques", "alors", "apres", "depuis", "puis", "sans", "dans", "vers", "mais", "moins", "temps", "jamais", "toujours", "tous", "toutes", "pixels", "megahertz"])
 
     static let noons: Set<String> = ["midi", "minuit"]
     static let englishNumbers = words("""
@@ -478,7 +530,7 @@ extension DictatedNumbers {
         """)
     private static let costing = words("coute coutait coutent coutera vaut valait paye payer costs cost paid")
     private static let marking = words("eu note notes noter notee mets met mettre mettrais donne donnerais donner obtenu avis moyenne merite give gave rate rated score got")
-    private static let playing = words("gagne gagner gagnent perdu perd perdent battu battus mene menent menait score victoire defaite nul won lost beat lead leading win")
+    static let playing = words("gagne gagner gagnent perdu perd perdent battu battus mene menent menait score victoire defaite nul won lost beat lead leading win")
     private static let equals = words("egal egale egalent font fait equals equal makes")
     private static let asking = words("font combien calcule calculer calculate")
     private static let ways = words("rue avenue boulevard impasse allee place chemin route quai square")

@@ -106,6 +106,7 @@ extension DictationCoordinator {
         )
         current.run.trace.localPassages = max(current.run.trace.localPassages ?? 0, request.localDivergences.count)
         request.alternativeTranscript = heard.alternative.map(model.asMeant)
+        request.pauses = heard.pauses
         return request
     }
 }

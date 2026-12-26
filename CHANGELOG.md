@@ -8,11 +8,24 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 **Nouveau**
 - **Adapter Wispad à ta voix** : lis quelques phrases, et Wispad retient les mots qu'il entend mal chez toi. Deux minutes, sans IA et sans rien envoyer. Dans Réglages › Moteurs.
 - **Chiffres, sans relecture** : bien plus de nombres dits en lettres s'écrivent en chiffres. Durées et âges (« 5 minutes », « 8 ans »), prix (« 3,50 € », « 10 k€ »), fourchettes (« entre 5 et 10 % »), notes et scores (« 15/20 », « 3-1 »), calculs (« 2 + 2 = 4 »), dimensions (« 1920 × 1080 »), rangs et siècles (« 15e étage », « XXIe siècle »), années 90, adresses, codes, températures (« -5 degrés »).
+- **Paragraphes, sans relecture** : une longue dictée se découpe toute seule, là où tu marques une vraie pause ou quand tu annonces un autre sujet. Réglages › Écriture.
+- **Code dicté** : « user underscore id » écrit « user_id », « tiret tiret force » écrit « --force », « git commit tiret m » écrit « git commit -m », « feature slash login » écrit « feature/login », « dièse FF00AA » écrit « #FF00AA ». Ports (« localhost:3000 »), chemins (« /etc/nginx/nginx.conf »), fichiers (« .env ») et options (« --amend --no-edit ») aussi.
 - **Noms avec un numéro** : « iPhone 15 », « PS5 », « GPT-5 », « A4 », « MP3 », « 5G », « Louis XIV ».
 - **Signes dictés** : « emoji cœur » écrit ❤️, « hashtag dictée » écrit « #dictée », « et cetera » écrit « etc. ». Crochets, accolades et trait d'union aussi.
 - **Unités** : mAh, watts, volts, décibels, hertz, millisecondes, débits en Mbit/s et Gbit/s, km², Ko.
 
 **Corrigé**
+- **Relecture coupée** : avec « Relire avant d'écrire » éteint, le texte sortait brut, sans nombres, sans ménage et sans listes. Il est maintenant mis au propre sur ton Mac, comme sans clé.
+- **« Deux points »** : dit entre deux pauses, il s'écrit « : ». Il restait en lettres, ou devenait une puce.
+- **Phrases reprises** : « on devrait, on devrait partir » ne garde que la bonne.
+- **Français parlé, sans relecture** : « demain y a pas école » s'écrit « demain il n'y a pas école », et « j'ai plus rien » « je n'ai plus rien ». Le « ne » ne se pose plus là où il change le sens : « le meilleur film que j'ai jamais vu », « il me dit pas de problème ».
+- **Répétitions voulues** : « oh la la » et « merci merci merci » restent entiers.
+- **Mots de ponctuation dans une phrase** : « virgule », « point » ou « deux points » ne deviennent plus un signe quand tu en parles (« deux points d'eau », « le point important »).
+- **Listes** : le texte dit après le dernier point d'une liste a son propre paragraphe.
+- **Point au milieu d'une phrase** : quand tu cherches tes mots, « je vais à Lyon pour. Un salon » redevient une seule phrase.
+- **Code après relecture** : une option comme « --no-edit », bien écrite par l'IA, n'est plus remplacée par les mots dits.
+- **Traces de « euh »** : un « E. » seul, un « eux » ou une virgule de trop ne restent plus.
+- **Codes postaux** : « 69 300 Caluire » s'écrit « 69300 Caluire ».
 - **Mémoire** : chaque dictée laissait 0,4 Mo en mémoire, jusqu'à la relance de Wispad. Plus maintenant.
 - **Noms coupés en deux, sans relecture** : « chat GPT », « type script » ou « you tube » s'écrivent « ChatGPT », « TypeScript », « YouTube ».
 - **Adresses en « www »** : « trois double v point exemple point fr » s'écrit « www.exemple.fr ».

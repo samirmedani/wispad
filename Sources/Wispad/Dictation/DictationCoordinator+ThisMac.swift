@@ -11,9 +11,10 @@ extension DictationCoordinator {
     /// (dictée reprise, moteur interrompu), l'enregistrement est écouté en entier. nil : dictée annulée ou son gardé.
     func transcribeHere(_ job: FinishJob, speech: SpeechRequest, model: AppModel, began: Int) async -> HeardText? {
         let current = job.capture, clock = Date()
-        var heard: String?
+        var heard: String?, pauses: SpokenPauses?
         if !job.cancelled, let ending = current.requestFinalText() {
-            heard = await Self.value(of: ending, within: Self.localLimit(seconds: job.duration))?.finish?.text
+            let finish = await Self.value(of: ending, within: Self.localLimit(seconds: job.duration))?.finish
+            (heard, pauses) = (finish?.text, finish?.pauses)
         }
         current.session?.cancel()
         if heard == nil, !job.cancelled, let url = job.url {
@@ -33,6 +34,6 @@ extension DictationCoordinator {
             return nil
         }
         noteChoice(.local, .onThisMac, nil, Self.milliseconds(since: clock), job.duration, current.run)
-        return transcript(from: heard, job: job, model: model, began: began).map { HeardText(text: $0, speech: speech) }
+        return transcript(from: heard, job: job, model: model, began: began).map { HeardText(text: $0, speech: speech, pauses: pauses) }
     }
 }

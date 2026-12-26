@@ -89,9 +89,8 @@ Un appui simple ne fait rien, exprès. La touche se change dans Réglages › Di
 | **Relecture par IA**, facultative | Ollama ou LM Studio | DeepSeek, OpenAI, xAI ou Anthropic |
 | **Prix** | Gratuit | Tu paies directement le fournisseur. Wispad ne prend rien. |
 
-La relecture ajoute ce que des règles ne savent pas faire : découper une longue dictée en paragraphes, mettre une
-énumération en liste, ou réécrire un texte sélectionné quand tu dis « rends-le plus court ». Seul le texte lui est envoyé,
-jamais ta voix.
+La relecture ajoute ce que des règles ne savent pas faire : reprendre une phrase mal partie, mettre une énumération en
+liste, ou réécrire un texte sélectionné quand tu dis « rends-le plus court ». Seul le texte lui est envoyé, jamais ta voix.
 
 ## Ce qu'il entend
 

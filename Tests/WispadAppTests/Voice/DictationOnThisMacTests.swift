@@ -63,6 +63,18 @@ struct DictationOnThisMacTests {
         #expect(trace.uncorrected == nil && f.coordinator.notice == nil && !f.coordinator.uncorrected)
     }
 
+    /// Relecture coupée dans Réglages ou aucune clé : les mêmes finitions, sans rien envoyer ni signaler.
+    @Test(arguments: [true, false])
+    func thisMacTidiesTheTextEvenWithProofreadingOff(proofreads: Bool) async throws {
+        let f = try fixture(keys: !proofreads, said: "Il reste, euh, vingt-cinq euros à payer virgule merci.", settings: { $0.cleanupEnabled = proofreads },
+                            dependencies: { $0.clean = { await TextCleaner.clean(transcript: $0, request: $1, speech: $2, enabled: $3) } })
+        defer { f.dispose() }
+        await dictate(f)
+
+        #expect(f.inserted == ["Il reste 25\u{00A0}€ à payer, merci."])
+        #expect(online.calls.isEmpty && f.asked.isEmpty && f.model.usage.isEmpty && !f.coordinator.uncorrected)
+    }
+
     /// Une clé suffit à faire relire le texte ; la voix reste ici.
     @Test func theTextIsStillProofreadWithAKey() async throws {
         let f = try fixture(keys: true)

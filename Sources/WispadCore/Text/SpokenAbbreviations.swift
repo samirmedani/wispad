@@ -22,7 +22,7 @@ public enum SpokenAbbreviations {
         "point", "axe", "plan", "version", "niveau", "type", "classe", "série", "zone", "modèle",
         "format", "ligne", "colonne", "rang", "profil", "vitamine",
         // Noms donnés dans un calcul ou un programme (« la fonction v retourne trois »)
-        "fonction", "variable", "paramètre", "valeur", "vecteur", "constante", "champ", "argument",
+        "fonction", "variable", "paramètre", "valeur", "vecteur", "constante", "champ", "argument", "tiret", "underscore", "bas",
     ]
 
     /// Mots qui ne suivent pas « vers » (amorces coupées « le site v de Paul », énumérations « v ou w »).

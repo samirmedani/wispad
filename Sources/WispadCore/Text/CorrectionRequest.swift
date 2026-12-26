@@ -26,6 +26,8 @@ public struct CorrectionRequest: Equatable, Sendable {
     public var structureDictation: Bool
     /// Réglages › Correction › Paragraphes automatiques : une longue dictée est découpée en paragraphes (ParagraphPolicy).
     public var autoParagraphs = true
+    /// Silences entre les phrases, quand la voix a été écoutée sur ce Mac : où couper un paragraphe sans relecture.
+    public var pauses: SpokenPauses?
     /// Langue réglée pour la dictée ; en automatique, la consigne suit la langue de la transcription.
     public var language: DictationLanguage
     /// Registre demandé pour l'app où l'on dicte.

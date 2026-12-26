@@ -273,7 +273,8 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 ### Finitions sans modèle
 
-- Elles passent toujours, avec ou sans relecture. Les repasser sur un texte fini ne change rien.
+- Elles passent toujours : relecture active, coupée dans Réglages, sans clé ou en panne. Les repasser sur un texte fini ne
+  change rien.
 - Sans relecture : hésitations et répétitions retirées, adresses épelées réunies, ponctuation dictée, reprises, mots du
   dictionnaire, dates, nombres, listes évidentes.
 - Sans relecture, un mot familier mal entendu d'une voyelle est rétabli (« géga » → « giga »), s'il n'existe ni en français ni
@@ -284,8 +285,28 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Signes dits par leur nom : « emoji cœur », « hashtag dictée », « arobase nom », « et cetera », « trait d'union », crochets et
   accolades. Avec un article (« un emoji cœur »), la phrase en parle et les mots restent.
 - « Deux ou trois » reste en lettres devant un mot courant, si les petits nombres s'écrivent en lettres.
-- Quatre mots ou plus redits aussitôt, d'un trait ou après « et », ne s'écrivent qu'une fois. Une redite après une virgule
-  ou un point, ou qui contient un nombre, reste.
+- Quatre mots ou plus redits aussitôt, d'un trait ou après « et », ne s'écrivent qu'une fois. Une redite après un point, ou
+  qui contient un nombre, reste.
+- Un début de phrase repris après une virgule ne s'écrit qu'une fois s'il attendait sa suite : « on devrait, on devrait
+  partir » donne « on devrait partir ». « Si c'est demain, c'est demain » et « je veux, je veux pas » restent.
+- Un « euh » écrit « E. » ou « , eux, » s'en va, avec la virgule qu'il laisse devant « que ». Une initiale (« E. Martin ») et un
+  vrai « eux » restent.
+- « Deux points » entre deux pauses, ou après « objet », « titre », « suivants »…, s'écrit « : ». Un score ou un compte reste.
+- Un mot de ponctuation dont la phrase parle reste un mot : « le point important », « deux points d'eau », « une virgule en
+  trop ». « À la ligne, tiret, … » ouvre une ligne de liste.
+- Code dit à voix haute : « user underscore id », « tiret tiret force », « git commit tiret m », « feature slash login »,
+  « dièse FF00AA », « localhost deux points 3000 », « slash etc slash hosts », « point env ». Il faut un mot de code ou de
+  chemin à côté : « jour slash nuit » et « un tiret bas » restent.
+- Sujet oublié : « demain y a pas école », « parce que y a », « ce soir faut partir » reçoivent « il » (« parce qu'il y a »). Pas
+  quand quelqu'un a le verbe (« Paul y a pas pensé »).
+- « Plus rien », « plus personne », « plus jamais », « il reste plus que » reçoivent leur « ne ». Pas un « jamais » de comparaison (« le
+  meilleur que j'ai jamais vu »), ni une réponse citée (« il me dit pas de problème »), ni une annonce (« cherche personne de
+  confiance »).
+- Un mot dit deux fois par hésitation ne s'écrit qu'une fois. Dit trois fois, il insiste et reste (« merci merci merci »).
+- Un point tombé après « pour », « à la », « de »… pendant une hésitation s'en va, et la phrase continue.
+- « Lundi, ou plutôt mardi ? » : une question garde les deux choix.
+- Avec la relecture, le garde-fou lit d'abord le code, les « euh » et les formes orales comme ces règles : il ne remet pas les
+  mots dits à la place de « --no-edit ».
 - Les douze autres langues : espaces, hésitations propres à la langue, mots du dictionnaire, majuscule de début. Ni nombre,
   ni date, ni liste.
 - Une dictée faite d'une seule hésitation est gardée : c'était peut-être un vrai mot.
@@ -315,7 +336,16 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 - Commandes dictées : « à la ligne », « nouveau paragraphe », « première puce », « fin de liste », et leurs équivalents
   anglais.
-- Une dictée longue est découpée en paragraphes à partir de 40 mots.
+- Avec la relecture, une dictée est découpée en paragraphes à partir de 40 mots, à chaque changement de sujet.
+- Sans relecture, à partir de 60 mots, entre deux phrases seulement : après un silence d'une seconde et demie, bien plus long
+  que les autres, ou devant l'annonce d'un autre sujet (« Sinon », « Dernière chose », « Passons à »). Au-delà d'une centaine
+  de mots, le bloc est coupé au meilleur endroit.
+- Même après un long silence, restent ensemble : une question et sa réponse, une annonce et ce qu'elle annonce (« La raison est
+  la suivante. »), une phrase qui reprend la précédente (« C'est… », « Pourtant… », « Sinon, ils… »), une suite d'idées
+  parallèles (« Un portrait… Une enquête… »). « Bon. » va avec ce qui le suit.
+- Une formule de fin (« Cordialement, … ») a sa propre ligne.
+- Les silences ne sont connus qu'avec la voix de ce Mac. Ils ne sont ni enregistrés, ni envoyés.
+- « À la ligne » dit deux fois laisse une ligne vide.
 - Sans annonce, une liste demande au moins trois éléments parallèles et la relecture.
 
 ### Dates et heures
@@ -337,6 +367,8 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - « Deux heures et demie » s'écrit « 2h30 », durée ou heure. « Une heure et demie de route » reste en lettres.
 - « Quinze sur vingt » après une note devient « 15/20 », « trois à un » après « gagné » ou « perdu » devient « 3-1 ». Un calcul
   s'écrit avec ses signes s'il a son résultat ou si on le demande (« combien font »).
+- Un ordre de grandeur s'écrit en fourchette : « dix quinze minutes » devient « 10-15 minutes ». « Un à 35 € » reste un article et
+  son prix.
 - « trois mètres par quatre » devient « 3 × 4 m », « mille neuf cent vingt par mille quatre-vingts » devient « 1920 × 1080 ».
 - Un rang au-delà de dix s'abrège (« 15e »), un siècle et un roi connu prennent leur chiffre romain (« XXIe siècle »,
   « Louis XIV »), un arrondissement s'écrit « 5e ». « 3ème » devient « 3e ».

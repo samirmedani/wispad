@@ -5,7 +5,7 @@ import Foundation
 extension DictatedNumbers {
     /// Lit à partir d'un mot qui n'est pas un nombre.
     mutating func readWord(_ index: Int) -> Int? {
-        guard number(index + 1) != nil || spoken.follows(index + 1) && ["1e", "1", "h", "passe", "past", "to", "plus", "quarter"].contains(spoken.key(index + 1)) else { return nil }
+        guard number(index + 1) != nil && !isQuantity(index + 1) || spoken.follows(index + 1) && ["1e", "1", "h", "passe", "past", "to", "plus", "quarter"].contains(spoken.key(index + 1)) else { return nil }
         if let end = readStreet(index) { return end }
         return readSigned(index) ?? readNoon(index) ?? readReign(index) ?? readGlued(index) ?? readCodeWithLetters(index) ?? (english ? readEnglish(index) : nil)
     }
@@ -27,13 +27,26 @@ extension DictatedNumbers {
             return index + 3
         }
         guard ["moins", "minus", "plus"].contains(word), let value = number(index + 1), !isGlued(index + 2) else { return nil }
+        // « entre moins cinq et moins dix », « de moins deux à plus quatre degrés » : les deux bornes ont leur signe.
+        let signs = ["moins", "minus", "plus"], isWeatherRange = sentence(around: index).contains { ["fait", "fera", "faisait", "temperature", "temperatures", "degre"].contains(spoken.key($0)) }
+        let opensRange = ["a", "et", "to", "and"].contains(next(index + 2)) && signs.contains(next(index + 3)) && number(index + 4) != nil,
+            closesRange = ["a", "et", "to", "and"].contains(previous(index)) && number(index - 2) != nil && signs.contains(previous(index, 3))
+        if isWeatherRange, value < 60, opensRange || closesRange {
+            write(index..<(index + 2), (word == "plus" ? "+" : "-") + "\(value)")
+            return index + 2
+        }
         if word == "plus" {
             if value == 33, let end = readInternational(index) { return end }
             guard next(index + 2) == "pourcent", opensGroup(index) else { return nil }
         } else {
             let isCold = next(index + 2) == "degre" || ["a", "et", "to", "and"].contains(next(index + 2)) && number(index + 3) != nil && next(index + 4) == "degre",
                 isWeather = (["fait", "faisait", "fera"].contains(previous(index)) || ["de", "a", "est"].contains(previous(index)) && saysTemperature(index)) && closesNumber(index + 2) && number(index + 3) == nil
-            guard isCold && previous(index) != "de" || isWeather || next(index + 2) == "pourcent" && (opensGroup(index) || ["a", "est", "affiche", "de"].contains(previous(index)) && previous(index) != "de")
+            // « Il fait moins cinq à Lille et moins dix à Metz » : le second suit le premier.
+            let isAlso = ["et", "ou", "puis", "a", "and", "or"].contains(previous(index)) || opensGroup(index)
+            let isColdToo = isAlso && value < 60 && closesNumber(index + 2) && followsCold(index)
+            // « It's minus five outside » ; « ten minus five » est un calcul.
+            let isBelow = english && word == "minus" && index > 0 && count(index - 1) == nil && (closesNumber(index + 2) || Self.outdoors.contains(next(index + 2)))
+            guard isCold && previous(index) != "de" || isWeather || isColdToo || isBelow || next(index + 2) == "pourcent" && (opensGroup(index) || ["a", "est", "affiche", "de"].contains(previous(index)) && previous(index) != "de")
                     || word == "minus" && isCold else { return nil }
         }
         write(index..<(index + 2), (word == "plus" ? "+" : "-") + "\(value)")
@@ -42,6 +55,13 @@ extension DictatedNumbers {
 
     /// « la température est de moins cinq ».
     private func saysTemperature(_ index: Int) -> Bool { sentence(around: index).contains { $0 < index && spoken.key($0) == "temperature" } }
+
+    /// Une température négative est déjà dite dans la phrase : « il fait moins cinq… », « -5 degrés… ».
+    private func followsCold(_ index: Int) -> Bool {
+        let before = sentence(around: index).lowerBound..<index
+        return before.contains { ["fait", "faisait", "fera", "temperature", "degre"].contains(spoken.key($0)) }
+            && before.contains { value($0) != nil && ($0 > 0 && ["moins", "minus"].contains(spoken.key($0 - 1)) || spoken.gap($0).last.map { "-−".contains($0) } == true) }
+    }
 
     private func opensGroup(_ index: Int) -> Bool { index == 0 || !spoken.follows(index) }
 
@@ -114,9 +134,17 @@ extension DictatedNumbers {
     /// « a hundred people » → « 100 people », « at half past five » → « at 5:30 », « at quarter to five » → « at 4:45 ».
     private mutating func readEnglish(_ index: Int) -> Int? {
         let key = spoken.key(index)
-        if key == "a", let value = number(index + 1), ["hundred", "thousand"].contains(spoken.text(index + 1).lowercased()), counts(round: index + 1), !next(index + 2).isEmpty {
-            write(index..<(index + 2), numbers.grouped("\(value)", english: true))
-            return index + 2
+        if key == "a", let value = number(index + 1), ["hundred", "thousand"].contains(where: spoken.text(index + 1).lowercased().hasPrefix) {
+            let isRound = ["hundred", "thousand"].contains(spoken.text(index + 1).lowercased()), unit = index + 2 < spoken.count ? spoken.text(index + 2).lowercased() : ""
+            // « a thousand dollar fine » : l'article est celui de l'amende.
+            if ["dollar", "euro", "pound"].contains(unit), !next(index + 3).isEmpty, !MeaningGuard.light.contains(next(index + 3)) {
+                write((index + 1)..<(index + 2), "\(value)")
+                return index + 2
+            }
+            if isRound ? counts(round: index + 1) && !next(index + 2).isEmpty : true {
+                write(index..<(index + 2), numbers.grouped("\(value)", english: true))
+                return index + 2
+            }
         }
         let start = key == "a" && next(index + 1) == "quarter" ? index + 1 : index
         guard let minute = ["half": 30, "quarter": 15][spoken.key(start)], ["past", "to"].contains(next(start + 1)), let hour = number(start + 2), (1...12).contains(hour) else { return nil }
@@ -135,5 +163,6 @@ extension DictatedNumbers {
         "louis": Set(6...18), "henri": [1, 2, 3, 4, 8], "charles": [1, 3, 5, 6, 7, 8, 9, 10], "francois": [1, 2], "napoleon": [1, 3], "philippe": [2, 4, 6],
         "paul": [2, 6], "jean": [23], "benoit": [16], "pie": [12], "leon": [13, 14], "guillaume": [1, 2], "elisabeth": [1, 2], "nicolas": [1, 2],
     ]
+    private static let outdoors = words("outside tonight today tomorrow here now this right")
     private static let reigning = words("a est etait fut avait regne regnait meurt mourut devient devint")
 }

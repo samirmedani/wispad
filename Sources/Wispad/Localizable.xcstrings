@@ -1367,12 +1367,12 @@
         }
       }
     },
-    "Aucune clé pour relire : ton texte est écrit comme tu l'as dit.": {
+    "Aucune clé pour relire : ton Mac met ton texte au propre sans IA.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No key for proofreading: your text is written as you said it."
+            "value": "No key for proofreading: your Mac tidies your text without AI."
           }
         }
       }
@@ -6684,12 +6684,12 @@
         }
       }
     },
-    "Prend la main si %@ ne répond pas. Sans lui, ton texte est écrit comme tu l'as dit.": {
+    "Prend la main si %@ ne répond pas. Sans lui, ton Mac met ton texte au propre sans IA.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Takes over if %@ isn't responding. Without it, your text is written as you said it."
+            "value": "Takes over if %@ isn't responding. Without it, your Mac tidies your text without AI."
           }
         }
       }
@@ -7184,12 +7184,12 @@
         }
       }
     },
-    "Retire les hésitations, reprend la ponctuation et les nombres. Seul le texte est envoyé, jamais ta voix.": {
+    "Une IA reprend tes phrases et leur ponctuation. Seul le texte est envoyé, jamais ta voix. Sans elle, ton Mac retire déjà les hésitations et écrit les nombres.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Removes hesitations, fixes punctuation and numbers. Only the text is sent, never your voice."
+            "value": "AI polishes your sentences and their punctuation. Only the text is sent, never your voice. Without it, your Mac already removes hesitations and writes numbers."
           }
         }
       }
@@ -8911,12 +8911,12 @@
         }
       }
     },
-    "Traduire ou reformuler une sélection à la voix, et découper les longues dictées en paragraphes.": {
+    "Traduire ou reformuler une sélection à la voix.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Translate or rephrase a selection by voice, and break long dictations into paragraphs."
+            "value": "Translate or rephrase a selection by voice."
           }
         }
       }
@@ -9485,6 +9485,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "A long dictation starts a new line each time you change subject."
+          }
+        }
+      }
+    },
+    "Une longue dictée passe à la ligne quand tu marques une vraie pause ou que tu changes de sujet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A long dictation starts a new paragraph when you really pause or change subject."
           }
         }
       }

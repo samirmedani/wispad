@@ -62,10 +62,12 @@ public enum TextCleaner {
                                    transport: transport, streamTransport: streamTransport)
         }
         let original = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Correction coupée dans Réglages : le texte dit, seulement mis en page.
-        guard enabled, !original.isEmpty else {
-            return CleanupOutcome(text: request.structureDictation && CorrectionPrompt.language(for: request).hasGrammar
-                ? DictationStructure.format(original) : original)
+        guard !original.isEmpty else { return CleanupOutcome(text: original) }
+        // Relecture coupée dans Réglages : les finitions de ce Mac, et rien à signaler.
+        guard enabled else {
+            var outcome = withoutCorrection(original, request: request)
+            outcome.uncorrected = false
+            return outcome
         }
         let requests = RequestLog()
         // Une longue dictée demande plus de jetons et plus de temps : la correction ne doit jamais la couper.
@@ -116,7 +118,10 @@ public enum TextCleaner {
     /// finitions faites sur ce Mac.
     public static func withoutCorrection(_ transcript: String, request: CorrectionRequest) -> CleanupOutcome {
         let original = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        return CleanupOutcome(text: finish(original, from: .transcript, transcript: original, request: request), uncorrected: true)
+        let finished = finish(original, from: .transcript, transcript: original, request: request)
+        var request = request
+        request.transcript = original
+        return CleanupOutcome(text: SpokenParagraphs.apply(finished, request: request), uncorrected: true)
     }
 
     /// Finitions faites sur ce Mac, sans requête (`LocalFinish`).

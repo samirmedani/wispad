@@ -34,10 +34,14 @@ public enum LocalFinish {
     /// De la parole au texte : ce qu'un modèle aurait compris, limité à ce qui est sûr.
     private static func write(_ text: String, request: CorrectionRequest, glossary: PersonalTerms.Glossary, english: Bool) -> String {
         var text = Hesitations.remove(text, english: english)
+        // Avant les mots répétés : « tiret tiret force » en est un pour eux.
+        text = DictatedCode.apply(text, english: english)
+        // Avant l'élision : « il faut que, il faut que… » n'est pas « qu'il faut ».
+        text = WrittenGrammar.removeRestarts(text, english: english)
         if !english { text = WrittenGrammar.removeRepeatedWords(Hesitations.elide(text)) }
         text = DictatedAddress.apply(text, english: english)
         text = DictatedSymbols.apply(text, english: english)
-        text = PersonalTerms.apply(text, glossary: glossary, english: english)
+        text = DictatedCode.packages(PersonalTerms.apply(text, glossary: glossary, english: english))
         if !english { text = FamiliarWords.apply(text, dictionary: request.dictionary) }
         text = DictatedPunctuation.apply(text, english: english, lines: request.structureDictation)
         text = SpokenRepair.apply(text, dictionary: request.dictionary, english: english)

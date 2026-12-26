@@ -43,6 +43,7 @@ struct DictatedNumbersTests {
         ("Lyon est à deux heures de Paris.", "Lyon est à 2 heures de Paris."),
         ("On a roulé pendant deux heures et demie.", "On a roulé pendant 2h30."),
         ("Louis quatorze a vécu longtemps.", "Louis XIV a vécu longtemps."),
+        ("Trente quarante personnes attendaient.", "30-40 personnes attendaient."),
         ("Dans les années vingt, tout allait bien.", "Dans les années 20, tout allait bien."),
     ])
     func measuresAndCounts(said: String, written: String) {
@@ -52,7 +53,7 @@ struct DictatedNumbersTests {
     /// Ces nombres-là ne comptent pas, ou un écrivain les garderait en lettres.
     @Test(arguments: [
         "Je te l'ai dit trente-six mille fois.",
-        "Supprime les deux premières lignes.", "On a testé trois fois et ça marche deux fois sur trois.", "Trente quarante personnes attendaient.",
+        "Supprime les deux premières lignes.", "On a testé trois fois et ça marche deux fois sur trois.",
         "On a roulé une heure et demie.", "On se voit à midi et demi.",
         "On se voit à une heure moins le quart.", "Mille mercis pour hier.", "C'est la troisième fois en deux jours.", "Un jour, un homme est venu.",
         "Un deux trois quatre cinq.", "Il manque 2.5 premières minutes.",

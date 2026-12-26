@@ -72,9 +72,9 @@ struct CleanupOutageTests {
         #expect(outcome.text.hasPrefix("Il faut payer 25") && outcome.text.hasSuffix("€ avant midi."))
         #expect(outcome.uncorrected)
         #expect(outcome.usage?.failureCause == .serverError && outcome.failedUsages.count == 1)
-        // Correction coupée dans Réglages : le texte dit, tel quel, et rien à signaler.
+        // Correction coupée dans Réglages : les mêmes finitions, et rien à signaler.
         let off = await stub.clean(heard, enabled: false)
-        #expect(off.text == heard && !off.uncorrected)
+        #expect(off.text == outcome.text && !off.uncorrected)
     }
 
     /// Une dictée annulée n'est pas une panne : rien à annoncer, et l'appel coupé ne compte pas contre le service.

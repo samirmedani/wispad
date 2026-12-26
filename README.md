@@ -90,7 +90,7 @@ A single tap does nothing, on purpose. You can pick another key in Settings › 
 | **AI proofreading**, optional | Ollama or LM Studio | DeepSeek, OpenAI, xAI or Anthropic |
 | **Price** | Free | You pay the provider directly. Wispad takes nothing. |
 
-Proofreading adds what rules can't do: breaking a long dictation into paragraphs, turning a run of items into a list, or
+Proofreading adds what rules can't do: fixing a sentence that started wrong, turning a run of items into a list, or
 rewriting selected text when you say "make it shorter". Only the text is sent to it, never your voice.
 
 ## How well it hears

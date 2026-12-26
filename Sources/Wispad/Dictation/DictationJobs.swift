@@ -174,6 +174,8 @@ struct HeardText {
     var otherCloud: String?
     /// Seconde écoute du Mac, si elle a déjà été lue.
     var local: String?
+    /// Silences entre les phrases, quand la voix a été écoutée sur ce Mac.
+    var pauses: SpokenPauses?
 }
 
 /// Texte corrigé, prêt à coller.

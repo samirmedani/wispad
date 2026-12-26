@@ -20,7 +20,7 @@ enum SpokenRepair {
     /// Mot qui peut ouvrir un morceau repris, nombre mis à part.
     static func opensItem(_ key: String) -> Bool { days.contains(key) || prefixes.contains(key) || ["midi", "minuit", "noon", "midnight"].contains(key) }
 
-    private enum Kind { case day, hour, number, code, name }
+    private enum Kind { case day, hour, number, code, name, score }
 
     private struct Item {
         var kind: Kind
@@ -41,23 +41,38 @@ enum SpokenRepair {
         var edits: [Edit] = [], index = 0
         while index + 1 < spoken.count {
             index += 1
-            guard let marker = marker(at: index, in: spoken),
-                  let old = item(endingAt: index, in: spoken, names: names()), !isListed(old, in: spoken), !isNegated(old, in: spoken) else { continue }
-            var start = old.tokens.lowerBound, next = marker.end
-            // « de huit heures, pardon, de neuf heures » : la préposition reprise part avec l'ancien morceau.
-            if spoken.follows(start), prefixes.contains(spoken.key(start - 1)), spoken.key(next) == spoken.key(start - 1), spoken.follows(next + 1) {
-                start -= 1
-                next += 1
+            guard let marker = marker(at: index, in: spoken) else { continue }
+            // « Tu veux que je vienne lundi, ou plutôt mardi ? » : la question propose les deux.
+            if ["ou", "or"].contains(spoken.key(index)), asks(from: index, in: spoken) { continue }
+            // « 3 à 1, pardon, 3 à 2 » : le score entier, sinon son dernier nombre.
+            for old in items(endingAt: index, in: spoken, names: names()) where !isListed(old, in: spoken) && !isNegated(old, in: spoken) {
+                var start = old.tokens.lowerBound, next = marker.end
+                // « de huit heures, pardon, de neuf heures » : la préposition reprise part avec l'ancien morceau.
+                if spoken.follows(start), prefixes.contains(spoken.key(start - 1)), spoken.key(next) == spoken.key(start - 1), spoken.follows(next + 1) {
+                    start -= 1
+                    next += 1
+                }
+                guard next < spoken.count, let new = items(at: next, in: spoken, names: names()).first(where: { $0.kind == old.kind }), !opensClause(new.tokens.upperBound, in: spoken),
+                      let edit = replacing(old, from: start, by: new, keeping: marker.end, isWeak: marker.isWeak, in: spoken),
+                      edit.range.location >= edits.last.map({ NSMaxRange($0.range) }) ?? 0 else { continue }
+                edits.append(edit)
+                // Une marque juste après reprend le nouveau morceau : au tour suivant.
+                index = new.tokens.upperBound
+                break
             }
-            guard next < spoken.count, let new = items(at: next, in: spoken, names: names()).first(where: { $0.kind == old.kind }),
-                  let edit = replacing(old, from: start, by: new, keeping: marker.end, isWeak: marker.isWeak, in: spoken),
-                  edit.range.location >= edits.last.map({ NSMaxRange($0.range) }) ?? 0 else { continue }
-            edits.append(edit)
-            // Une marque juste après reprend le nouveau morceau : au tour suivant.
-            index = new.tokens.upperBound
         }
         return edits
     }
+
+    private static func asks(from index: Int, in spoken: SpokenText) -> Bool {
+        (index + 1...spoken.count).map(spoken.gap).first { $0.contains { ".?!…\n".contains($0) } }?.contains("?") == true
+    }
+
+    /// « Demain, désolée, aujourd'hui je suis débordée », « Monday, sorry, Tuesday doesn't work » : une autre phrase, pas une reprise.
+    private static func opensClause(_ index: Int, in spoken: SpokenText) -> Bool {
+        spoken.follows(index) && (FidelityGuard.subjectPronouns.contains(spoken.key(index)) || clauses.contains(spoken.key(index)))
+    }
+    private static let clauses: Set<String> = ["ce", "ca", "is", "does", "do", "will", "works", "would", "was", "it", "that"]
 
     /// Du début de l'ancien morceau à la fin du nouveau ; nil quand les deux ne se répondent pas.
     private static func replacing(_ old: Item, from start: Int, by new: Item, keeping kept: Int, isWeak: Bool, in spoken: SpokenText) -> Edit? {
@@ -71,7 +86,7 @@ enum SpokenRepair {
         case .day, .hour:
             // « mardi matin, non, mercredi » : le matin reste-t-il ?
             return old.hasTail && !new.hasTail ? nil : taken
-        case .name, .code:
+        case .name, .code, .score:
             return taken
         case .number:
             let number = new.tokens.lowerBound
@@ -118,24 +133,26 @@ enum SpokenRepair {
 
     private static let phrases: [[String]] = [
         "je veux dire", "je voulais dire", "ou plutot", "excuse moi", "excusez moi", "i mean", "or rather", "make that",
-        "non", "pardon", "enfin", "desole", "desolee", "ah", "oh", "attends", "no", "sorry", "wait", "actually",
+        "non", "pardon", "enfin", "desole", "desolee", "ah", "oh", "attends", "plutot", "no", "sorry", "wait", "actually",
     ].map { $0.split(separator: " ").map(String.init) }
     private static let weak: Set<String> = ["non", "enfin", "no", "actually", "wait", "attends"]
     /// Ouvrent une marque sans en être une.
-    private static let openers: Set<String> = ["ah", "oh"]
+    private static let openers: Set<String> = ["ah", "oh", "plutot"]
 
     // MARK: Morceaux
 
-    /// Le plus long morceau qui finit là : « 8h15 », pas « 15 ».
-    private static func item(endingAt end: Int, in spoken: SpokenText, names: [[String]]) -> Item? {
-        var start = end - 1
+    /// Le plus long morceau qui finit là : « 8h15 », pas « 15 » ; un score a aussi son dernier nombre.
+    private static func items(endingAt end: Int, in spoken: SpokenText, names: [[String]]) -> [Item] {
+        var start = end - 1, found: [Item] = []
         while start > 0, end - start < 10, spoken.follows(start) { start -= 1 }
         for index in start..<end {
             guard let item = items(at: index, in: spoken, names: names, before: end).first(where: { $0.tokens.upperBound == end }) else { continue }
             // « deux trois personnes, non, quatre » : on ne sait pas ce qui est repris.
-            return spoken.tokens[index].isNumber && spoken.follows(index) && spoken.tokens[index - 1].isNumber ? nil : item
+            if spoken.tokens[index].isNumber, spoken.follows(index), spoken.tokens[index - 1].isNumber { return found }
+            found.append(item)
+            if item.kind != .score { return found }
         }
-        return nil
+        return found
     }
 
     private static func items(at start: Int, in spoken: SpokenText, names: [[String]], before limit: Int? = nil) -> [Item] {
@@ -156,7 +173,11 @@ enum SpokenRepair {
             if parts.contains(key(end)) { end += 1 } else if key(end) == "apres", key(end + 1) == "midi" { end += 2 }
             add(.day, to: end, hasTail: end > dayEnd)
         }
+        // « ce soir, non, demain soir ».
+        if ["ce", "cet", "cette"].contains(first), ["matin", "soir", "midi", "nuit", "semaine"].contains(key(start + 1)) { add(.day, to: start + 2) }
         if ["midi", "minuit", "noon", "midnight"].contains(first) { add(.hour, to: start + 1) }
+        if spoken.tokens[start].isNumber || first == "1", ["a", "to"].contains(key(start + 1)), start + 2 < limit, spoken.follows(start + 2), spoken.tokens[start + 2].isNumber || spoken.key(start + 2) == "1",
+           start + 3 >= limit || !spoken.follows(start + 3) { add(.score, to: start + 3) }
         guard spoken.tokens[start].isNumber else { return found }
         // « quatre deux sept, non pardon, quatre deux neuf un » : un code se reprend en entier.
         var run = start + 1
