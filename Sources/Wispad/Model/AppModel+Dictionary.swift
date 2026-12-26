@@ -7,6 +7,14 @@ extension AppModel {
         do { dictionary = try store.dictionary() } catch { Self.storageLog.error("lecture du dictionnaire impossible") }
     }
 
+    /// Mots que ce Mac avait appris à tort quand la personne écrivait à la suite de sa dictée (« avant » → « avant mdr ») : retirés
+    /// au lancement. Un mot ajouté à la main, ou retenu par un service, ne bouge pas.
+    func dropMistakenTerms() {
+        for entry in dictionary where entry.origin.judge?.kind == .thisMac && entry.source == .fieldCorrection {
+            if let heard = entry.heard, CorrectionLearner.isAddition(entry.term, to: heard) { deleteTerm(entry) }
+        }
+    }
+
     /// Résultat d'un ajout à la main, pour que l'écran montre l'entrée concernée et dise ce qui s'est passé.
     enum TermAddition: Equatable {
         case added(id: String)

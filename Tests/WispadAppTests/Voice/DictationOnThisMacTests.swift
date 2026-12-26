@@ -84,6 +84,15 @@ struct DictationOnThisMacTests {
         #expect(online.calls.isEmpty)
     }
 
+    /// Trois mots déjà propres : la clé est là, mais personne n'attend le modèle, et rien n'est annoncé comme une panne.
+    @Test func aVeryShortCleanDictationDoesNotWaitForTheModel() async throws {
+        let f = try fixture(keys: true, said: "Merci beaucoup.", dependencies: { $0.skipsModelWhenReady = true })
+        defer { f.dispose() }
+        await dictate(f)
+        #expect(f.inserted == ["Merci beaucoup."])
+        #expect(f.asked.isEmpty && f.model.usage.isEmpty && !f.coordinator.uncorrected)
+    }
+
     /// Le modèle arrive : la bulle dit où il en est, rien ne s'ouvre et rien ne part en ligne, même avec une clé.
     @Test func whileTheVoiceArrivesTheBubbleSaysSo() async throws {
         let f = try fixture(ready: [], received: VoiceModel.fast.bytes * 45 / 100, keys: true)

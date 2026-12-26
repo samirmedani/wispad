@@ -63,6 +63,29 @@ struct LocalTermJudgeTests {
         #expect(!fix.isKept)
     }
 
+    /// Écrire à la suite de sa dictée n'est pas la corriger.
+    @Test func wordsAddedAfterAWordAreNotACorrection() {
+        func learned(_ before: String, _ after: String) -> [String] {
+            CorrectionLearner.candidates(inserted: before, before: before, after: after, known: []).map(\.corrected)
+        }
+        #expect(learned("On passe avant.", "On passe avant mdrrrr").isEmpty)
+        #expect(learned("C'est un problème.", "C'est un problème xDDDD").isEmpty)
+        #expect(learned("Je teste Linux.", "Je teste Linux P").isEmpty)
+        #expect(learned("Je teste le jardin.", "Je teste le jardin hahaha").isEmpty)
+        #expect(learned("Je teste openai.", "Je teste OpenAI mdr") == ["OpenAI"])
+        #expect(learned("Je teste sidance.", "Je teste Seedance ptdr") == ["Seedance"])
+        #expect(learned("On passe par open router demain.", "On passe par OpenRouter demain.") == ["OpenRouter"])
+    }
+
+    @Test func onlyAdditionsAreRecognizedAsMistakes() {
+        for (heard, term) in [("problème", "problème xDDDD"), ("avant", "avant mdrrrr"), ("avoir", "avoir mdr"), ("Linux", "Linux P")] {
+            #expect(CorrectionLearner.isAddition(term, to: heard), "\(term)")
+        }
+        for (heard, term) in [("Sidance", "Seedance"), ("clod code", "Claude Code"), ("test flight", "TestFlight"), ("hugingface", "Hugging Face"), ("XLR", "GoXLR")] {
+            #expect(!CorrectionLearner.isAddition(term, to: heard), "\(term)")
+        }
+    }
+
     @Test func eachWordOfADictationIsJudgedOnItsOwn() {
         let candidates = [("commande", "Commande"), ("Sidance", "Seedance"), ("demain", "Demain")]
             .map { CorrectionLearner.Candidate(heard: $0.0, corrected: $0.1) }

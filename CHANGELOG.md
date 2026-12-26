@@ -16,7 +16,8 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 
 **Corrigé**
 - **Relecture coupée** : avec « Relire avant d'écrire » éteint, tes mots restent tels que tu les as dits. Ton Mac retire seulement les « euh », pose la ponctuation dictée, écrit les nombres et les dates, et fait les paragraphes. Il n'ajoute, ne remplace et ne supprime aucun autre mot.
-- **Mots appris** : corriger un message n'ajoute plus au dictionnaire des mots sans intérêt (« 10min », « 1er », « ptn », « recliquer »), des fautes de frappe ni un mot à moitié tapé. Seuls restent les noms, les marques, les sigles et le jargon.
+- **Mots appris** : corriger un message n'ajoute plus au dictionnaire des mots sans intérêt (« 10min », « 1er », « ptn », « recliquer »), des fautes de frappe ni un mot à moitié tapé. Écrire « mdr » derrière un mot n'est plus pris pour une correction, et les mots appris ainsi sont retirés. Seuls restent les noms, les marques, les sigles et le jargon.
+- **Relecture plus rapide** : une dictée de cinq mots au plus, déjà propre, s'écrit sans attendre l'IA.
 - **« Deux points »** : dit entre deux pauses, il s'écrit « : ». Il restait en lettres, ou devenait une puce.
 - **Phrases reprises** : « on devrait, on devrait partir » ne garde que la bonne.
 - **Français parlé, sans relecture** : « demain y a pas école » s'écrit « demain il n'y a pas école », et « j'ai plus rien » « je n'ai plus rien ». Le « ne » ne se pose plus là où il change le sens : « le meilleur film que j'ai jamais vu », « il me dit pas de problème ».

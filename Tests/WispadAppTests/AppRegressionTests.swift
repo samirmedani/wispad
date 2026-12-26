@@ -2962,6 +2962,7 @@ struct VoiceTailCoordinatorTests {
         var fileCalls = 0
         let complete = "Le lac est bleu."
         let f = try Fixture {
+            $0.skipsModelWhenReady = false
             $0.transcribe = { _, _ in fileCalls += 1; return complete }
             $0.clean = { text, _, _, _ in cleanCalls += 1; return CleanupOutcome(text: text) }
         }

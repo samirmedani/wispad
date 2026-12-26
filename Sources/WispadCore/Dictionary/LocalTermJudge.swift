@@ -31,7 +31,7 @@ struct LocalTermJudge {
         // « commit », « build » : déjà des mots de tous les jours, le dictionnaire n'y gagne rien.
         if Self.vocabulary.contains(term), !kinds.allSatisfy({ $0 == .common }) || term.contains(where: \.isUppercase) { return true }
         // « 10min », « 1er », « 15h » : une façon d'écrire. « ptn », « mdr » : une abréviation de message.
-        if words.contains(where: { Self.isQuantity($0) || Self.chatWords.contains(CorrectionLearner.key($0)) }) { return false }
+        if words.contains(where: { Self.isQuantity($0) || CorrectionLearner.isChatNoise($0) }) { return false }
         // « OpenRouter », « GPT-5 » ; un sigle, sauf un mot courant crié (« IMPORTANT ») qui n'avait pas été épelé.
         if words.contains(where: Self.isMarked) {
             // « navigateuR » : un mot courant et une touche de trop.
@@ -117,9 +117,4 @@ struct LocalTermJudge {
 
     /// Fins de mots français, sans accents : « recliquer », « débuggé », « relancement ».
     private static let frenchEndings = ["er", "e", "es", "ee", "ees", "ez", "ent", "ant", "eur", "ment", "tion", "ir", "ait", "ais"]
-
-    private static let chatWords: Set<String> = [
-        "ptn", "pt1", "mdr", "ptdr", "lol", "wtf", "ntm", "tg", "fdp", "svp", "stp", "jpp", "osef", "bref", "wesh", "wsh", "frr", "frero", "frerot",
-        "slt", "cc", "bjr", "pcq", "pck", "psk", "tkt", "omg", "lmao", "btw", "idk", "imo", "asap", "ok", "okay",
-    ]
 }

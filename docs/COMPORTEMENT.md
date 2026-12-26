@@ -229,6 +229,8 @@ La relecture met au propre un texte déjà transcrit. Seul du texte est envoyé,
 - La relecture commence pendant les pauses, pour que le texte soit prêt à l'arrêt.
 - Une réponse préparée ne sert que si le texte final a les mêmes mots, les mêmes questions et la même fin.
 - Une longue dictée est relue phrase par phrase dès 25 mots.
+- Cinq mots au plus, déjà propres (« Merci beaucoup. ») : ce Mac finit le texte seul, sans attendre le service. Un nombre, une
+  hésitation, un mot inconnu, une tournure à reprendre ou le ton Soigné font relire comme d'habitude.
 - Un effacement, une liste, un changement de langue ou un refus du garde-fou fait relire le texte entier en une fois.
 
 ### Ce que le service voit
@@ -478,6 +480,8 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Rien n'est appris après la réécriture d'une sélection.
 - Trois mots au plus par dictée.
 - Avec la relecture active, son service juge le mot. Il reçoit la phrase dictée (600 caractères au plus) et la correction.
+- Un mot ajouté à côté d'un autre n'est pas une correction : « avant » → « avant mdr » n'apprend rien. Ceux que ce Mac avait
+  appris ainsi sont retirés au lancement.
 - Un mot encore en train d'être tapé au moment de l'envoi n'est pas appris : il faut l'avoir lu deux fois.
 - Avec la relecture coupée, ce Mac juge seul et rien ne part. Il ne garde que des noms, des marques, des sigles épelés et du
   jargon. Jamais un mot courant, un verbe du moment (« recliquer »), une durée ou un rang (« 10min », « 1er »), une abréviation
