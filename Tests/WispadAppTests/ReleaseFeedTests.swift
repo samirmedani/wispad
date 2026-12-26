@@ -8,7 +8,7 @@ import Testing
 /// personne. Faux serveur, aucun réseau.
 @MainActor @Suite(.serialized)
 struct ReleaseFeedTests {
-    private let suite = "wispad-versions-\(UUID().uuidString)"
+    private let suite = TestPreferences.suite("versions")
     private var defaults: UserDefaults { UserDefaults(suiteName: suite) ?? .standard }
     private let feed = ReleaseFeed(configuration: {
         let configuration = Network.configuration()

@@ -91,7 +91,7 @@ final class WelcomeFixture {
     /// Wispad quitté puis relancé : les réglages passent par leur vrai enregistrement et leur vraie relecture ; clés et
     /// autorisations restent celles de ce Mac.
     func relaunched() throws -> WelcomeFixture {
-        let suite = "wispad-welcome-relaunch-\(UUID().uuidString)"
+        let suite = TestPreferences.suite("welcome-relaunch")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         model.settings.save(to: defaults)

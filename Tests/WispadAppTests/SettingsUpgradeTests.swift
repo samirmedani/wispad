@@ -8,7 +8,7 @@ import Testing
 /// (valeurs retirées, champs manquants, champs en trop) lus sur des préférences temporaires, jamais les vraies.
 struct SettingsUpgradeTests {
     private struct Defaults {
-        let suite = "wispad-settings-\(UUID().uuidString)"
+        let suite = TestPreferences.suite("settings")
         let defaults: UserDefaults
 
         init() throws {
