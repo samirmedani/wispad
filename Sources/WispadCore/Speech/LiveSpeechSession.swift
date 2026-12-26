@@ -6,11 +6,14 @@ public struct StreamFinish: Equatable, Sendable {
     public var endingFinalized: Bool
     /// Fin couverte par les segments finaux (start + duration), si le serveur l'a donnée.
     public var coveredSeconds: Double?
+    /// Silences entre les phrases, quand le moteur les connaît (voix de ce Mac).
+    public var pauses: SpokenPauses?
 
-    public init(text: String, endingFinalized: Bool, coveredSeconds: Double? = nil) {
+    public init(text: String, endingFinalized: Bool, coveredSeconds: Double? = nil, pauses: SpokenPauses? = nil) {
         self.text = text
         self.endingFinalized = endingFinalized
         self.coveredSeconds = coveredSeconds
+        self.pauses = pauses
     }
 }
 

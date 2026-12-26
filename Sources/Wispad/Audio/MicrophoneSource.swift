@@ -57,13 +57,20 @@ final class HALMicrophone: MicrophoneSource, @unchecked Sendable {
         var opened: Opened?
     }
 
-    private struct Opened: @unchecked Sendable {
-        var device: AudioDeviceID
-        var procedure: AudioDeviceIOProcID
-        var tank: SampleTank
-        var signal: any DispatchSourceUserDataAdd
-        var watch: DeviceWatch
-        var sink: MicrophoneSink
+    /// Une classe, pas une structure : optimisée, la version installée ne rendait jamais la mémoire d'une structure sortie du
+    /// verrou, soit 0,4 Mo par dictée (constaté le 26 décembre 2026). Les tests, compilés sans optimisation, ne le voient pas.
+    private final class Opened: @unchecked Sendable {
+        let device: AudioDeviceID
+        let procedure: AudioDeviceIOProcID
+        let tank: SampleTank
+        let signal: any DispatchSourceUserDataAdd
+        let watch: DeviceWatch
+        let sink: MicrophoneSink
+
+        init(device: AudioDeviceID, procedure: @escaping AudioDeviceIOProcID, tank: SampleTank, signal: any DispatchSourceUserDataAdd,
+             watch: DeviceWatch, sink: MicrophoneSink) {
+            (self.device, self.procedure, self.tank, self.signal, self.watch, self.sink) = (device, procedure, tank, signal, watch, sink)
+        }
     }
 
     init(uid: String) {

@@ -59,12 +59,19 @@ public enum TechVocabulary {
     /// produit. Pour trier les mots corrigés à la main (`LocalTermJudge`) ; rien n'est envoyé à la reconnaissance.
     static let brands = [
         "Airtable", "Apple", "Arc", "Asana", "Atlas", "Bear", "Blender", "Bolt", "Brave", "Canva", "Chrome", "Claude", "Codex", "Copilot",
-        "Craft", "Cursor", "Discord", "Docker", "Drive", "Dropbox", "Edge", "Electron", "Excel", "Express", "Finder", "Flask", "Framer",
+        "Craft", "Cursor", "Discord", "Docker", "Drive", "Dropbox", "Edge", "Electron", "Excel", "Express", "Figma", "Final Cut", "Finder", "Flask", "Framer",
         "Gemini", "Ghost", "Gmail", "Grok", "Kafka", "Keynote", "Linear", "Loom", "Make", "Meet", "Messenger", "Meta", "Mistral", "Modal",
         "Notion", "Obsidian", "Opera", "Outlook", "Perplexity", "Pinterest", "Pixel", "Play", "Postman", "Prisma", "Python", "Railway",
         "Rails", "Raycast", "Reddit", "Redis", "Render", "Ruby", "Rust", "Safari", "Sentry", "Shortcuts", "Signal", "Sketch", "Slack",
         "Snowflake", "Spark", "Spotify", "Spring", "Square", "Stack", "Steam", "Stripe", "Swift", "Teams", "Telegram", "Terraform", "Things",
         "Threads", "Twitch", "Vault", "Warp", "Whisper", "Windows", "Word", "Zapier", "Zoom",
+    ]
+
+    /// Noms d'un seul bloc que la transcription coupe ou met en minuscules : « chat GPT » → « ChatGPT ». `PersonalTerms` les
+    /// recolle, sauf quand chaque morceau est un mot courant de la langue (« I phone him », « linked in the text »).
+    static let joined = [
+        "ChatGPT", "OpenAI", "YouTube", "LinkedIn", "WhatsApp", "TikTok", "Facebook", "Snapchat", "PayPal", "iPhone", "iPad", "iCloud", "iMessage",
+        "MacBook", "AirPods", "AirDrop", "FaceTime", "PowerPoint",
     ]
 
     /// Vocabulaire de la correction et du garde-fou : celui de la reconnaissance, puis le jargon de l'IA.

@@ -27,7 +27,7 @@ struct MicrophoneGroup: View {
                 }
             }
             if test.isRunning {
-                SettingLine { TestThread(test: test) }
+                SettingLine { InkThread(isOpen: test.isOpen, string: test.string).padding(.vertical, 2) }
             }
             SettingToggle(String(localized: "Réduire le bruit"), isolation, isOn: model.setting(\.voiceIsolation) { model.prepareVoiceIsolation() })
             SettingToggle(String(localized: "Couper le son du Mac"), String(localized: "La musique se tait pendant que tu parles, puis reprend."),
@@ -80,19 +80,19 @@ struct MicrophoneGroup: View {
     }
 }
 
-/// Le trait de la bulle, agité par ce micro.
-private struct TestThread: View {
+/// Le trait de la bulle, agité par un micro ouvert depuis les réglages.
+struct InkThread: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var test: MicrophoneTest
+    var isOpen: Bool
+    var string: (Date) -> VoiceString
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
-            VoiceThread(string: test.string(at: timeline.date), tone: test.isOpen ? .voice : .opening, reduceMotion: reduceMotion)
+            VoiceThread(string: string(timeline.date), tone: isOpen ? .voice : .opening, reduceMotion: reduceMotion)
         }
         .frame(height: 44)
         .frame(maxWidth: .infinity)
         .background(Capsule().fill(Palette.ink))
-        .padding(.vertical, 2)
         .accessibilityHidden(true)
     }
 }

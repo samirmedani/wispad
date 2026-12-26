@@ -38,8 +38,7 @@ L'app est signée et notarisée par Apple, et se met à jour en un clic. L'accue
 demande à macOS le droit d'écrire dans tes autres apps. macOS présente cette étape de façon inquiétante :
 [voici ce qu'elle veut dire](https://yatofix.com/wispad/installer).
 
-Il faut macOS 14 ou plus récent. Dicter sans connexion demande un Mac à puce Apple ; sur un Mac Intel, Wispad passe par un
-service en ligne, avec ta clé.
+Il faut un Mac à puce Apple (M1 ou plus récent) et macOS 14 ou plus récent.
 
 ## S'en servir
 
@@ -90,9 +89,8 @@ Un appui simple ne fait rien, exprès. La touche se change dans Réglages › Di
 | **Relecture par IA**, facultative | Ollama ou LM Studio | DeepSeek, OpenAI, xAI ou Anthropic |
 | **Prix** | Gratuit | Tu paies directement le fournisseur. Wispad ne prend rien. |
 
-La relecture ajoute ce que des règles ne savent pas faire : découper une longue dictée en paragraphes, mettre une
-énumération en liste, ou réécrire un texte sélectionné quand tu dis « rends-le plus court ». Seul le texte lui est envoyé,
-jamais ta voix.
+La relecture ajoute ce que des règles ne savent pas faire : reprendre une phrase mal partie, mettre une énumération en
+liste, ou réécrire un texte sélectionné quand tu dis « rends-le plus court ». Seul le texte lui est envoyé, jamais ta voix.
 
 ## Ce qu'il entend
 

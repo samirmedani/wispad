@@ -31,7 +31,10 @@ struct InterruptedDictationTests {
     }
 
     @Test func theNoteIsReadOnceAndExpires() throws {
-        let defaults = try #require(UserDefaults(suiteName: "wispad-interrompue-\(UUID().uuidString)"))
+        // Par un chemin : son fichier va dans le dossier temporaire, pas dans les préférences du Mac.
+        let suite = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-interrompue-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: suite + ".plist") }
+        let defaults = try #require(UserDefaults(suiteName: suite))
         let now = Date()
         let note = InterruptedDictation(path: "/tmp/fictif.wav", provider: "xai", model: "grok-voice-transcribe-2.0",
                                         appName: "Notes", bundleID: "com.apple.Notes", savedAt: now.addingTimeInterval(-60))

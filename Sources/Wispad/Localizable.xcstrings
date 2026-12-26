@@ -820,6 +820,16 @@
         }
       }
     },
+    "Adapter Wispad à ta voix": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit Wispad to your voice"
+          }
+        }
+      }
+    },
     "Adresse": {
       "localizations": {
         "en": {
@@ -1030,6 +1040,16 @@
         }
       }
     },
+    "Ajoutés à ton dictionnaire : %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added to your dictionary: %@."
+          }
+        }
+      }
+    },
     "Amélioré": {
       "localizations": {
         "en": {
@@ -1201,6 +1221,16 @@
         }
       }
     },
+    "Au travail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At work"
+          }
+        }
+      }
+    },
     "Aucun": {
       "localizations": {
         "en": {
@@ -1257,6 +1287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No words yet"
+          }
+        }
+      }
+    },
+    "Aucun mot raté deux fois : il n'y a rien à corriger.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No word was missed twice: there's nothing to correct."
           }
         }
       }
@@ -1327,12 +1367,12 @@
         }
       }
     },
-    "Aucune clé pour relire : ton texte est écrit comme tu l'as dit.": {
+    "Aucune clé pour relire : ton Mac met ton texte au propre sans IA.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No key for proofreading: your text is written as you said it."
+            "value": "No key for proofreading: your Mac tidies your text without AI."
           }
         }
       }
@@ -1738,18 +1778,18 @@
         }
       }
     },
-    "Ce Mac : Wispad %@, %@, %@. Voix : %@.": {
+    "Ce Mac : Wispad %@, %@. Voix : %@.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This Mac: Wispad %1$@, %2$@, %3$@. Voice: %4$@."
+            "value": "This Mac: Wispad %1$@, %2$@. Voice: %3$@."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "new",
-            "value": "Ce Mac : Wispad %1$@, %2$@, %3$@. Voix : %4$@."
+            "value": "Ce Mac : Wispad %1$@, %2$@. Voix : %3$@."
           }
         }
       }
@@ -1920,6 +1960,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The Mac's own (%@)"
+          }
+        }
+      }
+    },
+    "Ces mots seront rétablis dans tes prochaines dictées. Décoche ce que tu ne veux pas.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These words will be put right in your next dictations. Turn off any you don't want."
           }
         }
       }
@@ -2174,6 +2224,16 @@
         }
       }
     },
+    "Clique sur Lire, puis parle.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click Read, then speak."
+          }
+        }
+      }
+    },
     "Cloudflare R2 ou S3": {
       "localizations": {
         "en": {
@@ -2400,6 +2460,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Command"
+          }
+        }
+      }
+    },
+    "Comme à un ami": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Like to a friend"
           }
         }
       }
@@ -2840,6 +2910,16 @@
         }
       }
     },
+    "Côté informatique": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For tech talk"
+          }
+        }
+      }
+    },
     "D'ici là, tes dictées passent encore par %@.": {
       "localizations": {
         "en": {
@@ -2940,22 +3020,22 @@
         }
       }
     },
-    "Demande une puce Apple : ce Mac écrirait trop lentement.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Needs Apple silicon: this Mac would write too slowly."
-          }
-        }
-      }
-    },
     "Dernier passage %@.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Last sync %@."
+          }
+        }
+      }
+    },
+    "Des noms ou des mots que tu dis souvent ?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Any names or words you say often?"
           }
         }
       }
@@ -3426,6 +3506,16 @@
         }
       }
     },
+    "Encore une fois": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One more time"
+          }
+        }
+      }
+    },
     "Enquêter avec ton agent": {
       "localizations": {
         "en": {
@@ -3592,6 +3682,16 @@
         }
       }
     },
+    "Facultatif, séparés par des virgules. Les %lld premiers seront dans le texte à lire.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional, separated by commas. The first %lld will be in the text you read."
+          }
+        }
+      }
+    },
     "Fais-la glisser là où tu la veux. Un double clic la remet à sa place.": {
       "localizations": {
         "en": {
@@ -3718,6 +3818,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keep a copy of this link"
+          }
+        }
+      }
+    },
+    "Garder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep"
           }
         }
       }
@@ -4188,6 +4298,16 @@
         }
       }
     },
+    "J'ai fini": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I'm done"
+          }
+        }
+      }
+    },
     "J'écris.": {
       "localizations": {
         "en": {
@@ -4214,6 +4334,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "I dictate in"
+          }
+        }
+      }
+    },
+    "Je n'ai pas retrouvé ce texte. Relis-le en entier, un peu plus près du micro.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I couldn't match this text. Read all of it again, a little closer to the microphone."
           }
         }
       }
@@ -4334,6 +4464,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Listening didn't start"
+          }
+        }
+      }
+    },
+    "La lecture n'a pas pu être écrite. Recommence.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your reading couldn't be transcribed. Start again."
+          }
+        }
+      }
+    },
+    "Le micro ne s'ouvre pas. Une autre app l'occupe peut-être.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone won't open. Another app may be using it."
+          }
+        }
+      }
+    },
+    "Lis quelques phrases à voix haute, comme tu parles d'habitude. Wispad compare avec le texte et te montre les mots qu'il entend mal. Rien ne change sans ton accord.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read a few sentences aloud, the way you normally speak. Wispad compares them with the text and shows you the words it mishears. Nothing changes unless you agree."
           }
         }
       }
@@ -5693,18 +5853,12 @@
         }
       }
     },
-    "Moteur de voix : %@. Type de Mac : %@.": {
+    "Moteur de voix : %@.": {
       "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "new",
-            "value": "Moteur de voix : %1$@. Type de Mac : %2$@."
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice engine: %@. Type of Mac: %@."
+            "value": "Voice engine: %@."
           }
         }
       }
@@ -5755,6 +5909,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Never cover the field I'm typing in"
+          }
+        }
+      }
+    },
+    "Ne rien garder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep nothing"
           }
         }
       }
@@ -5946,6 +6110,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Or press Escape"
+          }
+        }
+      }
+    },
+    "Oublier cette correction": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget this correction"
           }
         }
       }
@@ -6280,6 +6454,16 @@
         }
       }
     },
+    "Passer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip"
+          }
+        }
+      }
+    },
     "Passer sur ce Mac": {
       "localizations": {
         "en": {
@@ -6500,12 +6684,12 @@
         }
       }
     },
-    "Prend la main si %@ ne répond pas. Sans lui, ton texte est écrit comme tu l'as dit.": {
+    "Prend la main si %@ ne répond pas. Sans lui, ton Mac met ton texte au propre sans IA.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Takes over if %@ isn't responding. Without it, your text is written as you said it."
+            "value": "Takes over if %@ isn't responding. Without it, your Mac tidies your text without AI."
           }
         }
       }
@@ -6830,6 +7014,16 @@
         }
       }
     },
+    "Refaire": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redo"
+          }
+        }
+      }
+    },
     "Referme la dictée": {
       "localizations": {
         "en": {
@@ -6990,12 +7184,12 @@
         }
       }
     },
-    "Retire les hésitations, reprend la ponctuation et les nombres. Seul le texte est envoyé, jamais ta voix.": {
+    "Une IA reprend tes phrases et leur ponctuation. Seul le texte est envoyé, jamais ta voix. Sans elle, ton Mac retire déjà les hésitations et écrit les nombres.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Removes hesitations, fixes punctuation and numbers. Only the text is sent, never your voice."
+            "value": "AI polishes your sentences and their punctuation. Only the text is sent, never your voice. Without it, your Mac already removes hesitations and writes numbers."
           }
         }
       }
@@ -8167,6 +8361,16 @@
         }
       }
     },
+    "Terminer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
     "Terminer et écrire": {
       "localizations": {
         "en": {
@@ -8267,6 +8471,16 @@
         }
       }
     },
+    "Tes mots à toi": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your own words"
+          }
+        }
+      }
+    },
     "Tes réglages de synchro étaient abîmés : vérifie-les. Une copie est gardée à côté.": {
       "localizations": {
         "en": {
@@ -8283,6 +8497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Your settings and your dictionary in one file. Never your dictations or your keys."
+          }
+        }
+      }
+    },
+    "Texte %lld sur %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text %1$lld of %2$lld"
           }
         }
       }
@@ -8687,12 +8911,12 @@
         }
       }
     },
-    "Traduire ou reformuler une sélection à la voix, et découper les longues dictées en paragraphes.": {
+    "Traduire ou reformuler une sélection à la voix.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Translate or rephrase a selection by voice, and break long dictations into paragraphs."
+            "value": "Translate or rephrase a selection by voice."
           }
         }
       }
@@ -8850,6 +9074,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "You have %@."
+          }
+        }
+      }
+    },
+    "Tu lis quelques phrases, et Wispad retient les mots qu'il entend mal. Deux minutes, tout reste sur ce Mac.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You read a few sentences, and Wispad remembers the words it mishears. Two minutes, and everything stays on this Mac."
           }
         }
       }
@@ -9085,6 +9319,16 @@
         }
       }
     },
+    "Un mot raté deux fois est un vrai défaut, pas un hasard.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A word missed twice is a real flaw, not bad luck."
+          }
+        }
+      }
+    },
     "Un prompt pour Claude Code ou Codex : il cherche la cause sur ce Mac et prépare le ticket avec toi.": {
       "localizations": {
         "en": {
@@ -9101,6 +9345,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "A prompt for Claude Code or Codex: it installs Wispad on the other device and applies your configuration."
+          }
+        }
+      }
+    },
+    "Un prénom, un outil, une marque": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A first name, a tool, a brand"
           }
         }
       }
@@ -9235,6 +9489,16 @@
         }
       }
     },
+    "Une longue dictée passe à la ligne quand tu marques une vraie pause ou que tu changes de sujet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A long dictation starts a new paragraph when you really pause or change subject."
+          }
+        }
+      }
+    },
     "Une version plus récente corrige peut-être déjà le problème : %@": {
       "localizations": {
         "en": {
@@ -9337,6 +9601,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Previous versions are unavailable right now: check your connection."
+          }
+        }
+      }
+    },
+    "Voilà ce que Wispad a appris": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Here's what Wispad learned"
           }
         }
       }
@@ -9567,6 +9841,16 @@
         }
       }
     },
+    "Wispad a aussi confondu de vrais mots : %@. Il n'y touche pas, car il les changerait partout. La relecture, elle, regarde la phrase.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad also mixed up real words: %@. It leaves them alone, because it would change them everywhere. Proofreading looks at the whole sentence."
+          }
+        }
+      }
+    },
     "Wispad a besoin de toi": {
       "localizations": {
         "en": {
@@ -9607,12 +9891,32 @@
         }
       }
     },
+    "Wispad compare…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad is comparing…"
+          }
+        }
+      }
+    },
     "Wispad est introuvable dans le disque de la mise à jour : rien n'a été installé.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Wispad wasn't found in the update disk image: nothing was installed."
+          }
+        }
+      }
+    },
+    "Wispad est occupé. Réessaie dans un instant.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad is busy. Try again in a moment."
           }
         }
       }
@@ -9833,6 +10137,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wispad closed during a dictation: it is waiting for you in History."
+          }
+        }
+      }
+    },
+    "Wispad t'entend bien": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad hears you well"
           }
         }
       }
@@ -10539,6 +10853,16 @@
         }
       }
     },
+    "« %@ » devient « %@ »": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” becomes “%2$@”"
+          }
+        }
+      }
+    },
     "« %@ » garde le clavier pour lui": {
       "localizations": {
         "en": {
@@ -10571,6 +10895,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@” is already there."
+          }
+        }
+      }
+    },
+    "« %@ » écrit « %@ »": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” written as “%2$@”"
           }
         }
       }

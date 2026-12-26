@@ -7,16 +7,13 @@ import Testing
 struct ExternalDataCrashTests {
     // MARK: Nombres dits démesurés
 
-    /// « cent » dix fois de suite, dit ou mal transcrit, dépassait `Int.max` : la fin de la dictée arrêtait l'app.
+    /// « cent » dix fois de suite, dit ou mal transcrit, dépassait `Int.max` et la fin de la dictée arrêtait l'app : chacun est un nombre.
     @Test func repeatedHundredsStopBeforeOverflowing() {
-        let hundreds = Array(repeating: "cent", count: 10)
-        let parsed = SpokenNumbers.parse(hundreds, from: 0)
-        #expect(parsed?.value == 1_000_000_000_000_000_000)
-        #expect(parsed?.next == 9)
-        #expect(SpokenNumbers.spell(hundreds) == ["1000000000000000000", "100"])
-        #expect(SpokenNumbers.spell(Array(repeating: "hundred", count: 12)) == ["1000000000000000000", "1000000"])
-        // « mille » qui ferait déborder le total : le nombre s'arrête juste avant lui.
-        #expect(SpokenNumbers.parse(Array(repeating: "cent", count: 9) + ["mille"], from: 0)?.next == 9)
+        #expect(SpokenNumbers.parse(Array(repeating: "cent", count: 10), from: 0)?.value == 100)
+        #expect(SpokenNumbers.spell(Array(repeating: "cent", count: 10)) == Array(repeating: "100", count: 10))
+        #expect(SpokenNumbers.spell(Array(repeating: "hundred", count: 12)) == Array(repeating: "100", count: 12))
+        #expect(SpokenNumbers.spell(Array(repeating: "mille", count: 30)) == Array(repeating: "1000", count: 30))
+        #expect(SpokenNumbers.spell(Array(repeating: "cent", count: 9) + ["mille"]) == Array(repeating: "100", count: 8) + ["100000"])
     }
 
     @Test func ordinarySpokenNumbersKeepTheirValue() {

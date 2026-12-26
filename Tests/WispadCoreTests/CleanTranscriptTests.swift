@@ -42,4 +42,28 @@ struct CleanTranscriptTests {
         #expect(doubt(text) { $0.textBeforeCursor = "Bonjour Claire.\n" } == nil)
         #expect(doubt(Array(repeating: "Je range la cabane avec Claire", count: 5).joined(separator: " ") + ".") == .length)
     }
+
+    private func needsNoModel(_ text: String, known: Bool = true, _ change: (inout CorrectionRequest) -> Void = { _ in }) -> Bool {
+        var request = CorrectionRequest(transcript: text, language: .french)
+        change(&request)
+        return CleanTranscript.needsNoModel(text, request: request) { known || $0 != "grelinette" }
+    }
+
+    /// Une réponse de quelques mots, déjà propre, n'attend pas le modèle.
+    @Test func aVeryShortCleanDictationSkipsTheModel() {
+        for text in ["Oui.", "Merci beaucoup.", "Oui, vas-y.", "Tu arrives ce soir ?", "Je range la cabane."] {
+            #expect(needsNoModel(text), "\(text)")
+            #expect(needsNoModel(text) { $0.tone = .casual }, "\(text)")
+        }
+    }
+
+    @Test func anythingToFixStillCallsTheModel() {
+        for text in ["Je range la cabane demain matin.", "Faut partir.", "Je sais pas.", "Rappelle dans trois jours.", "Il a dit bonjour.", "bonjour", "Euh, oui."] {
+            #expect(!needsNoModel(text), "\(text)")
+        }
+        #expect(!needsNoModel("Range la grelinette.", known: false))
+        #expect(!needsNoModel("Merci beaucoup.") { $0.tone = .polished })
+        #expect(!needsNoModel("Merci beaucoup.") { $0.commandSelection = "Un texte choisi." })
+        #expect(!needsNoModel("La cabane.") { $0.localDivergences = [LocalDivergence(heard: "la cabane", local: "la cabine")] })
+    }
 }

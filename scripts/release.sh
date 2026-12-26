@@ -7,7 +7,7 @@
 #
 # Étapes :
 #   1. contrôles avant de commencer : commit de main, dont la vérification GitHub est verte, version plus récente ;
-#   2. build Release universel (arm64 + x86_64), sans outil de développement, avec ses ressources ;
+#   2. build Release pour puce Apple (arm64), sans outil de développement, avec ses ressources ;
 #   3. allègement : les symboles quittent l'app et le moteur de voix pour build/symboles (voir plus bas) ;
 #   4. clé Info.plist WispadRelease (vrai) : l'app se sait release, compare sa version aux releases et se met à jour
 #      en un clic ; sans elle (build depuis les sources), elle affiche son retard sur main ;
@@ -97,24 +97,24 @@ out=build/release
 rm -rf "$out"
 mkdir -p "$out"
 
-step "Build Release universel"
+step "Build Release (puce Apple)"
 xcodegen generate --quiet
 # Signature locale pendant le build (Signing.local.xcconfig ignoré) : la vraie signature vient juste après.
 xcodebuild -project Wispad.xcodeproj -scheme Wispad -configuration Release -destination 'generic/platform=macOS' \
-  -derivedDataPath "$out/DerivedData" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+  -derivedDataPath "$out/DerivedData" ARCHS=arm64 \
   CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
 products="$out/DerivedData/Build/Products/Release"
 app="$out/Wispad.app"
 ditto "$products/Wispad.app" "$app"
 archs=$(lipo -archs "$app/Contents/MacOS/Wispad")
-[[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || fail "binaire non universel ($archs)."
+[[ "$archs" == arm64 ]] || fail "binaire inattendu, arm64 seul attendu ($archs)."
 plist="$app/Contents/Info.plist"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" == "$version" ]] \
   || fail "la version de l'app n'est pas $version."
 # Étiquette du disque sur GitHub, que l'app lit (MacRequirement) pour ne proposer que ce que le Mac sait ouvrir.
 minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist")
 [[ "$minimum" =~ '^[0-9]+(\.[0-9]+){0,2}$' ]] || fail "LSMinimumSystemVersion illisible : « $minimum »."
-label="Wispad.dmg (macOS $minimum ou plus récent, ${archs// / et })"
+label="Wispad.dmg (macOS $minimum ou plus récent, $archs)"
 require_no_development_tools "$app/Contents/MacOS/Wispad"
 require_app_resources "$app"
 

@@ -48,6 +48,7 @@ private final class OfflineFixture {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-offline-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var deps = AppDependencies()
+        deps.skipsModelWhenReady = false
         deps.copyText = { _ in }
         deps.loadKey = { "fixture-" + $0 }
         deps.saveKey = { _, _ in true }

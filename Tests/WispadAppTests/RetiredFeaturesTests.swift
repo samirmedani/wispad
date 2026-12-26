@@ -25,7 +25,7 @@ struct RetiredFeaturesTests {
     }
 
     @Test func theNoteLeftByAnOlderUpdateIsForgotten() throws {
-        let name = "wispad.retired.\(UUID().uuidString)"
+        let name = TestPreferences.suite("retired")
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         defaults.set(["version": "1.0"], forKey: RetiredFeatures.updateNoteKey)

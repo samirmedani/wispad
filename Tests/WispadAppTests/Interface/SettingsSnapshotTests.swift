@@ -162,7 +162,7 @@ struct SettingsSnapshotTests {
 
     /// Wispad 1.0, face à cette dernière version publiée.
     private static func status(latest: String) -> BuildStatus {
-        let status = BuildStatus(info: ["CFBundleShortVersionString": "1.0.0", "WispadRelease": true], defaults: UserDefaults(suiteName: "wispad.apercu.\(UUID().uuidString)")!)
+        let status = BuildStatus(info: ["CFBundleShortVersionString": "1.0.0", "WispadRelease": true], defaults: UserDefaults(suiteName: TestPreferences.suite("apercu"))!)
         let release = releases.first { $0.version == SemanticVersion(latest) } ?? releases[0]
         status.fetchLatest = { .release(release) }
         status.fetchHistory = { nil }

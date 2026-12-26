@@ -12,7 +12,7 @@ BUILT="build/DerivedData/Build/Products/Release/Wispad.app"
 
 xcodegen generate
 xcodebuild -project Wispad.xcodeproj -scheme Wispad -configuration Release \
-    -destination 'platform=macOS' -derivedDataPath build/DerivedData build
+    -destination 'platform=macOS' -derivedDataPath build/DerivedData ARCHS=arm64 build
 
 # Copie complète et signée à côté d'abord : si l'une ou l'autre échoue, l'app installée reste intacte.
 STAGED="${DEST%.app}.nouveau.app"

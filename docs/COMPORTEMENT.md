@@ -102,6 +102,8 @@ Sommaire : [Raccourci](#raccourci) · [Dictée](#dictée) · [Bulle](#bulle) · 
 - En mains libres, la bulle s'élargit : annuler, trait, temps, terminer.
 - « Réduire les animations » de macOS est respecté.
 - La bulle ne prend jamais le premier plan ni le clavier.
+- Elle suit d'une app en plein écran à l'autre, même en pleine dictée. Si macOS la laisse sur un autre bureau, Wispad la
+  recrée, puis réessaie tant qu'elle n'est pas visible.
 
 ### Messages
 
@@ -128,7 +130,7 @@ Sommaire : [Raccourci](#raccourci) · [Dictée](#dictée) · [Bulle](#bulle) · 
 
 ### Sur ce Mac
 
-- C'est le choix d'une nouvelle installation sur un Mac à puce Apple. Un Mac Intel transcrit en ligne.
+- C'est le choix d'une nouvelle installation. Wispad demande une puce Apple : un Mac Intel garde la 1.0.1.
 - **Dans ce mode, la voix ne part jamais en ligne**, même en cas d'échec : ni secours, ni contrôle, ni seconde écoute
   en ligne.
 - Le secours de la voix, facultatif, n'appartient qu'au mode en ligne. Le changer ne fait jamais sortir une voix de ce mode.
@@ -139,6 +141,18 @@ Sommaire : [Raccourci](#raccourci) · [Dictée](#dictée) · [Bulle](#bulle) · 
 - Un ancien modèle n'est effacé qu'après une vraie transcription réussie du nouveau.
 - Le modèle s'ouvre à l'appui du raccourci et se referme après 90 secondes sans dictée, ou si la mémoire manque.
 - Un échec garde l'enregistrement et propose « Retranscrire ».
+
+### Adapter Wispad à une voix
+
+- Facultatif : Réglages › Moteurs, et un lien à la fin de l'accueil. Seulement quand la voix reste sur ce Mac, en français ou
+  en anglais.
+- La personne lit trois petits textes, plus un avec ses propres mots (six au plus, repris du dictionnaire). Chacun peut être passé.
+- Wispad compare ce qu'il a écrit au texte attendu, sans IA ni réseau. L'enregistrement est effacé aussitôt.
+- Les phrases où un mot est raté se relisent une fois. Un mot raté deux fois devient une correction ; une seule fois, rien.
+- Seul un mot qui n'existe ni en français ni en anglais se corrige (« versel » → « Vercel »). « danger » entendu pour « banger »
+  est signalé, jamais remplacé.
+- Rien ne change avant « Garder ». Chaque correction s'oublie d'un clic, et reste sur ce Mac : ni export, ni synchro.
+- Une correction s'applique à toutes les dictées, avant la relecture. Elle ne touche ni adresse, ni chemin, ni nom de fichier.
 
 ### Téléchargement du modèle
 
@@ -215,6 +229,8 @@ La relecture met au propre un texte déjà transcrit. Seul du texte est envoyé,
 - La relecture commence pendant les pauses, pour que le texte soit prêt à l'arrêt.
 - Une réponse préparée ne sert que si le texte final a les mêmes mots, les mêmes questions et la même fin.
 - Une longue dictée est relue phrase par phrase dès 25 mots.
+- Cinq mots au plus, déjà propres (« Merci beaucoup. ») : ce Mac finit le texte seul, sans attendre le service. Un nombre, une
+  hésitation, un mot inconnu, une tournure à reprendre ou le ton Soigné font relire comme d'habitude.
 - Un effacement, une liste, un changement de langue ou un refus du garde-fou fait relire le texte entier en une fois.
 
 ### Ce que le service voit
@@ -259,15 +275,43 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 ### Finitions sans modèle
 
-- Elles passent toujours, avec ou sans relecture. Les repasser sur un texte fini ne change rien.
-- Sans relecture : hésitations et répétitions retirées, adresses épelées réunies, ponctuation dictée, reprises, mots du
+- Relecture coupée dans Réglages : les mots dits restent. Seuls partent les « euh » ; la ponctuation et le code dictés, les
+  adresses épelées, les nombres, les dates et les paragraphes prennent leur forme, et un mot du dictionnaire dit lettre pour lettre
+  prend la sienne. Ni « ne » ni « il » ajouté, ni reprise ou répétition retirée, ni mot remplacé par un autre qui sonne
+  pareil, ni liste devinée, quel que soit le ton.
+- Relecture active, sans clé ou en panne : toutes les finitions passent. Les repasser sur un texte fini ne change rien.
+- Relecture voulue mais sans réponse, ou sans clé : hésitations et répétitions retirées, adresses épelées réunies, ponctuation dictée, reprises, mots du
   dictionnaire, dates, nombres, listes évidentes.
+- Sans relecture, un mot familier mal entendu d'une voyelle est rétabli (« géga » → « giga »), s'il n'existe ni en français ni
+  en anglais. Un nom, une adresse ou un mot du dictionnaire ne change pas.
 - Après une relecture, seuls les formats, la grammaire et les redites sont repris.
 - Au ton Détendu, un « il » ou un « ne » ajouté par la relecture repart : « y a », « faut », « je vais pas », « c'est pas »
   restent comme ils ont été entendus.
+- Signes dits par leur nom : « emoji cœur », « hashtag dictée », « arobase nom », « et cetera », « trait d'union », crochets et
+  accolades. Avec un article (« un emoji cœur »), la phrase en parle et les mots restent.
 - « Deux ou trois » reste en lettres devant un mot courant, si les petits nombres s'écrivent en lettres.
-- Quatre mots ou plus redits aussitôt, d'un trait ou après « et », ne s'écrivent qu'une fois. Une redite après une virgule
-  ou un point, ou qui contient un nombre, reste.
+- Quatre mots ou plus redits aussitôt, d'un trait ou après « et », ne s'écrivent qu'une fois. Une redite après un point, ou
+  qui contient un nombre, reste.
+- Un début de phrase repris après une virgule ne s'écrit qu'une fois s'il attendait sa suite : « on devrait, on devrait
+  partir » donne « on devrait partir ». « Si c'est demain, c'est demain » et « je veux, je veux pas » restent.
+- Un « euh » écrit « E. » ou « , eux, » s'en va, avec la virgule qu'il laisse devant « que ». Une initiale (« E. Martin ») et un
+  vrai « eux » restent.
+- « Deux points » entre deux pauses, ou après « objet », « titre », « suivants »…, s'écrit « : ». Un score ou un compte reste.
+- Un mot de ponctuation dont la phrase parle reste un mot : « le point important », « deux points d'eau », « une virgule en
+  trop ». « À la ligne, tiret, … » ouvre une ligne de liste.
+- Code dit à voix haute : « user underscore id », « tiret tiret force », « git commit tiret m », « feature slash login »,
+  « dièse FF00AA », « localhost deux points 3000 », « slash etc slash hosts », « point env ». Il faut un mot de code ou de
+  chemin à côté : « jour slash nuit » et « un tiret bas » restent.
+- Sujet oublié : « demain y a pas école », « parce que y a », « ce soir faut partir » reçoivent « il » (« parce qu'il y a »). Pas
+  quand quelqu'un a le verbe (« Paul y a pas pensé »).
+- « Plus rien », « plus personne », « plus jamais », « il reste plus que » reçoivent leur « ne ». Pas un « jamais » de comparaison (« le
+  meilleur que j'ai jamais vu »), ni une réponse citée (« il me dit pas de problème »), ni une annonce (« cherche personne de
+  confiance »).
+- Un mot dit deux fois par hésitation ne s'écrit qu'une fois. Dit trois fois, il insiste et reste (« merci merci merci »).
+- Un point tombé après « pour », « à la », « de »… pendant une hésitation s'en va, et la phrase continue.
+- « Lundi, ou plutôt mardi ? » : une question garde les deux choix.
+- Avec la relecture, le garde-fou lit d'abord le code, les « euh » et les formes orales comme ces règles : il ne remet pas les
+  mots dits à la place de « --no-edit ».
 - Les douze autres langues : espaces, hésitations propres à la langue, mots du dictionnaire, majuscule de début. Ni nombre,
   ni date, ni liste.
 - Une dictée faite d'une seule hésitation est gardée : c'était peut-être un vrai mot.
@@ -280,6 +324,9 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
   aucun mot d'aide : seules la relecture et les finitions s'en servent.
 - « FreeJS » et « Free.js » deviennent « Three.js ». « Free JS » aussi quand la dictée parle de code, et « Three Jews » quand sa
   phrase nomme un outil du web. « free » et « Jews » ne changent jamais ailleurs.
+- Un nom coupé en deux se recolle : « chat GPT », « type script », « you tube », « i phone ». Pas quand la phrase dit autre
+  chose : « un fichier de type script », « I phone him ».
+- « trois double v point exemple point fr » s'écrit « www.exemple.fr ».
 
 ### Consigne sur une sélection
 
@@ -294,7 +341,16 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 - Commandes dictées : « à la ligne », « nouveau paragraphe », « première puce », « fin de liste », et leurs équivalents
   anglais.
-- Une dictée longue est découpée en paragraphes à partir de 40 mots.
+- Avec la relecture, une dictée est découpée en paragraphes à partir de 40 mots, à chaque changement de sujet.
+- Sans relecture, à partir de 60 mots, entre deux phrases seulement : après un silence d'une seconde et demie, bien plus long
+  que les autres, ou devant l'annonce d'un autre sujet (« Sinon », « Dernière chose », « Passons à »). Au-delà d'une centaine
+  de mots, le bloc est coupé au meilleur endroit.
+- Même après un long silence, restent ensemble : une question et sa réponse, une annonce et ce qu'elle annonce (« La raison est
+  la suivante. »), une phrase qui reprend la précédente (« C'est… », « Pourtant… », « Sinon, ils… »), une suite d'idées
+  parallèles (« Un portrait… Une enquête… »). « Bon. » va avec ce qui le suit.
+- Une formule de fin (« Cordialement, … ») a sa propre ligne.
+- Les silences ne sont connus qu'avec la voix de ce Mac. Ils ne sont ni enregistrés, ni envoyés.
+- « À la ligne » dit deux fois laisse une ligne vide.
 - Sans annonce, une liste demande au moins trois éléments parallèles et la relecture.
 
 ### Dates et heures
@@ -309,7 +365,21 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 ### Nombres, montants et unités
 
-- De zéro à dix, un nombre s'écrit en lettres selon la phrase, ou toujours en chiffres, au choix.
+- De zéro à dix, un nombre s'écrit en lettres selon la phrase, ou toujours en chiffres, au choix. Au-delà, en chiffres, même
+  en début de phrase.
+- Toujours en chiffres, même petits : durée en heures ou minutes, âge, prix, mesure, fourchette avec son unité, jour du mois
+  (« le 3 »), numéro après son nom (« page 3 », « ticket 3 », « AF 1203 »), numéro de rue. « Deux secondes » reste.
+- « Deux heures et demie » s'écrit « 2h30 », durée ou heure. « Une heure et demie de route » reste en lettres.
+- « Quinze sur vingt » après une note devient « 15/20 », « trois à un » après « gagné » ou « perdu » devient « 3-1 ». Un calcul
+  s'écrit avec ses signes s'il a son résultat ou si on le demande (« combien font »).
+- Un ordre de grandeur s'écrit en fourchette : « dix quinze minutes » devient « 10-15 minutes ». « Un à 35 € » reste un article et
+  son prix.
+- « trois mètres par quatre » devient « 3 × 4 m », « mille neuf cent vingt par mille quatre-vingts » devient « 1920 × 1080 ».
+- Un rang au-delà de dix s'abrège (« 15e »), un siècle et un roi connu prennent leur chiffre romain (« XXIe siècle »,
+  « Louis XIV »), un arrondissement s'écrit « 5e ». « 3ème » devient « 3e ».
+- Un nom suivi de son numéro le prend en chiffres : « iPhone 15 », « PS5 », « GPT-5 », « A4 », « 5G ».
+- Les expressions restent : « mille mercis », « trente-six fois », « jamais deux sans trois », « les cent pas ».
+- Après une relecture, un nombre resté en lettres suit les mêmes règles.
 - Les unités s'écrivent en symbole ou en lettres, avec une espace insécable devant le symbole.
 - Le séparateur des milliers suit la langue, ou le choix de la personne.
 - Un téléphone français est groupé par paires.
@@ -410,7 +480,12 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 - Rien n'est appris après la réécriture d'une sélection.
 - Trois mots au plus par dictée.
 - Avec la relecture active, son service juge le mot. Il reçoit la phrase dictée (600 caractères au plus) et la correction.
-- Avec la relecture coupée, ce Mac juge seul et rien ne part. Dans le doute, il n'apprend pas.
+- Un mot ajouté à côté d'un autre n'est pas une correction : « avant » → « avant mdr » n'apprend rien. Ceux que ce Mac avait
+  appris ainsi sont retirés au lancement.
+- Un mot encore en train d'être tapé au moment de l'envoi n'est pas appris : il faut l'avoir lu deux fois.
+- Avec la relecture coupée, ce Mac juge seul et rien ne part. Il ne garde que des noms, des marques, des sigles épelés et du
+  jargon. Jamais un mot courant, un verbe du moment (« recliquer »), une durée ou un rang (« 10min », « 1er »), une abréviation
+  de message (« ptn ») ni une faute de frappe. Dans le doute, il n'apprend pas.
 - Un mot refusé (« Retirer » dans la bulle, « Non » dans la liste) n'est plus appris ni proposé.
 - L'apprentissage se coupe dans les réglages.
 
@@ -540,7 +615,7 @@ Le coffre est une commande, choisie dans les préférences de `com.yatofix.wispa
 
 ### Base des dictées
 
-- Une copie saine est faite avant chaque évolution, chaque semaine, et après une suppression.
+- Une copie saine est faite avant chaque évolution, chaque jour, et après une suppression.
 - Une base abîmée est réparée, complétée par la copie, et l'original gardé 30 jours. La bulle le dit.
 - Les notes de réunion des anciennes versions sont rendues une fois en Markdown, dans le dossier « Notes de réunion ».
 

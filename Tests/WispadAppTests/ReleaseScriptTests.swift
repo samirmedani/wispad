@@ -18,7 +18,7 @@ struct ReleaseScriptTests {
         let script = try readScript()
         #expect(script.contains("Add :\(BuildKind.infoKey) bool true"))
         #expect(script.contains(ReleaseCheck.diskImageName))
-        #expect(script.contains(#"ARCHS="arm64 x86_64""#))
+        #expect(script.contains(#"ARCHS=arm64"#))
         // Les builds de tous les jours n'ont pas la clé.
         for other in ["scripts/install.sh", "scripts/build.sh", "scripts/build-commit.sh", "project.yml", "Sources/Wispad/Info.plist"] {
             let text = try String(contentsOf: Self.root.appendingPathComponent(other), encoding: .utf8)
@@ -42,9 +42,9 @@ struct ReleaseScriptTests {
         let line = try #require(script.split(separator: "\n").first { $0.hasPrefix("label=\"") })
         let label = line.dropFirst("label=\"".count).dropLast()
             .replacingOccurrences(of: "$minimum", with: "14.0")
-            .replacingOccurrences(of: "${archs// / et }", with: "x86_64 et arm64")
+            .replacingOccurrences(of: "$archs", with: "arm64")
         #expect(!label.contains("$"))
-        #expect(MacRequirement(label: label) == MacRequirement(system: MacOSVersion(major: 14), processors: [.appleSilicon, .intel]))
+        #expect(MacRequirement(label: label) == MacRequirement(system: MacOSVersion(major: 14), processors: [.appleSilicon]))
         #expect(script.contains(#"gh release create "$tag" "$dmg#$label""#))
     }
 

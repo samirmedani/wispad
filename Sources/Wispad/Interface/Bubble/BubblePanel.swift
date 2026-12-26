@@ -28,8 +28,13 @@ final class OverlayController {
     private var dockCache: (frame: CGRect, shown: Bool, generation: Int, at: Date)?
     /// Avance à chaque changement d'espace (bureau, app en plein écran).
     private(set) var spaceGeneration = 0
-    /// Un seul remplacement par espace visité : pas de boucle si un espace refuse aussi le panneau neuf.
-    private var replacedGeneration: Int?
+    /// Remplacements de suite sans que la bulle ait été revue dans l'espace actif, et moment du prochain essai : pas de
+    /// boucle si un espace refuse aussi le panneau neuf, mais jamais d'abandon. macOS n'annonce pas tous les changements
+    /// d'espace (app qui quitte puis reprend le plein écran) : les compter ne suffit pas.
+    private var refusedReplacements = 0
+    private var nextReplacement = Date.distantPast
+    /// Horloge des essais, remplaçable dans les tests.
+    var now: @MainActor () -> Date = { Date() }
     private var spaceReplacements = 0
     /// Faux dans les tests : la bulle suit les phases sans mettre de fenêtre à l'écran.
     var displaysPanel = true
@@ -85,6 +90,7 @@ final class OverlayController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.spaceGeneration += 1
+                self.allowReplacement()
                 self.dockCache = nil
                 // Changement d'espace pendant une dictée : la bulle suit sans attendre la surveillance.
                 self.restoreVisibilityIfNeeded()
@@ -228,6 +234,7 @@ final class OverlayController {
         // bulle était sur un écran débranché. Sans aucun écran, rien à restaurer.
         let onScreen = !OverlayGeometry.isLost(bubbleFrame(in: panel), among: screens())
         let onActiveSpace = isOnActiveSpace(panel)
+        if onActiveSpace { allowReplacement() }
         guard !panel.isVisible || !onActiveSpace || !onScreen || panel.alphaValue == 0 else { return }
         visibilityRecoveries += 1
         Self.log.notice("Restauration de la bulle : visible=\(panel.isVisible) espaceActif=\(onActiveSpace) surEcran=\(onScreen)")
@@ -278,10 +285,17 @@ final class OverlayController {
     /// (journal du 4 octobre 2026 : espaceActif=false pendant toute la dictée). Ni orderFront, ni un
     /// retrait suivi d'un nouvel affichage, ni un changement de collectionBehavior ne l'y ajoutent ;
     /// un panneau neuf rejoint l'espace actif dès son premier affichage. Le contenu SwiftUI le suit.
+    /// Premier essai immédiat, puis après 1, 2, 4 et 8 s tant que la bulle reste hors de l'espace actif.
     @discardableResult
     func replacePanelIfOffActiveSpace() -> Bool {
-        guard let old = panel, let content, !isOnActiveSpace(old), replacedGeneration != spaceGeneration else { return false }
-        replacedGeneration = spaceGeneration
+        guard let old = panel, let content else { return false }
+        guard !isOnActiveSpace(old) else {
+            allowReplacement()
+            return false
+        }
+        guard now() >= nextReplacement else { return false }
+        nextReplacement = now().addingTimeInterval(pow(2, Double(min(refusedReplacements, 3))))
+        refusedReplacements += 1
         spaceReplacements += 1
         let replacement = Self.makePanel()
         replacement.setFrame(old.frame, display: false)
@@ -297,6 +311,12 @@ final class OverlayController {
             replacement.orderFrontRegardless()
         }
         return true
+    }
+
+    /// Bulle revue dans l'espace actif, ou nouvel espace : le prochain remplacement est immédiat.
+    private func allowReplacement() {
+        refusedReplacements = 0
+        nextReplacement = .distantPast
     }
 
     private var reduceMotion: Bool {

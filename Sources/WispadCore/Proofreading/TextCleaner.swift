@@ -62,11 +62,9 @@ public enum TextCleaner {
                                    transport: transport, streamTransport: streamTransport)
         }
         let original = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Correction coupée dans Réglages : le texte dit, seulement mis en page.
-        guard enabled, !original.isEmpty else {
-            return CleanupOutcome(text: request.structureDictation && CorrectionPrompt.language(for: request).hasGrammar
-                ? DictationStructure.format(original) : original)
-        }
+        guard !original.isEmpty else { return CleanupOutcome(text: original) }
+        // Relecture coupée dans Réglages : les mots dits, et rien à signaler.
+        guard enabled else { return CleanupOutcome(text: asSaid(original, request: request)) }
         let requests = RequestLog()
         // Une longue dictée demande plus de jetons et plus de temps : la correction ne doit jamais la couper.
         let answer = await ask(request, bytes: original.utf8.count, speech: speech, maxTokens: max(400, original.count / 2),
@@ -116,7 +114,17 @@ public enum TextCleaner {
     /// finitions faites sur ce Mac.
     public static func withoutCorrection(_ transcript: String, request: CorrectionRequest) -> CleanupOutcome {
         let original = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        return CleanupOutcome(text: finish(original, from: .transcript, transcript: original, request: request), uncorrected: true)
+        let finished = finish(original, from: .transcript, transcript: original, request: request)
+        var request = request
+        request.transcript = original
+        return CleanupOutcome(text: SpokenParagraphs.apply(finished, request: request), uncorrected: true)
+    }
+
+    /// Relecture coupée : les mots dits, seulement mis en forme (`LocalFinish.keepingWords`) et en paragraphes.
+    public static func asSaid(_ transcript: String, request: CorrectionRequest) -> String {
+        var request = request
+        request.transcript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SpokenParagraphs.apply(LocalFinish.keepingWords(request.transcript, request: request), request: request)
     }
 
     /// Finitions faites sur ce Mac, sans requête (`LocalFinish`).

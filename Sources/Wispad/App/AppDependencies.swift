@@ -160,6 +160,8 @@ struct AppDependencies {
     /// Elle reste en mémoire le temps de la correction : jamais journalisée ni enregistrée.
     var readWindow: (pid_t) async -> String? = { pid in await WindowTextProbe.context(pid: pid) }
     var makeCapture: () -> any AudioRecording = { AudioCapture.shared }
+    /// Micro d'une lecture (`VoiceFitting`), à part de celui des dictées.
+    var makeReadingCapture: () -> any AudioRecording = { AudioCapture() }
     /// Le moteur de voix de ce Mac, qui range ses modèles dans ce dossier.
     var makeVoice: (URL) -> VoiceEngine = { VoiceEngine(directory: $0) }
     /// CoreAudio est resté bloqué dans Wispad : la dictée suivante n'aurait pas de micro non plus.
@@ -175,6 +177,9 @@ struct AppDependencies {
     var clean: (String, CorrectionRequest, SpeechRequest, Bool) async -> CleanupOutcome = {
         await TextCleaner.clean(transcript: $0, request: $1, speech: $2, enabled: $3)
     }
+    /// Dictée très courte et déjà propre (`CleanTranscript.needsNoModel`) : ce Mac la finit seul. Coupée dans les tests qui
+    /// vérifient l'appel au modèle avec une phrase courte.
+    var skipsModelWhenReady = true
     /// Contrôles d'un service mis de côté : quelques jetons chez un service de correction, la liste des modèles (gratuite) chez
     /// un fournisseur de voix.
     var probeCorrection: (UsageAPI, SpeechRequest) async -> HealthProbe.Answer? = { await HealthProbe.correction($0, speech: $1) }

@@ -174,6 +174,11 @@ final class AppModel {
     /// tôt si les clés ont été relues depuis.
     var balancesLoadedAt: Date?
 
+    // MARK: - Voix
+
+    /// Lecture en cours pour adapter Wispad à la voix de la personne ; nil : fermée.
+    var voiceFitting: VoiceFitting?
+
     // MARK: - Raccourcis
 
     /// Enregistrement d'un raccourci dans Réglages : les raccourcis actuels sont suspendus et la fenêtre lit les touches.

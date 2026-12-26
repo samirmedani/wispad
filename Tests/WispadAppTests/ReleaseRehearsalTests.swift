@@ -47,7 +47,7 @@ struct ReleaseRehearsalTests {
                 plutil -insert CFBundleDevelopmentRegion -string en "$app/Contents/Info.plist"
                 """)
             try tool("nm", "echo '_$s6Wispad8AppModelCMa'")
-            try tool("lipo", "case \"$2\" in */Moteur|*/Wispad) echo \"x86_64 arm64\";; *) exit 1;; esac")
+            try tool("lipo", "case \"$2\" in */Moteur|*/Wispad) echo arm64;; *) exit 1;; esac")
             try tool("strip", "exit 0")
             try tool("spctl", "exit 0")
             try tool("codesign", """

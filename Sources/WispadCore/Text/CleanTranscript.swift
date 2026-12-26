@@ -1,8 +1,8 @@
 import Foundation
 
-/// Dictée courte déjà propre : la correction n'y changerait rien. Règle étroite, seulement **observée** pour l'instant, car elle ne
+/// Dictée courte déjà propre : la correction n'y changerait rien. Règle étroite, seulement **observée** au-delà de cinq mots, car elle ne
 /// voit pas un mot mal entendu mais plausible. La trace note si elle aurait collé le texte sans modèle, et si c'était le même. À
-/// appliquer seulement à 99 % de textes identiques, sur au moins 300 dictées acceptées.
+/// appliquer plus loin seulement à 99 % de textes identiques, sur au moins 300 dictées acceptées.
 public enum CleanTranscript {
     /// Première raison d'appeler le modèle.
     public enum Doubt: String, CaseIterable, Sendable {
@@ -11,6 +11,17 @@ public enum CleanTranscript {
     }
 
     public static let maximumWords = 25
+    /// Appliquée jusqu'ici : « Oui, vas-y. » n'attend pas une seconde qu'un modèle rende le même texte.
+    public static let shortWords = 5
+
+    /// Dictée très courte et déjà propre : ce Mac la finit seul. Le ton ne compte pas, ses finitions le suivent, sauf Soigné qui
+    /// réécrit. Une autre écoute en désaccord, un mot inconnu, un nombre ou une tournure à reprendre appellent le modèle.
+    public static func needsNoModel(_ text: String, request: CorrectionRequest, knownWord: (String) -> Bool) -> Bool {
+        guard request.tone != .polished, text.utf8.count <= 80, StableSegments.words(text).count <= shortWords else { return false }
+        var request = request
+        request.tone = .natural
+        return doubt(text, request: request, heardTwice: true, knownWord: knownWord) == nil
+    }
 
     /// `heardTwice` : une autre écoute a exactement les mêmes mots. `knownWord` : mot de l'orthographe, du dictionnaire ou du
     /// vocabulaire technique ; consulté en dernier.

@@ -130,6 +130,26 @@ public struct SpeechWindows: Equatable, Sendable {
                 String(heard.text[edge...]).trimmingCharacters(in: .whitespacesAndNewlines), at)
     }
 
+    /// Silence après chaque phrase de l'extrait, sauf la dernière.
+    static func pauses(in heard: Heard) -> [SpokenPauses.Mark] {
+        var marks: [SpokenPauses.Mark] = [], cursor = heard.text.startIndex, count = 0
+        var previous: Heard.Word?
+        for word in heard.words where !word.text.isEmpty {
+            guard let found = heard.text.range(of: word.text, range: cursor..<heard.text.endIndex) else { return marks }
+            // « 20 %. » : le moteur ne donne pas de place à un signe seul.
+            let between = heard.text[cursor..<found.lowerBound]
+            count += SpokenPauses.words(in: String(between)).count
+            if let previous, closesSentence(previous.text) || between.contains(where: { ".!?…".contains($0) }) {
+                marks.append(SpokenPauses.Mark(words: count, seconds: max(0, word.start - previous.end)))
+            }
+            // Un mot collé au précédent (« peut-être ») n'en fait qu'un.
+            if found.lowerBound == heard.text.startIndex || heard.text[heard.text.index(before: found.lowerBound)].isWhitespace { count += SpokenPauses.words(in: word.text).count }
+            cursor = found.upperBound
+            previous = word
+        }
+        return marks
+    }
+
     /// Ce qui précède `sample` est définitif : la fenêtre suivante commence là.
     public mutating func freeze(at sample: Int) {
         guard sample > start else { return }

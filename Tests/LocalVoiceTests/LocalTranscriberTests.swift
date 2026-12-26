@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import LocalVoice
+import WispadCore
 
 @Suite struct LocalTranscriberTests {
     private let queue = DispatchQueue(label: "tests.voix-locale")
@@ -26,6 +27,36 @@ import Testing
         reader.delay = seed % 4 == 0 ? 0.01 : 0
         feed(speech, to: transcriber)
         #expect(try await transcriber.finish() == speech.expected)
+    }
+
+    /// Le silence qui suit chaque phrase garde sa place et sa durée, que la phrase soit déjà figée ou dans la dernière fenêtre.
+    @Test(arguments: 0..<12)
+    func pausesFollowTheSentences(_ seed: Int) async throws {
+        var speech = SpokenWords(), expected: [SpokenPauses.Mark] = []
+        var generator = Seeded(state: UInt64(seed) &+ 5)
+        let sentences = 4 + seed
+        for sentence in 1...sentences {
+            for _ in 0..<SpokenWords.sentence { speech.word(0.3); speech.silence(0.05) }
+            // Tranches de 20 ms, comme le niveau du micro.
+            let pause = Double(Int.random(in: 10...100, using: &generator)) / 50
+            speech.silence(pause)
+            if sentence < sentences { expected.append(.init(words: sentence * SpokenWords.sentence, seconds: pause + 0.05)) }
+        }
+        let transcriber = LocalTranscriber(recognizer: Reader(), queue: queue, language: "fr")
+        feed(speech, to: transcriber)
+        let text = try await transcriber.finish(), pauses = transcriber.pauses
+        #expect(pauses.heard == text)
+        #expect(pauses.marks.map(\.words) == expected.map(\.words))
+        for (mark, truth) in zip(pauses.marks, expected) { #expect(abs(mark.seconds - truth.seconds) < 0.01) }
+    }
+
+    /// « 20 %. » : le moteur ne place pas un signe seul, la phrase finit quand même.
+    @Test func aSignAloneStillEndsTheSentence() {
+        let heard = Heard(text: "Il monte à 20 %. Peut-être plus.", words: [
+            .init("Il", start: 0, end: 0.2), .init("monte", start: 0.2, end: 0.5), .init("à", start: 0.5, end: 0.6), .init("20", start: 0.6, end: 1),
+            .init("Peut-être", start: 2.5, end: 2.9), .init("plus.", start: 2.9, end: 3.2),
+        ])
+        #expect(SpeechWindows.pauses(in: heard) == [.init(words: 5, seconds: 1.5)])
     }
 
     @Test func aLongDictationLeavesAShortEnd() async throws {

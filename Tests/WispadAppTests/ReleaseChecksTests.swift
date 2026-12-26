@@ -40,7 +40,7 @@ struct ReleaseChecksTests {
             try tool("gh", in: tools, "printf '%s' \"$GITHUB\"; exit \"${GITHUB_CODE:-0}\"")
             // Seuls les deux binaires en sont ; le moteur peut différer de l'app.
             try tool("lipo", in: tools, """
-                case "$2" in */Moteur) echo "${MOTEUR_ARCHS-x86_64 arm64}";; */Wispad) echo "x86_64 arm64";; *) exit 1;; esac
+                case "$2" in */Moteur) echo "${MOTEUR_ARCHS-arm64}";; */Wispad) echo arm64;; *) exit 1;; esac
                 """)
             try tool("codesign", in: tools, """
                 [ "$1" = -dvv ] || exit "${SIGNATURE:-0}"
@@ -137,13 +137,13 @@ struct ReleaseChecksTests {
         #expect(!outcome.output.contains("suite"))
     }
 
-    @Test(arguments: ["arm64", "x86_64", "x86_64 arm64e"])
-    func everyBinaryRunsOnBothProcessors(archs: String) throws {
+    @Test(arguments: ["x86_64", "x86_64 arm64", "arm64e"])
+    func everyBinaryIsForAppleSiliconOnly(archs: String) throws {
         let bench = try Bench()
         bench.environment["MOTEUR_ARCHS"] = archs
         let outcome = try bench.run("require_release_code '\(bench.app.path)' \(Self.team)")
         #expect(outcome.status == 1)
-        #expect(outcome.output.contains("non universel (\(archs))"))
+        #expect(outcome.output.contains("arm64 seul attendu (\(archs))"))
     }
 
     @Test func theDiskImageIsReadBackThenUnmounted() throws {
@@ -187,8 +187,8 @@ struct ReleaseChecksTests {
         bench.environment = ["TICKET": "65", "GATEKEEPER": "3", "MOTEUR_SANS": "TeamIdentifier"]
         let outcome = try bench.run("require_disk_image Wispad.dmg 1.2.3 -")
         #expect(outcome.status == 0, "\(outcome.output)")
-        bench.environment["MOTEUR_ARCHS"] = "arm64"
-        #expect(try bench.run("require_disk_image Wispad.dmg 1.2.3 -").output.contains("non universel"))
+        bench.environment["MOTEUR_ARCHS"] = "x86_64 arm64"
+        #expect(try bench.run("require_disk_image Wispad.dmg 1.2.3 -").output.contains("arm64 seul attendu"))
         bench.environment = ["DEMARRE": ""]
         #expect(try bench.run("require_disk_image Wispad.dmg 1.2.3 -").output.contains("ne démarre pas"))
     }

@@ -52,16 +52,6 @@ public struct VoiceModel: Identifiable, Hashable, Sendable {
     /// Sous cette durée, la langue se devine mal : on donne celle de la personne.
     public static let languageGuessSeconds = 4.0
 
-    /// Un Mac à puce Apple transcrit bien plus vite qu'on ne parle. Sur un Mac Intel, sans carte graphique adaptée, le
-    /// texte arriverait après plusieurs secondes : le moteur en ligne y reste le meilleur choix.
-    public static var runsWell: Bool {
-        #if arch(arm64)
-        return true
-        #else
-        return false
-        #endif
-    }
-
     private init(id: String, file: String, bytes: Int64, sha256: String, repository: String, revision: String,
                  comfortableMemory: UInt64) {
         self.init(

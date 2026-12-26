@@ -6,7 +6,7 @@ import Testing
 /// Commande du coffre de clés : Wispad ne lance que celle que la personne a acceptée, ou qui était là avant cet accord.
 @Suite final class KeyCommandTests {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-coffre-\(UUID().uuidString)", isDirectory: true)
-    private let suite = "wispad.tests.coffre.\(UUID().uuidString)"
+    private let suite = TestPreferences.suite("coffre")
     private var approvals: KeyCommandApprovals { KeyCommandApprovals(file: folder.appendingPathComponent("key-command.json")) }
     private var defaults: UserDefaults { UserDefaults(suiteName: suite) ?? .standard }
     private var calls: String { (try? String(contentsOf: folder.appendingPathComponent("appels"), encoding: .utf8)) ?? "" }

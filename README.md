@@ -38,8 +38,7 @@ The app is signed and notarized by Apple, and updates itself in one click. A sho
 try it, then asks macOS for permission to type in your other apps. macOS words that last step alarmingly:
 [here is what it means](https://yatofix.com/wispad/en/install).
 
-You need macOS 14 or later. Dictating without a connection takes an Apple silicon Mac; on an Intel Mac, Wispad works with
-an online service and your own key.
+You need an Apple silicon Mac (M1 or later) and macOS 14 or later.
 
 ## Use it
 
@@ -91,7 +90,7 @@ A single tap does nothing, on purpose. You can pick another key in Settings › 
 | **AI proofreading**, optional | Ollama or LM Studio | DeepSeek, OpenAI, xAI or Anthropic |
 | **Price** | Free | You pay the provider directly. Wispad takes nothing. |
 
-Proofreading adds what rules can't do: breaking a long dictation into paragraphs, turning a run of items into a list, or
+Proofreading adds what rules can't do: fixing a sentence that started wrong, turning a run of items into a list, or
 rewriting selected text when you say "make it shorter". Only the text is sent to it, never your voice.
 
 ## How well it hears

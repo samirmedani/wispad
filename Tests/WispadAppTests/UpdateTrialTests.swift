@@ -186,7 +186,7 @@ private final class WatchLab {
     let witness: URL
     /// Dossier de Wispad : la veille y garde ses témoins.
     let data: URL
-    let suite = "wispad.tests.essai.\(UUID().uuidString)"
+    let suite = TestPreferences.suite("essai")
 
     init(trial: Bool = true) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-essai-\(UUID().uuidString)", isDirectory: true)

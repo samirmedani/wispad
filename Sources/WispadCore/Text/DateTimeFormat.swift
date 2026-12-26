@@ -189,6 +189,8 @@ public enum DateTimeWriter {
         if !english {
             // « du 3 au 5 novembre » : le mois vaut pour les deux jours.
             for match in frenchMonthRange.matches(in: text, range: pass.whole) where pass.isFree(match.range) {
+                // « les 5, 6 et 7 mars » : le mois vaut pour les trois.
+                if matches(dayBefore, (text as NSString).substring(to: match.range.location)) { pass.claim(match.range, with: nil); continue }
                 guard let first = day(pass.group(match, 1)), let second = day(pass.group(match, 3)),
                       let month = monthNumber(pass.group(match, 4)) else { continue }
                 let yearText = pass.group(match, 5)
@@ -201,6 +203,9 @@ public enum DateTimeWriter {
             }
             // « 3 novembre », « 1er novembre 2026 ».
             for match in frenchMonthDate.matches(in: text, range: pass.whole) where pass.isFree(match.range) {
+                // « place du 14 juillet » est un nom, « les 5, 6 et 7 mars » trois jours.
+                let before = (text as NSString).substring(to: match.range.location)
+                if matches(streetName, before) || matches(severalDays, before) { pass.claim(match.range, with: nil); continue }
                 guard let day = day(pass.group(match, 1)), let month = monthNumber(pass.group(match, 2)) else { continue }
                 let yearText = pass.group(match, 3)
                 let year = yearText.flatMap { fullYear($0, reference: referenceYear) }
@@ -228,6 +233,8 @@ public enum DateTimeWriter {
                 let yearText = pass.group(match, reading.year)
                 let year = yearText.flatMap { fullYear($0, reference: referenceYear) }
                 guard yearText == nil || year != nil, isValid(day: day, month: month, year: year) else { continue }
+                // « In June 20 people applied », « the September 11 attacks ».
+                if yearText == nil, matches(englishCounted, pass.following(match.range)) { continue }
                 pass.claim(match.range, with: render(day: day, month: month, year: year))
             }
         }
@@ -269,6 +276,10 @@ public enum DateTimeWriter {
         let source = text as NSString
         let after = source.substring(from: NSMaxRange(range)), before = source.substring(to: range.location)
         if matches(fractionOf, after) { return true }
+        // « Le 11/20 en physique » : aucun mois n'est le vingtième. « Au 3/4 », « le 24/7 ».
+        let written = source.substring(with: range)
+        if denominator == 20 && matches(subject, after) || ["24/7", "7/7", "3/4", "2/3"].contains(written) || ["16/9", "21/9"].contains(written) && matches(framing, text),
+            !matches(rangeEnd, after) && !matches(rangeStart, before) { return true }
         guard let cue, ["du", "au"].contains(cue.lowercased()), [10, 20].contains(denominator) else { return false }
         return !matches(rangeEnd, after) && !matches(rangeStart, before)
     }
@@ -540,6 +551,12 @@ public enum DateTimeWriter {
     private static let englishCuedDayMonth = expression(
         #"(?i)(?<![\p{L}\p{N}_])(on|until|since|monday|tuesday|wednesday|thursday|friday|saturday|sunday)("# + space + #"+)(\d{1,2})/(\d{1,2})(?![\p{L}\p{N}_]|[/.:,\-]\p{N})"#
     )
+    private static let subject = expression("^" + space + "+(?i:en|à|au|pour|sur|de)(?![\\p{L}])")
+    private static let streetName = expression(#"(?i)(?<![\p{L}])(?:rue|place|avenue|boulevard|station|métro|square|quai|pont|stade|allée|impasse|esplanade|cours|gare|arrêt|lycée|école|collège|caserne|parc)"# + space + "+(?:du|le)" + space + "+$")
+    private static let severalDays = expression(#"(?i)(?<![\p{L}\p{N}])(?:1er|\d{1,2}),"# + space + #"+(?:(?:1er|\d{1,2}),"# + space + "+)*(?:1er|\\d{1,2})" + space + "+(?:et|ou)" + space + "+$")
+    private static let dayBefore = expression(#"(?i)(?<![\p{L}\p{N}/])(?:1er|\d{1,2}),"# + space + "+$")
+    private static let framing = expression(#"(?i)(?<![\p{L}])(?:large|écrans?|formats?|images?|vidéos?|ratio|cinéma|cadre|photos?)(?![\p{L}])"#)
+    private static let englishCounted = expression("^" + space + #"+(?:people|men|women|children|attacks|(?!(?:this|always|perhaps|sometimes|unless|yours|ours|whereas)\b)\p{Ll}{4,}s)(?![\p{L}])"#)
     /// Un nombre juste après une date sans année.
     private static let trailingNumber = expression("^" + space + #"+\d"#)
 

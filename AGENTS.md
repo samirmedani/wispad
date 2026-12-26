@@ -29,6 +29,10 @@ avant d'ajouter un fournisseur, un réglage ou un écran.
 
 ## Développement
 
+- Mac à puce Apple seulement (`arm64`) : ne rien écrire, compiler ni tester pour les Mac Intel. `MacRequirement` garde leur
+  nom, pour ne pas leur proposer une mise à jour qu'ils n'ouvriraient pas.
+- Pas de petite version à chaque correction : elles s'accumulent sur la branche de la prochaine version, que le mainteneur
+  essaie au quotidien. Fusion et release quand il le demande.
 - Jamais de push sur `main` : une branche par sujet, puis une pull request relue et fusionnée par le mainteneur
   (squash). Commits signés `git commit -s`, première ligne de 72 caractères au plus. Détails : [CONTRIBUTING.md](CONTRIBUTING.md).
   Garde-fous Git : `scripts/install-hooks.sh` ; ne jamais les contourner (`--no-verify`).

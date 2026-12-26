@@ -7,6 +7,14 @@ extension AppModel {
         do { dictionary = try store.dictionary() } catch { Self.storageLog.error("lecture du dictionnaire impossible") }
     }
 
+    /// Mots que ce Mac avait appris à tort quand la personne écrivait à la suite de sa dictée (« avant » → « avant mdr ») : retirés
+    /// au lancement. Un mot ajouté à la main, ou retenu par un service, ne bouge pas.
+    func dropMistakenTerms() {
+        for entry in dictionary where entry.origin.judge?.kind == .thisMac && entry.source == .fieldCorrection {
+            if let heard = entry.heard, CorrectionLearner.isAddition(entry.term, to: heard) { deleteTerm(entry) }
+        }
+    }
+
     /// Résultat d'un ajout à la main, pour que l'écran montre l'entrée concernée et dise ce qui s'est passé.
     enum TermAddition: Equatable {
         case added(id: String)
@@ -104,7 +112,8 @@ extension AppModel {
     /// dans une autre dictée récente passent par le même juge que les mots corrigés à la main, puis sont appris.
     /// L'analyse de l'historique tourne hors du fil principal ; seules les nouvelles dictées sont analysées.
     func considerRepeatedFixes(raw: String, final: String, dictationID: String, speech: SpeechRequest, traceID: String? = nil) {
-        guard raw != final else { return }
+        // Sans relecture, personne n'a réparé de nom : l'écart n'est que de la mise en forme.
+        guard raw != final, settings.cleanupEnabled else { return }
         enqueueLearning { model, refused in
             let recent = model.recentDictations(), known = model.insightFixes
             // Même une longue dictée s'analyse hors du fil principal : la bulle ne doit pas saccader.

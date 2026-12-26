@@ -55,6 +55,10 @@ public struct CorrectionWatch: Sendable {
     /// Mots de `before` et place de la dictée parmi eux : `before` ne change plus, ils sont découpés une fois.
     private var baseline: (words: [String], span: Range<Int>)?
     private var lastValid: String?
+    /// Lecture reconnue juste avant `lastValid`, et `lastValid` lue deux fois de suite : un mot encore en train d'être tapé
+    /// change d'une lecture à l'autre.
+    private var previousValid: String?
+    private var isSettled = false
     private var misses = 0
     private var finished: Outcome?
 
@@ -97,6 +101,8 @@ public struct CorrectionWatch: Sendable {
             return miss(.fieldGone)
         }
         misses = 0
+        isSettled = unchanged
+        if !unchanged { previousValid = lastValid }
         lastValid = value
         return .continueWatching(adoptElement: !sample.sameElement)
     }
@@ -119,7 +125,14 @@ public struct CorrectionWatch: Sendable {
         if let finished { return finished }
         let candidates: [CorrectionLearner.Candidate]
         if let before, let lastValid {
-            candidates = CorrectionLearner.candidates(inserted: inserted, before: before, after: lastValid, known: known)
+            let last = CorrectionLearner.candidates(inserted: inserted, before: before, after: lastValid, known: known)
+            if isSettled || last.isEmpty {
+                candidates = last
+            } else {
+                // Envoyé en pleine frappe : « Seedan » n'est pas un mot. Seuls restent ceux qu'une lecture d'avant avait déjà.
+                let seen = previousValid.map { CorrectionLearner.candidates(inserted: inserted, before: before, after: $0, known: known) } ?? []
+                candidates = last.filter(seen.contains)
+            }
         } else {
             candidates = []
         }
