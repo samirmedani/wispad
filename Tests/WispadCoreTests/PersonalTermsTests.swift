@@ -19,6 +19,7 @@ struct PersonalTermsTests {
         ("Le GPT 5 est sorti.", ["GPT-5"], "Le GPT-5 est sorti."),
         // Produits connus sans dictionnaire.
         ("Le reste est en postgresql et en next js.", [], "Le reste est en PostgreSQL et en Next.js."),
+        ("Lance Open Code sur le projet.", [], "Lance OpenCode sur le projet."),
     ])
     func aMisheardTermTakesItsSpelling(said: String, dictionary: [String], written: String) {
         #expect(apply(said, dictionary) == written)
@@ -34,6 +35,19 @@ struct PersonalTermsTests {
     ])
     func everydayWordsAndOtherNamesStay(text: String, dictionary: [String]) {
         #expect(apply(text, dictionary) == text)
+    }
+
+    /// Deux noms peuvent partager un mot : seul le reste dit si c'est le même.
+    @Test(arguments: [
+        ("Open Code.", "OpenCodex", "OpenCode."), ("Lance OpenCode sur le projet.", "OpenCodex", "Lance OpenCode sur le projet."),
+        ("Lance OpenBot sur le projet.", "OpenCodex", "Lance OpenBot sur le projet."), ("Lance Open Codex ce soir.", "OpenCode", "Lance Open Codex ce soir."),
+        ("Le logo est sur Cloudflare Images.", "Cloudflare Pages", "Le logo est sur Cloudflare Images."),
+        // Le bon nom, dit ou mal entendu.
+        ("Lance Open Codex sur le projet.", "OpenCodex", "Lance OpenCodex sur le projet."), ("Lance opencodexe sur le projet.", "OpenCodex", "Lance OpenCodex sur le projet."),
+        ("Le site est sur Cloudfare Pages.", "Cloudflare Pages", "Le site est sur Cloudflare Pages."),
+    ])
+    func aNameThatSharesAWordIsAnotherName(said: String, term: String, written: String) {
+        #expect(apply(said, [term]) == written)
     }
 
     @Test func inEnglish() {

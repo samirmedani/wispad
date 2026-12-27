@@ -255,6 +255,8 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
   ou du vocabulaire technique.
 - Un mot du dictionnaire ne prend jamais la place d'un mot dit qui ne lui ressemble pas : « FreeJS » ne devient pas
   « Firecrawl », « update » ne devient pas « MAJ ».
+- Deux noms qui partagent un mot restent deux noms : « Open Code » et « OpenBot » ne deviennent pas « OpenCodex », avec ou sans
+  relecture. Seul le reste du nom se compare, et une mauvaise écoute (« open kodex ») se corrige toujours.
 - Un changement de personne ou un contraire est refusé.
 - Une marque, une référence ou une année que personne n'a dite est retirée.
 - Une dictée de trois mots ou moins n'accepte aucun mot qui ne ressemble pas à ce qui a été dit.

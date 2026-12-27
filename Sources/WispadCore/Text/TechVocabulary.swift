@@ -71,7 +71,7 @@ public enum TechVocabulary {
     /// recolle, sauf quand chaque morceau est un mot courant de la langue (« I phone him », « linked in the text »).
     static let joined = [
         "ChatGPT", "OpenAI", "YouTube", "LinkedIn", "WhatsApp", "TikTok", "Facebook", "Snapchat", "PayPal", "iPhone", "iPad", "iCloud", "iMessage",
-        "MacBook", "AirPods", "AirDrop", "FaceTime", "PowerPoint",
+        "MacBook", "AirPods", "AirDrop", "FaceTime", "PowerPoint", "OpenCode",
     ]
 
     /// Vocabulaire de la correction et du garde-fou : celui de la reconnaissance, puis le jargon de l'IA.

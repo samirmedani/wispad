@@ -45,7 +45,21 @@ struct MeaningGuard {
         lazy var personal: Set<String> = Set(dictionary.flatMap { term in
             [CorrectionLearner.key(term)] + SpokenForm(term).tokens.map(\.key).filter { $0.count >= 3 }
         }).subtracting([""])
+        /// Noms faits de plusieurs mots, par leurs lettres : « opencodex ».
+        private lazy var compounds: [String: CompoundName] = Dictionary(dictionary.compactMap { term in
+            CompoundName(term).map { (CorrectionLearner.key(term), $0) }
+        }, uniquingKeysWith: { first, _ in first })
+        private var others: [String: Bool] = [:]
         init(_ dictionary: [String]) { self.dictionary = dictionary }
+
+        /// Un nom entendu qui n'est pas ce terme, même s'ils partagent un mot : « Open Code » et « OpenCodex ».
+        func isAnotherName(_ heard: String, than written: String) -> Bool {
+            guard let name = compounds[written] else { return false }
+            if let known = others[heard + " " + written] { return known }
+            let isAnother = name.isAnother(heard, inContext: true)
+            others[heard + " " + written] = isAnother
+            return isAnother
+        }
     }
 
     private init(transcript: String, corrected: String, hearings: [String], dictionary: [String], english: Bool, keepRegister: Bool) {
@@ -270,6 +284,7 @@ struct MeaningGuard {
         }
         let first = a.map(\.key).joined(), second = b.map(\.key).joined()
         if first == second { return true }
+        if terms.isAnotherName(first, than: second) { return b.allSatisfy { heardKeys.contains($0.key) } }
         // Le « no » d'une reprise n'est pas un « not » mal entendu.
         if heard.count == 1, Self.cueWords.contains(first), Self.negations.contains(second) { return false }
         if heard.count == 1, written.count == 1, isFrenchified(first, written.lowerBound) { return heardKeys.contains(second) }

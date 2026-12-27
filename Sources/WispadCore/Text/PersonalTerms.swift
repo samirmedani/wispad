@@ -41,6 +41,7 @@ struct PersonalTerms {
         let letters: String
         let digits: String
         let sound: [Character]
+        let compound: CompoundName?
 
         init?(_ raw: String) {
             written = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -48,6 +49,7 @@ struct PersonalTerms {
             guard letters.count >= 2, letters.contains(where: \.isLetter), written.count <= 50 else { return nil }
             digits = letters.filter(\.isNumber)
             sound = Array(PhoneticKey.key(written.split(whereSeparator: \.isWhitespace).map(String.init)))
+            compound = CompoundName(written)
         }
     }
 
@@ -120,7 +122,8 @@ struct PersonalTerms {
             isTied = distance == best?.distance
             best = (term, distance)
         }
-        guard let best, !isTied, isMisheard(window, exactly: best.distance == 0) else { return nil }
+        guard let best, !isTied, isMisheard(window, exactly: best.distance == 0),
+              best.term.compound?.isAnother(letters, inContext: false, lexicon: lexicon) != true else { return nil }
         return Match(words: window, term: best.term.written, distance: best.distance)
     }
 
