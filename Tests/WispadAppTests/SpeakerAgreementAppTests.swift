@@ -24,17 +24,19 @@ private final class AgreementTestAudio: AudioRecording, @unchecked Sendable {
 
 private final class AgreementTestStream: SpeechStreaming, @unchecked Sendable {
     var onPartial: (@Sendable (String) -> Void)?
+    private let text: String
+    init(_ text: String) { self.text = text }
     func start() async throws {}
     func send(_ data: Data) {}
-    func finish() async throws -> StreamFinish { StreamFinish(text: "Je suis allé au marché.", endingFinalized: true) }
+    func finish() async throws -> StreamFinish { StreamFinish(text: text, endingFinalized: true) }
     func cancel() {}
 }
 
-/// Dictée complète, correction coupée : le réglage s'applique au texte collé. Micro, réseau et collage simulés.
+/// Dictée complète : le réglage s'applique au texte collé. Micro, réseau et collage simulés.
 @MainActor
 @Suite(.serialized)
 struct SpeakerAgreementAppTests {
-    private func dictate(_ agreement: SpeakerAgreement) async throws -> [String] {
+    private func dictate(_ agreement: SpeakerAgreement, _ heard: String = "Je suis allé au marché.", proofread: Bool = false) async throws -> [String] {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-agreement-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -51,10 +53,10 @@ struct SpeakerAgreementAppTests {
             return (context, Task { nil })
         }
         let audio = AgreementTestAudio()
-        let stream = AgreementTestStream()
+        let stream = AgreementTestStream(heard)
         dependencies.makeCapture = { audio }
         dependencies.makeSession = { _ in stream }
-        dependencies.transcribe = { _, _ in "Je suis allé au marché." }
+        dependencies.transcribe = { _, _ in heard }
         dependencies.clean = { text, _, _, _ in CleanupOutcome(text: text) }
         dependencies.playCue = { _, _ in }
         dependencies.muteOutput = { _, _ in }
@@ -67,7 +69,7 @@ struct SpeakerAgreementAppTests {
             return .inserted
         }
         var settings = AppSettings()
-        settings.cleanupEnabled = false
+        settings.cleanupEnabled = proofread
         settings.verifyWithFile = false
         settings.learnCorrections = false
         settings.soundsEnabled = false
@@ -85,6 +87,12 @@ struct SpeakerAgreementAppTests {
 
     @Test func feminineIsPasted() async throws {
         #expect(try await dictate(.feminine) == ["Je suis allée au marché."])
+    }
+
+    /// Avec ou sans relecture : le féminin entendu ne reste pas quand la personne est un homme.
+    @Test(arguments: [false, true]) func masculineIsPasted(proofread: Bool) async throws {
+        #expect(try await dictate(.masculine, "Je suis contente d'être arrivée, désolée du retard.", proofread: proofread)
+            == ["Je suis content d'être arrivé, désolé du retard."])
     }
 
     @Test func asHeardKeepsTheTranscript() async throws {

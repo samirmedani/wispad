@@ -69,7 +69,7 @@ struct AppSettings: Codable, Equatable {
     var pasteLastShortcut = PasteShortcut.standard
     var typingWPM = 40.0
     var soundsEnabled = true
-    /// Accord de ce qui se rapporte à la personne qui dicte : comme entendu (d'origine), au féminin ou au masculin.
+    /// Accord de ce qui se rapporte à la personne qui dicte : Homme, Femme, ou selon la phrase (d'origine).
     var speakerAgreement: SpeakerAgreement = .asHeard
     /// Maj tenue à l'arrêt de la dictée : Entrée suit le collage (message envoyé).
     var sendWithShift = true

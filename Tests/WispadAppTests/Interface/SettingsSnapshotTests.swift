@@ -71,7 +71,9 @@ struct SettingsSnapshotTests {
         var local = french
         local.cleanupEnabled = false
         local.speakerAgreement = .feminine
-        for (name, settings) in [("relu", french), ("sans-relecture", local), ("anglais", english)] {
+        var man = french
+        man.speakerAgreement = .masculine
+        for (name, settings) in [("relu", french), ("homme", man), ("sans-relecture", local), ("anglais", english)] {
             try await draw("ecriture-\(name)", height: 1_560, Demo.model(settings, keys: Self.keys)) { WritingPane() }
         }
     }

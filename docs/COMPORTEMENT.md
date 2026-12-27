@@ -396,8 +396,16 @@ En français et en anglais, chaque réponse est comparée à ce qui a été ente
 
 ### Accord quand on parle de soi
 
-- « Selon la phrase » (par défaut), « je suis allée » ou « je suis allé ».
-- La règle vaut en français, seulement pour « je », « me » et « moi », et seulement entre formes qui se prononcent pareil.
+- « Tu es » : Homme, Femme, ou Selon la phrase (par défaut, rien n'est accordé après coup). En tête de Réglages › Écriture.
+- Rien n'est deviné dans la voix : seul ce choix compte. Il vaut en français, avec ou sans relecture, sur une dictée neuve
+  comme sur une retranscription.
+- S'accorde ce qui parle de la personne : après « je » (« je suis allé », « j'y suis allé », « j'ai été surpris », « je vais
+  être prêt »), après « me » (« ça m'a énervé », « me sentir seul »), et sans sujet (« désolé », « content de te voir »).
+- Les mots joints suivent : « fatigué, stressé et content d'être rentré », « tout seul ».
+- Le choix l'emporte aussi quand les deux formes ne se prononcent pas pareil : « contente » devient « content ».
+- Homme : un groupe où il se trouve s'accorde au masculin (« on est arrivés »). Femme : « on » et « nous » ne changent pas.
+- Ne changent jamais : un autre sujet (« elle est partie »), une question à quelqu'un (« prête ? »), les paroles d'un autre
+  (« elle m'a dit : je suis fatiguée »), un participe suivi de son objet (« je me suis lavé les mains »), un mot inconnu.
 
 ## Collage
 

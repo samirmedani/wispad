@@ -12,6 +12,7 @@ est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 - **Code dicté** : « user underscore id » écrit « user_id », « tiret tiret force » écrit « --force », « git commit tiret m » écrit « git commit -m », « feature slash login » écrit « feature/login », « dièse FF00AA » écrit « #FF00AA ». Ports (« localhost:3000 »), chemins (« /etc/nginx/nginx.conf »), fichiers (« .env ») et options (« --amend --no-edit ») aussi.
 - **Noms avec un numéro** : « iPhone 15 », « PS5 », « GPT-5 », « A4 », « MP3 », « 5G », « Louis XIV ».
 - **Signes dictés** : « emoji cœur » écrit ❤️, « hashtag dictée » écrit « #dictée », « et cetera » écrit « etc. ». Crochets, accolades et trait d'union aussi.
+- **Tu es un homme ou une femme** : choisis en haut de Réglages › Écriture, et Wispad accorde ce qui parle de toi : « je suis content », « j'y suis allé », « ça m'a énervé », « désolé », « tout seul ». Avant, l'option ne corrigeait que quelques tournures comme « je suis allé ».
 - **Unités** : mAh, watts, volts, décibels, hertz, millisecondes, débits en Mbit/s et Gbit/s, km², Ko.
 
 **Corrigé**

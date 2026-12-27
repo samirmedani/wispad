@@ -760,16 +760,6 @@
         }
       }
     },
-    "Accorder": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agreement"
-          }
-        }
-      }
-    },
     "Accès au micro retiré : dictée arrêtée": {
       "localizations": {
         "en": {
@@ -3702,6 +3692,16 @@
         }
       }
     },
+    "Femme": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A woman"
+          }
+        }
+      }
+    },
     "Fenêtre": {
       "localizations": {
         "en": {
@@ -3994,6 +3994,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "History unavailable: copy the text before closing"
+          }
+        }
+      }
+    },
+    "Homme": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A man"
           }
         }
       }
@@ -7184,6 +7194,16 @@
         }
       }
     },
+    "Tu es": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are"
+          }
+        }
+      }
+    },
     "Une IA reprend tes phrases et leur ponctuation. Seul le texte est envoyé, jamais ta voix. Sans elle, ton Mac retire déjà les hésitations et écrit les nombres.": {
       "localizations": {
         "en": {
@@ -9901,6 +9921,26 @@
         }
       }
     },
+    "Wispad écrit « je suis allé », « je suis content », « ça m'a énervé ».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad writes “je suis allé”, “je suis content”, “ça m'a énervé”."
+          }
+        }
+      }
+    },
+    "Wispad écrit « je suis allée », « je suis contente », « ça m'a énervée ».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wispad writes “je suis allée”, “je suis contente”, “ça m'a énervée”."
+          }
+        }
+      }
+    },
     "Wispad est introuvable dans le disque de la mise à jour : rien n'a été installé.": {
       "localizations": {
         "en": {
@@ -10468,26 +10508,6 @@
         }
       }
     },
-    "je suis allé": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "je suis allé"
-          }
-        }
-      }
-    },
-    "je suis allée": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "je suis allée"
-          }
-        }
-      }
-    },
     "jour": {
       "localizations": {
         "en": {
@@ -10833,6 +10853,16 @@
         }
       }
     },
+    "« Allé » et « allée » sonnent pareil : Wispad ne peut pas le deviner, à toi de choisir.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In French, “allé” and “allée” sound the same: Wispad can't guess, so it's up to you."
+          }
+        }
+      }
+    },
     "« %@ »": {
       "localizations": {
         "en": {
@@ -10905,16 +10935,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%1$@” written as “%2$@”"
-          }
-        }
-      }
-    },
-    "« Allé » et « allée » sonnent pareil. Rien n'est deviné dans ta voix : seul ton choix compte.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In French, “allé” and “allée” sound the same. Nothing is guessed from your voice: only your choice counts."
           }
         }
       }
