@@ -84,7 +84,7 @@ struct CorrectionPassageTests {
             ("Tu viens avec nous ?", "Tu viens avec nous ?"),
             ("Apporte un pull chaud.", "Apporte un pull chaud")
         ], request: request("On part à huit heures demain. Il a répondu « peut-être ». Tu viens avec nous ? Apporte un pull chaud.", tone: .casual))
-        #expect(joined == "On part à huit heures demain. Il a répondu « peut-être ». Tu viens avec nous ? Apporte un pull chaud")
+        #expect(joined == "On part à 8 h demain. Il a répondu « peut-être ». Tu viens avec nous ? Apporte un pull chaud")
     }
 
     @Test func aListIsClosedBeforeTheNextSentence() async {

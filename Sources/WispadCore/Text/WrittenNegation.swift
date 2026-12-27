@@ -2,7 +2,7 @@ import Foundation
 
 /// Le « ne » que l'oral avale : « je sais pas » → « je ne sais pas ». La négation a été dite (« pas », « jamais », « rien »…) ;
 /// seule sa moitié muette s'ajoute, jamais une négation. « Plus » reste ambigu (« j'en veux plus ») et ne compte pas ; « que »
-/// ne compte qu'après « avoir » ou « il reste » (« j'ai que dix minutes »).
+/// ne compte qu'après « avoir » ou « il reste » (« j'ai que dix minutes »). « Plus rien » et « plus personne » n'ont qu'un sens.
 /// Tons Naturel et Soigné ; le ton Détendu garde l'oral.
 enum WrittenNegation {
     static func complete(_ text: String) -> String {
@@ -33,10 +33,10 @@ enum WrittenNegation {
     /// Compléments placés avant le verbe : « me le », « m'en », « y ».
     private static let clitics = #"(?:(?:me|te|se|nous|vous|le|la|les|lui|leur|y|en)[ \u00A0]+|[mtsl]['’](?:(?:en|y)[ \u00A0]+)?)*"#
     private static let adverbs = #"(?:[ \u00A0]+(?:même|vraiment|toujours|encore|presque|quasiment|pratiquement|absolument|strictement|clairement|franchement|sûrement|forcément|certainement|malheureusement|surtout|donc|aussi|déjà|peut-être|quand même|du tout|trop))*"#
-    private static let pair = "(?:" + adverbs + gap + #"(?:(?:pas(?!"# + gap + "(?:mal|à" + gap + #"pas)(?![\p{L}]))|jamais|rien|personne|guère)(?![\p{L}\p{N}'’\-])|aucune?(?![\p{L}])|ni"# + gap
+    private static let pair = "(?:" + adverbs + gap + #"(?:(?:pas(?!"# + gap + "(?:mal|à" + gap + #"pas)(?![\p{L}]))|(?:plus[ \u00A0]+)?(?:jamais|rien|personne)|guère)(?![\p{L}\p{N}'’\-])|(?:plus[ \u00A0]+)?aucune?(?![\p{L}])|ni"# + gap
         + #")|[ \u00A0]+à[ \u00A0]+(?:rien|personne)(?![\p{L}\p{N}]))"#
     /// « j'ai vu personne », « on a reçu aucun mail » : le participe passe avant la négation.
-    private static let farPair = #"[ \u00A0]+[\p{L}]+(?:é|i|u|is|it|rt)(?:e|s|es)?[ \u00A0]+(?:personne|aucune?)(?![\p{L}])"#
+    private static let farPair = #"[ \u00A0]+[\p{L}]+(?:é|i|u|is|it|rt)(?:e|s|es)?[ \u00A0]+(?:plus[ \u00A0]+)?(?:personne|aucune?)(?![\p{L}])"#
     /// « que dix minutes », « que des miettes », « que ça » : ce qui reste, pas une phrase (« j'ai que tu ne viens pas » n'existe pas).
     private static let only = gap + "(?:qu['’](?:une?|elles?|eux)(?![\\p{L}'’])|que" + gap + #"(?:[0-9]|(?:des?|du|une?|ça|cela|moi|toi|lui|elles?|eux|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|vingt|trente|quarante|cinquante|soixante|cent|mille)(?![\p{L}'’])))"#
     private static let auxiliaries = "ai|as|a|avons|avez|ont|avais|avait|avions|aviez|avaient|aurai|auras|aura|aurez|auront|aurais|aurait|suis|es|est|sommes|êtes|sont|étais|était|étaient"
@@ -58,6 +58,10 @@ enum WrittenNegation {
     /// Ce qui n'est pas un verbe juste après un sujet : négation déjà écrite, adverbe, mot-outil.
     private static let notVerbs = #"(?!(?:ne|pas|plus|jamais|rien|personne|aucune?|aussi|non|même|toujours|encore|vraiment|et|ou|mais|qui|que|si|de|du|des|à|au|aux|en|dans|sur|avec|pour|par|sans|demain|hier|ici|là|maintenant|aujourd|bien|mieux|très|trop|donc|alors|enfin|bref|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|matin|soir|midi)(?![\p{L}]))"#
 
+    /// « T'inquiète pas », « vous prenez pas la tête » : des ordres, sans sujet. « Vous prenez pas le train » en a un.
+    private static let reflexive = "t['’](?:inquiètes?|endors|énerves?|embêtes?|fatigues?|approches?|en" + gap + "fais|y" + gap + "(?:prends|fies?))|vous" + gap
+        + "(?:inquiétez|énervez|embêtez|fatiguez|en" + gap + "faites|(?:prenez|cassez)(?=" + gap + "pas" + gap + "la" + gap + "tête)|faites(?=" + gap + "pas" + gap + "de" + gap + "(?:souci|bile|mouron)))"
+
     // MARK: Règles
 
     private struct Rule: Sendable {
@@ -75,6 +79,8 @@ enum WrittenNegation {
             let result = NSMutableString(string: text)
             for match in pattern.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
                 let head = source.substring(with: match.range(at: 1)), rest = source.substring(with: match.range(at: 2))
+                guard !WrittenNegation.isElsewhere(before: source.substring(to: match.range(at: 1).location), head: head, rest: rest,
+                                                   after: source.substring(from: NSMaxRange(match.range(at: 2)))) else { continue }
                 let opens = head.isEmpty && rest.first?.isUppercase == true
                 let lowered = opens ? rest.prefix(1).lowercased() + rest.dropFirst() : rest
                 let particle = WrittenNegation.elides(before: lowered) ? "n'" : "ne "
@@ -85,12 +91,44 @@ enum WrittenNegation {
         }
     }
 
+    // MARK: Négations qui ne portent pas sur le verbe
+
+    /// « le meilleur film que j'ai jamais vu », « il me dit pas de problème », « bien fait pas cher », « cherche personne de confiance »,
+    /// « qui il est ni d'où il vient » : le mot est là, la négation n'est pas celle du verbe.
+    private static func isElsewhere(before: String, head: String, rest: String, after: String) -> Bool {
+        func has(_ pattern: String, _ text: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        let clause = String(before.suffix(120).split(omittingEmptySubsequences: false) { ".?!…;:\n".contains($0) }.last ?? "") + head
+        let next = String(after.prefix(80).prefix { !".?!…;:\n".contains($0) }), all = rest + next
+        if has(#"(?<!plus)[ \u00A0]+jamais$"#, rest) {
+            if has(#"\b(?:le|la|les|mon|ma|mes|ton|ta|tes|son|sa|ses|nos|vos|leurs?|du|des|au|aux)[ \u00A0]+(?:[\p{L}]+[ \u00A0]+)?(?:plus|moins|meilleure?s?|pires?|seule?s?|premi(?:er|ère)s?|derni(?:er|ère)s?)\b[^,]*\bqu(?:e|['’])|\b(?:plus|moins|aussi|autant|mieux|meilleure?s?|pires?)\b[^,]*\bqu(?:e|['’])|\b(?:sans|avant)[ \u00A0]+qu(?:e|['’])"#, clause) { return true }
+            // « Si t'as jamais besoin » : un jour. « Si t'as jamais vu ce film » : pas une fois.
+            if has(#"(?:\bsi|\bs['’])[ \u00A0]*(?:[\p{L}]+['’]?[ \u00A0]*)?$"#, clause) { return !has(#"^[ \u00A0]+[\p{L}]+(?:é|i|u|is|it|rt)(?:e|s|es)?(?![\p{L}'’\-])"#, after) }
+        }
+        // Une réponse rapportée : « elle me répond pas grave ».
+        if has(#"(?:^|[ \u00A0'’])(?:dit|dis|disait|dira|disent|répond|répondu|répondait)[ \u00A0]+(?:pas[ \u00A0]+(?:de[ \u00A0]+(?:problèmes?|soucis?|panique|quoi)|graves?|question|moyen|possible|besoin|maintenant|aujourd|ce[ \u00A0]+soir)|aucun[ \u00A0]+(?:problème|souci)|jamais[ \u00A0]+deux[ \u00A0]+sans)(?![\p{L}])"#, all),
+           !has(#"^(?:ça|cela|ce|c['’])[ \u00A0]*$"#, head) { return true }
+        if has(#"^(?:fait|dit)(?![\p{L}])"#, rest) {
+            // « Bien fait », « autrement dit », « sitôt dit » ; « rien dit, rien fait » compte ce qui manque, « rien dit qu'il viendra » affirme.
+            let said = CorrectionLearner.key(head.split { !$0.isLetter }.last.map(String.init) ?? "")
+            if ["bien", "vite", "mal", "autrement", "aussitot", "sitot", "tout", "soit", "deja", "encore", "assez", "trop", "mieux", "jamais"].contains(said) { return true }
+            if said == "rien", !has(#"^[ \u00A0]+qu(?:e|['’])"#, after) { return true }
+        }
+        // Une annonce : « cherche personne de confiance ».
+        if has(#"^(?:[\p{L}]+[ \u00A0]+)*(?:re)?cherch\p{L}+[ \u00A0]+personne$"#, rest), has(#"^[ \u00A0]+[\p{L}]"#, after) { return true }
+        // « ni » nie le verbe quand il va par deux : « il est ni grand ni petit ».
+        if has(#"[ \u00A0]ni[ \u00A0]+$"#, rest) { return !has(#"\bni\b"#, next) || has(#"\b(?:ne|pas|sans|jamais|rien)\b|\bn['’]"#, clause) }
+        return false
+    }
+
+    /// Fins des infinitifs en « re » : « encore », « autre » et « contre » n'en sont pas.
+    private static let infinitives = "(?:être|faire|dire|lire|rire|crire|boire|croire|plaire|taire|traire|uire|suivre|vivre|mettre|battre|aître|[aeo]indre|[aeo]ndre|perdre|tordre|mordre|oudre|rompre|vaincre|clure)"
+
     /// Aucun sujet ni « ne » juste avant : « tu t'en souviens », « ne nous avez ».
     private static let noSubject = #"(?<!(?<![\p{L}])(?:je|tu|il|on|ne|ça|qui)[ \u00A0])(?<!(?:elle|nous|vous|ils)[ \u00A0])"#
     private static let clauseStart = #"(?<=^|[.?!…,;:\n])([ \u00A0]*(?:(?:et|mais|donc|alors|surtout|bon)[ \u00A0]+)*)"#
     private static let rules: [Rule] = [
         // « oublie pas », « t'inquiète pas », « vous inquiétez pas ».
-        Rule(clauseStart + "((?:" + orders + "|t['’]inquiètes?|t['’]en" + gap + "fais|vous" + gap + "inquiétez|vous" + gap + "en" + gap + "faites)" + pair + ")"),
+        Rule(clauseStart + "((?:" + orders + "|" + reflexive + ")" + pair + ")"),
         // « j'ai pas », « j'y vais pas ».
         Rule(start + "(j['’])((?:(?:en|y)" + gap + #")?[\p{L}]+(?:"# + pair + "|" + farPair + "))") { $0.first == "J" ? "Je " : "je " },
         // « t'as pas » ; « t'inquiète pas » est un ordre.
@@ -109,13 +147,16 @@ enum WrittenNegation {
         // « j'ai que dix minutes », « il y a que toi », « il reste que des miettes ».
         Rule(start + "(j['’])((?:en" + gap + ")?(?:ai|avais|aurai)" + only + ")") { $0.first == "J" ? "Je " : "je " },
         Rule(start + noSubject + "(t['’])((?:en" + gap + ")?(?:as|avais|auras)" + only + ")") { $0.first == "T" ? "Tu " : "tu " },
-        Rule(start + "((?:tu|ils?|elles?|on|nous|vous)" + gap + ")((?:y" + gap + ")?(?:en" + gap + ")?(?:as?|avons|avez|ont|avais|avait|avaient|aura|auront|(?:(?:me|te|lui|nous|vous|leur)" + gap + ")?rest(?:e|ait|era))" + only + ")"),
+        Rule(start + "((?:tu|ils?|elles?|on|nous|vous)" + gap + ")((?:y" + gap + ")?(?:en" + gap + ")?(?:as?|avons|avez|ont|avais|avait|avaient|aura|auront|(?:(?:me|te|lui|nous|vous|leur)" + gap + ")?rest(?:e|ait|era)(?:" + gap + "plus)?)" + only + ")"),
+        // « il reste plus qu'à signer ».
+        Rule(start + "(il" + gap + ")((?:(?:me|te|lui|nous|vous|leur|y)" + gap + ")?rest(?:e|ait|era)" + gap + "(?:plus" + gap + ")?qu['’]à(?![\\p{L}]))"),
         // « le serveur répond pas », « personne est venu ».
         Rule(#"(?<![\p{L}\p{N}'’\-])((?!(?:ne|n|y|en|que|un|une|le|la|les|ce|cet|cette|des|du|au|aux|mon|ma|ton|ta|son|sa|me|te|se|lui|leur|je|tu|ils?|elles?|on|nous|vous|si|ou|où|quand|comme|pas|plus|de|à|"# + auxiliaries + #"|été|avoir|être)"#
              + gap + #")[\p{L}\p{N}]+"# + gap + ")((?:[mts]['’]|(?:me|te|se|nous|vous|lui|leur|en|y)" + gap + ")?(?:" + plainVerbs + ")(?:" + pair + "))"),
         Rule(#"(?<=^|[.?!…,;:\n])([ \u00A0]*(?:(?:et|mais|que|car)[ \u00A0]+)?(?:personne|rien)[ \u00A0]+)((?:(?:me|te|se|nous|vous|lui|leur|en|y)[ \u00A0]+|[mts]['’])?(?:"# + plainVerbs + #")(?![\p{L}'’\-]))"#),
         // « pour pas oublier », « de rien dire ».
-        Rule(start + "((?:de|pour)" + gap + ")((?:pas|jamais|rien)" + gap + clitics + #"(?!(?:cher|hier|fier|léger|premier|dernier|entier|régulier|particulier|noir|soir)(?![\p{L}]))[\p{Ll}]{2,}(?:er|ir|re)(?![\p{L}]))"#),
+        Rule(start + "((?:de|pour)" + gap + ")((?:pas|jamais|rien)" + gap + clitics + #"(?:(?!(?:cher|hier|fier|léger|premier|dernier|entier|régulier|particulier|super|amer|noir|soir)(?![\p{L}]))[\p{Ll}]{2,}(?:er|ir)|[\p{Ll}]*"#
+             + infinitives + #")(?![\p{L}]))"#),
     ]
 
     private static let familiarYou = try! NSRegularExpression(

@@ -416,7 +416,7 @@ struct OverlaySpaceRegressionTests {
         #expect(overlay.spaceGeneration == generation + 1)
     }
 
-    @Test func panelOffTheActiveSpaceIsReplacedOncePerSpaceKeepingItsContent() async throws {
+    @Test func panelOffTheActiveSpaceIsReplacedKeepingItsContent() async throws {
         _ = NSApplication.shared
         let f = try Fixture()
         defer { f.dispose() }
@@ -427,6 +427,8 @@ struct OverlaySpaceRegressionTests {
         #expect(!overlay.replacePanelIfOffActiveSpace())
         #expect(overlay.panel === original)
 
+        let start = Date()
+        overlay.now = { start }
         overlay.isOnActiveSpace = { _ in false }
         #expect(overlay.replacePanelIfOffActiveSpace())
         let replacement = try #require(overlay.panel)
@@ -442,7 +444,7 @@ struct OverlaySpaceRegressionTests {
         #expect(!replacement.hidesOnDeactivate && !replacement.canHide)
         #expect(overlay.diagnosticState.spaceReplacements == 1)
 
-        // Même espace : pas de nouvelle tentative, même si le panneau neuf n'y est pas non plus.
+        // Même espace : pas de nouvelle tentative aussitôt, même si le panneau neuf n'y est pas non plus.
         #expect(!overlay.replacePanelIfOffActiveSpace())
         #expect(overlay.panel === replacement)
 
@@ -458,6 +460,32 @@ struct OverlaySpaceRegressionTests {
         #expect(!overlay.replacePanelIfOffActiveSpace())
         #expect(overlay.panel === current)
         #expect(overlay.diagnosticState.spaceReplacements == 2)
+    }
+
+    /// macOS n'annonce pas toujours le changement d'espace : une bulle déjà remplacée doit pouvoir l'être encore.
+    @Test func bubbleComesBackWhenTheSpaceChangeIsNotAnnounced() throws {
+        _ = NSApplication.shared
+        let f = try Fixture()
+        defer { f.dispose() }
+        let overlay = f.model.overlay
+        overlay.install(model: f.model)
+        var clock = Date()
+        overlay.now = { clock }
+        overlay.isOnActiveSpace = { _ in false }
+        #expect(overlay.replacePanelIfOffActiveSpace())
+        // Revue dans l'espace actif, puis perdue sans annonce : remplacée tout de suite.
+        overlay.isOnActiveSpace = { _ in true }
+        #expect(!overlay.replacePanelIfOffActiveSpace())
+        overlay.isOnActiveSpace = { _ in false }
+        #expect(overlay.replacePanelIfOffActiveSpace())
+        // Jamais revue : essais de plus en plus espacés, sans abandon.
+        for wait in [1.0, 2, 4, 8, 8, 8] {
+            clock += wait - 0.1
+            #expect(!overlay.replacePanelIfOffActiveSpace())
+            clock += 0.1
+            #expect(overlay.replacePanelIfOffActiveSpace())
+        }
+        #expect(overlay.spaceGeneration == 0)
     }
 
     @Test func dictationShowsTheBubbleOnANewPanelWhenTheOldOneIsOffTheActiveSpace() async throws {
@@ -509,18 +537,26 @@ struct OverlaySpaceRegressionTests {
         #expect(f.audio.starts == 1)
         #expect(f.microphoneRequests == 1)
 
-        // Un espace qui refuserait aussi le panneau neuf : une tentative, pas de remplacement en boucle.
+        // Un autre plein écran que macOS n'annonce pas : la bulle revient quand même, pendant la même dictée.
         offSpace.insert(second)
-        try await Task.sleep(nanoseconds: 600_000_000)
-        #expect(overlay.panel === second)
-        #expect(second.isVisible)
-        #expect(overlay.diagnosticState.spaceReplacements == 2)
+        let unannounced = Date().addingTimeInterval(4)
+        while overlay.panel === second, Date() < unannounced {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let third = try #require(overlay.panel)
+        #expect(third !== second)
+        #expect(third.isVisible)
+        #expect(!second.isVisible)
+        #expect(third.contentView === content)
+        #expect(!third.isKeyWindow)
+        #expect(overlay.diagnosticState.spaceReplacements == 3)
+        #expect(f.audio.starts == 1)
 
         await coordinator.end()
         #expect(coordinator.phase == .idle)
         try await Task.sleep(nanoseconds: 1_050_000_000)
         #expect(!overlay.state.presented)
-        #expect(!second.isVisible)
+        #expect(!third.isVisible)
         #expect(!f.audio.isRunning)
         #expect(f.inserted == 1)
     }
@@ -2926,6 +2962,7 @@ struct VoiceTailCoordinatorTests {
         var fileCalls = 0
         let complete = "Le lac est bleu."
         let f = try Fixture {
+            $0.skipsModelWhenReady = false
             $0.transcribe = { _, _ in fileCalls += 1; return complete }
             $0.clean = { text, _, _, _ in cleanCalls += 1; return CleanupOutcome(text: text) }
         }

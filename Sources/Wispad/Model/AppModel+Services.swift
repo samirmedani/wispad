@@ -221,7 +221,19 @@ extension AppModel {
             return outcome
         }
         if settings.cleanupEnabled, !correctionReachable { return await Self.finishHere(transcript, request) }
+        if settings.cleanupEnabled, !speech.isPassage, isReady(transcript, request) {
+            var outcome = await Self.finishHere(transcript, request)
+            outcome.uncorrected = false
+            return outcome
+        }
         return await dependencies.clean(transcript, request, speech, settings.cleanupEnabled)
+    }
+
+    /// Très courte et déjà propre : la relecture ferait attendre pour rendre le même texte.
+    private func isReady(_ transcript: String, _ request: CorrectionRequest) -> Bool {
+        guard dependencies.skipsModelWhenReady, transcript.utf8.count <= 80, settings.language.spoken(in: transcript).hasGrammar,
+              let known = DictationCoordinator.knownWord(for: transcript, language: settings.language, terms: request.dictionary) else { return false }
+        return CleanTranscript.needsNoModel(transcript, request: request, knownWord: known)
     }
 
     /// Finitions de ce Mac, hors du fil principal : une heure de parole en demande plus d'une seconde.

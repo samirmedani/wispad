@@ -29,11 +29,13 @@ enum SpokenNumbers {
         var index = start
         var consumed = false
         var afterMultiplier = false
+        // « deux cents trois cents », « mille deux mille » : où s'arrêter si le nombre lu ensuite est celui d'après.
+        var beforeWord = (current: 0, index: start), beforeGroup = start
         while index < tokens.count {
             let token = tokens[index]
-            // « vingt et un », « soixante et onze » : « et » relie seulement une unité à une dizaine.
+            // « vingt et un », « soixante et onze » : « et » ne relie qu'elles. « Trente et quinze » sont deux nombres.
             if token == "et" {
-                guard consumed, index + 1 < tokens.count, let small = units[tokens[index + 1]], small < 20,
+                guard consumed, index + 1 < tokens.count, let small = units[tokens[index + 1]], small == 1 || small == 11 && current % 100 == 60,
                       isTens(current % 100), let next = sum(current, small), sum(total, next) != nil else { break }
                 current = next
                 index += 2
@@ -47,16 +49,22 @@ enum SpokenNumbers {
                 afterMultiplier = false
                 continue
             }
+            // « un cent mètres », « un mille » : l'article, pas « un × cent ».
+            if ["cent", "cents", "mille"].contains(token), total == 0, current == 1, ["un", "une"].contains(tokens[start]) { break }
             if token == "mille" || token == "mil" || token == "thousand" {
+                if total >= 1_000 { return (total, beforeGroup) }
                 guard let scaled = product(max(current, 1), 1_000), let next = sum(total, scaled) else { break }
                 total = next
                 current = 0
+                beforeGroup = index + 1
                 consumed = true
                 afterMultiplier = true
                 index += 1
                 continue
             }
             if token == "cent" || token == "cents" || token == "hundred" {
+                // « huit cent douze cent trente-quatre » : 812, puis 134.
+                if current >= 100 { return 1..<10 ~= current % 100 ? (total + beforeWord.current, beforeWord.index) : (total + current, index) }
                 guard let next = product(max(current, 1), 100), sum(total, next) != nil else { break }
                 current = next
                 consumed = true
@@ -73,8 +81,10 @@ enum SpokenNumbers {
                 index += 1
                 continue
             }
-            guard let value = units[token], canFollow(current % 100, with: value),
+            // « vingt zéro huit » : un zéro ouvre un autre nombre.
+            guard let value = units[token], value > 0 || !consumed, canFollow(current % 100, with: value),
                   let next = sum(current, value), sum(total, next) != nil else { break }
+            beforeWord = (current, index)
             current = next
             consumed = true
             afterMultiplier = false
@@ -109,6 +119,8 @@ enum SpokenNumbers {
         if value < 20 { return low == 60 || low == 80 }
         return false
     }
+
+    static func isNumber(_ token: String) -> Bool { units[token] != nil || ["cent", "cents", "mille"].contains(token) }
 
     /// Chaque nombre dit en lettres devient ses chiffres ; les autres mots restent.
     static func spell(_ tokens: [String]) -> [String] {

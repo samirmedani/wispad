@@ -10,6 +10,23 @@ struct MeaningGuardTests {
                             keepRegister: keepRegister)
     }
 
+    // MARK: Ce que le code lit sans modèle
+
+    /// Une option, un port ou une année coupée par un « euh » : la correction les a bien écrits, le garde-fou n'y remet pas les mots dits.
+    @Test func whatTheMacReadsAloneIsNotUndone() {
+        let command = "Lance git commit --amend --no-edit sur la branche."
+        #expect(check("Lance git commit tiret tiret amend tiret tiret no tiret edit sur la branche.", command) == command)
+        #expect(check("Le serveur tourne sur localhost deux points 3000.", "Le serveur tourne sur localhost:3000.") == "Le serveur tourne sur localhost:3000.")
+        #expect(check("La maison date de mille neuf cent, euh, soixante.", "La maison date de 1960.") == "La maison date de 1960.")
+    }
+
+    /// Une correction refusée rend la transcription telle qu'entendue : la suite du traitement reconnaît ainsi un refus.
+    @Test func aRefusalReturnsTheTranscriptUntouched() {
+        let heard = "Euh, je passe prendre le pain."
+        #expect(check(heard, "") == heard)
+        #expect(check(heard, "Bonjour, voici un poème sur la mer, les vagues et le vent du large qui souffle sans fin.") == heard)
+    }
+
     // MARK: Une phrase ou un bord de texte perdu
 
     @Test func aLostSentenceComesBackInItsPlace() {

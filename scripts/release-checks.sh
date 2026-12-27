@@ -75,16 +75,16 @@ require_no_home_folder() {
   fail "chemin personnel de ce Mac dans ${${(j:, :)${(f)found}}//$app\//}."
 }
 
-# Chaque binaire de l'app, moteur de voix compris : les deux processeurs, l'équipe attendue, le runtime renforcé et
+# Chaque binaire de l'app, moteur de voix compris : puce Apple seulement, l'équipe attendue, le runtime renforcé et
 # l'horodatage d'Apple. Un seul oublié fait refuser la notarisation, ou empêche l'app de s'ouvrir.
-# Équipe « - » : répétition signée localement, où seuls les processeurs se vérifient.
+# Équipe « - » : répétition signée localement, où seul le processeur se vérifie.
 require_release_code() {
   local app="$1" team="$2" file name archs details count=0
   for file in "$app"/Contents/**/*(.N); do
     archs=$(lipo -archs "$file" 2>/dev/null) || continue
     count=$((count + 1))
     name="${file#$app/}"
-    [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || fail "$name : non universel ($archs)."
+    [[ "$archs" == arm64 ]] || fail "$name : arm64 seul attendu ($archs)."
     [[ "$team" != - ]] || continue
     details=$(codesign -dvv "$file" 2>&1) || fail "$name : signature illisible."
     [[ "$details" == *"Authority=Developer ID Application"* ]] || fail "$name : pas signé par un certificat Developer ID Application."
@@ -127,11 +127,6 @@ require_mounted_app() {
   fi
   # Lancé pour de vrai, sans rien ouvrir (AppMain) : un moteur absent ou mal signé l'arrête avant son premier code.
   [[ "$("$binary" --version 2>/dev/null)" == "$version" ]] || fail "l'app du disque ne démarre pas."
-  if arch -x86_64 /usr/bin/true 2>/dev/null; then
-    [[ "$(arch -x86_64 "$binary" --version 2>/dev/null)" == "$version" ]] || fail "l'app du disque ne démarre pas sur un Mac Intel."
-  else
-    print "Rosetta absent : démarrage sur un Mac Intel non essayé."
-  fi
 }
 
 # GitHub annonce l'empreinte du fichier contrôlé : celle que l'app compare à son téléchargement.

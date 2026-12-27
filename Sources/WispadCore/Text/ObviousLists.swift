@@ -58,8 +58,9 @@ enum ObviousLists {
         guard items.count >= 3, items.allSatisfy({ (1...6).contains($0.split(separator: " ").count) }) else { return nil }
         let shapes = Set(items.map { shape($0, english: english) })
         guard shapes.count == 1, let shape = shapes.first, shape != .clause, !WordLexicon.hasVerb(items[items.count - 1], english: english) else { return nil }
-        // « Son avis : long, lent et triste » décrit : des mots nus ne font une liste que si la phrase en annonce une.
-        guard shape != .bare || String(introduction).range(of: #"(?i)\b(?:voici|liste|suivante?s|here|following|list)\b"#, options: .regularExpression) != nil
+        // « Son avis : long, lent et triste » et « J'ai vu tout le monde : Paul, Julie et Karim » racontent : des mots nus et des noms
+        // ne font une liste que si la phrase en annonce une. « Le match a été dur : une blessure, un carton et un penalty » aussi.
+        guard shape == .action || shape == .determined && String(introduction).range(of: #"(?i)\b(?:a|ont|avait|avaient) été\b|\b(?:était|étaient|was|were|has been|have been)\b"#, options: .regularExpression) == nil || String(introduction).range(of: #"(?i)\b(?:voici|liste|suivante?s|here|following|list)\b"#, options: .regularExpression) != nil
                 || SpokenForm(String(introduction), english: english).tokens.contains(where: { $0.isNumber && $0.digits == "\(items.count)" }) else { return nil }
         return assemble(introduction: String(introduction), items: items.map { "- " + clean($0) }, ending: ending)
     }
@@ -93,7 +94,7 @@ enum ObviousLists {
         return text.trimmingCharacters(in: .whitespaces).capitalizedStart
     }
 
-    private static func sentences(in text: String) -> Int {
+    static func sentences(in text: String) -> Int {
         var count = 0, rest = text
         while let end = firstSentenceEnd(in: rest) {
             count += 1
@@ -103,7 +104,7 @@ enum ObviousLists {
     }
 
     /// Fin de la première phrase, ponctuation comprise ; nil si le texte n'en a qu'une, sans suite.
-    private static func firstSentenceEnd(in text: String) -> String.Index? {
+    static func firstSentenceEnd(in text: String) -> String.Index? {
         text.range(of: #"(?<!\betc)(?<=[\p{L}\p{N})»%€])[ \u00A0\u202F]?[.?!…]+(?=\s)"#, options: .regularExpression)?.upperBound
     }
 

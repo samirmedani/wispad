@@ -79,7 +79,7 @@ public enum DictationStructure {
     private static let metalanguage = expression(
         #"(?i)\b(?:expression|phrase|mots?|termes?|commandes?)\b[^.!?\n]{0,80}\b(?:nouveau paragraphe|à la ligne|a la ligne|nouvelle ligne|premier point|première puce|premiere puce|premièrement|premierement|new paragraph|new line|first bullet|first point|firstly)\b"#
     )
-    private static let descriptiveItem = expression(#"(?i)^(?:est|était|etait|sera|concerne|porte sur|consiste|signifie|veut dire|s['’]appelle|c['’]est|is|was|means|concerns)\b"#)
+    private static let descriptiveItem = expression(#"(?i)^(?:(?:de|du|des|d['’]|gagnée?|perdue?|marquée?)(?![\p{L}])|est|était|etait|sera|concerne|porte sur|consiste|signifie|veut dire|s['’]appelle|c['’]est|is|was|means|concerns)\b"#)
     private static let conclusion = expression(#"(?i)(?<=[.!?])[ \t]+(?=(?:en conclusion|pour conclure|in conclusion|to conclude)\b)"#)
     private static let listEnd = expression(#"(?i)(?:^|(?<=[.!?]))[ \t]*(?:fin de (?:la )?liste|end of (?:the )?list)[ \t]*[.!?](?:[ \t]+|$)"#)
     private static let breakCommands = expression(
@@ -136,6 +136,11 @@ public enum DictationStructure {
             guard item.contains(where: { $0.isLetter || $0.isNumber }),
                   !matches(item, descriptiveItem) else { return text }
             items.append(capitalizingFirstWord(item))
+        }
+        // Une phrase par élément : ce qui suit celle du dernier n'est plus la liste.
+        if ending.isEmpty, items.dropLast().allSatisfy({ ObviousLists.sentences(in: $0) <= 1 }), let end = ObviousLists.firstSentenceEnd(in: items[items.count - 1]) {
+            ending = String(items[items.count - 1][end...]).trimmingCharacters(in: .whitespaces)
+            items[items.count - 1] = String(items[items.count - 1][..<end])
         }
 
         // Des éléments séparés par des virgules n'ont pas de point : celui de la phrase ne reste pas au dernier.

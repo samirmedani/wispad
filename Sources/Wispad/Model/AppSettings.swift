@@ -14,6 +14,8 @@ struct AppSettings: Codable, Equatable {
     var voiceOfferAnswered = true
     /// Modèle de voix choisi pour ce Mac (`VoiceModel.id`) ; vide : le meilleur pour lui.
     var voiceModelChoice = ""
+    /// Mots que ce Mac entend de travers avec cette voix, trouvés en lisant un texte (`VoiceFitting`).
+    var voiceFixes: [VoiceFix] = []
     var provider: ProviderID = .xai
     var xaiModel = ProviderID.xai.defaultLiveModel
     var openAIModel = ProviderID.openAI.defaultLiveModel
@@ -67,7 +69,7 @@ struct AppSettings: Codable, Equatable {
     var pasteLastShortcut = PasteShortcut.standard
     var typingWPM = 40.0
     var soundsEnabled = true
-    /// Accord de ce qui se rapporte à la personne qui dicte : comme entendu (d'origine), au féminin ou au masculin.
+    /// Accord de ce qui se rapporte à la personne qui dicte : Homme, Femme, ou selon la phrase (d'origine).
     var speakerAgreement: SpeakerAgreement = .asHeard
     /// Maj tenue à l'arrêt de la dictée : Entrée suit le collage (message envoyé).
     var sendWithShift = true
@@ -135,6 +137,7 @@ struct AppSettings: Codable, Equatable {
         voiceMovesHere = value(.voiceMovesHere, defaults.voiceMovesHere)
         voiceOfferAnswered = value(.voiceOfferAnswered, false)
         voiceModelChoice = value(.voiceModelChoice, defaults.voiceModelChoice)
+        voiceFixes = value(.voiceFixes, [Lenient<VoiceFix>]()).compactMap(\.value)
         provider = value(.provider, defaults.provider)
         xaiModel = Self.knownLiveModel(value(.xaiModel, defaults.xaiModel), provider: .xai)
         openAIModel = Self.knownLiveModel(value(.openAIModel, defaults.openAIModel), provider: .openAI)
@@ -263,12 +266,12 @@ struct AppSettings: Codable, Equatable {
         return decoded(storedBlock(in: defaults) ?? [:]) ?? existingInstallDefaults
     }
 
-    /// Nouvelle installation : on dicte sur ce Mac, sans clé ni compte, dès que sa puce le permet.
+    /// Nouvelle installation : on dicte sur ce Mac, sans clé ni compte.
     static var firstInstall: AppSettings { firstInstall(in: .current) }
 
     static func firstInstall(in locale: Locale) -> AppSettings {
         var settings = AppSettings()
-        if VoiceModel.runsWell { settings.voiceSource = .mac }
+        settings.voiceSource = .mac
         // Une date s'écrit comme elle se dit : « 3 novembre », « November 3 ». « 03/11 » se lit de deux façons.
         settings.dateFormat.monthInWords = true
         let region = locale.region?.identifier ?? "GB"

@@ -71,7 +71,9 @@ struct SettingsSnapshotTests {
         var local = french
         local.cleanupEnabled = false
         local.speakerAgreement = .feminine
-        for (name, settings) in [("relu", french), ("sans-relecture", local), ("anglais", english)] {
+        var man = french
+        man.speakerAgreement = .masculine
+        for (name, settings) in [("relu", french), ("homme", man), ("sans-relecture", local), ("anglais", english)] {
             try await draw("ecriture-\(name)", height: 1_560, Demo.model(settings, keys: Self.keys)) { WritingPane() }
         }
     }
@@ -162,7 +164,7 @@ struct SettingsSnapshotTests {
 
     /// Wispad 1.0, face à cette dernière version publiée.
     private static func status(latest: String) -> BuildStatus {
-        let status = BuildStatus(info: ["CFBundleShortVersionString": "1.0.0", "WispadRelease": true], defaults: UserDefaults(suiteName: "wispad.apercu.\(UUID().uuidString)")!)
+        let status = BuildStatus(info: ["CFBundleShortVersionString": "1.0.0", "WispadRelease": true], defaults: UserDefaults(suiteName: TestPreferences.suite("apercu"))!)
         let release = releases.first { $0.version == SemanticVersion(latest) } ?? releases[0]
         status.fetchLatest = { .release(release) }
         status.fetchHistory = { nil }

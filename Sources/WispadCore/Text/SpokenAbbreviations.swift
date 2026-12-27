@@ -17,12 +17,12 @@ public enum SpokenAbbreviations {
         "la", "le", "les", "l", "un", "une", "ce", "cette", "ces",
         "ma", "ta", "sa", "mon", "ton", "son", "notre", "votre", "leur", "leurs",
         // Mots qui annoncent une lettre, une touche, une forme ou une version
-        "lettre", "touche", "raccourci", "ctrl", "control", "contrôle", "cmd", "commande", "command",
+        "double", "lettre", "touche", "raccourci", "ctrl", "control", "contrôle", "cmd", "commande", "command",
         "pomme", "alt", "option", "shift", "maj", "col", "en", "a", "à", "de", "du", "des", "ou", "et",
         "point", "axe", "plan", "version", "niveau", "type", "classe", "série", "zone", "modèle",
         "format", "ligne", "colonne", "rang", "profil", "vitamine",
         // Noms donnés dans un calcul ou un programme (« la fonction v retourne trois »)
-        "fonction", "variable", "paramètre", "valeur", "vecteur", "constante", "champ", "argument",
+        "fonction", "variable", "paramètre", "valeur", "vecteur", "constante", "champ", "argument", "tiret", "underscore", "bas",
     ]
 
     /// Mots qui ne suivent pas « vers » (amorces coupées « le site v de Paul », énumérations « v ou w »).

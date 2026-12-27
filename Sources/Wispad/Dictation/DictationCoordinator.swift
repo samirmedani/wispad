@@ -1380,9 +1380,8 @@ final class DictationCoordinator {
         let transcriptionBegan = KeyboardTap.now()
         do {
             // Personne n'attend pour coller : seul le délai du réseau borne cet appel.
-            let raw = FranglaisNormalizer.normalize(try await transcribeFile(URL(fileURLWithPath: path), speech: speech,
-                                                                             seconds: record.durationSeconds, run: run, bounded: false),
-                                                    language: model.settings.language)
+            let raw = model.asMeant(try await transcribeFile(URL(fileURLWithPath: path), speech: speech,
+                                                                             seconds: record.durationSeconds, run: run, bounded: false))
             run.trace.timings.transcriptionMs = max(0, KeyboardTap.now() - transcriptionBegan)
             guard generation == token, !Task.isCancelled else { return }
             let correctionBegan = KeyboardTap.now()

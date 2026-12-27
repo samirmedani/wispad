@@ -44,7 +44,7 @@ struct HistoryBackupTests {
         try FileManager.default.contentsOfDirectory(atPath: (path as NSString).deletingLastPathComponent).sorted()
     }
 
-    @Test func theBaseIsCopiedBeforeItEvolvesThenEveryWeek() throws {
+    @Test func theBaseIsCopiedBeforeItEvolvesThenEveryDay() throws {
         try withBase { backup, path in
             #expect(!backup.isDueBeforeOpening, "première installation : rien à copier")
             do { try fill(backup.open().store, 0..<20) }
@@ -58,8 +58,8 @@ struct HistoryBackupTests {
             let store = try backup.open().store
             #expect(!backup.isDueBeforeOpening)
             #expect(try HistoryStore(opening: backup.copy.path).schemaVersion() == 0, "copiée avant d'évoluer")
-            #expect(!backup.isDue(for: store, now: now.addingTimeInterval(6 * 86_400)))
-            #expect(backup.isDue(for: store, now: now.addingTimeInterval(8 * 86_400)))
+            #expect(!backup.isDue(for: store, now: now.addingTimeInterval(12 * 3_600)))
+            #expect(backup.isDue(for: store, now: now.addingTimeInterval(86_390)))
             // Une dictée supprimée ne reste pas dans la copie.
             try store.deleteDictation(id: "d3")
             #expect(backup.isDue(for: store))

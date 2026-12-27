@@ -5,7 +5,7 @@ import Testing
 /// Réglages retirés (raccourcis vocaux, transcription sur le Mac, serveur de correction) : effacés des préférences au lancement, sur des préférences temporaires.
 struct RetiredSettingsTests {
     private struct Fixture {
-        let suite = "wispad-retired-\(UUID().uuidString)"
+        let suite = TestPreferences.suite("retired")
         let defaults: UserDefaults
 
         init() throws {

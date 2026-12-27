@@ -3,6 +3,11 @@ import Foundation
 /// Garde-fou appliqué au texte rendu par le modèle de correction : il ne garde que des retouches fidèles
 /// à ce qui a été dit. Le modèle ne doit ni recopier le contexte, ni traduire un mot, ni inventer une marque.
 public enum FidelityGuard {
+    private static func plainlyHeard(_ transcript: String, english: Bool) -> String {
+        let heard = DictatedCode.apply(Hesitations.remove(transcript, english: english), english: english)
+        return english ? heard : WrittenGrammar.expandOralSpellings(heard)
+    }
+
     /// Texte à coller : la correction si elle est fidèle, sinon la transcription, retouchée au besoin.
     public static func check(
         transcript: String,
@@ -22,6 +27,24 @@ public enum FidelityGuard {
                 hearings: (alternative.map { [$0] } ?? []) + otherHearings, dictionary: dictionary, language: language)
             return isFaithful ? corrected : transcript
         }
+        // Ce que le code sait lire sans modèle est dit : « tiret tiret amend » vaut « --amend », et un « euh » au milieu d'une année ne la coupe pas.
+        let plain = plainlyHeard(transcript, english: language == .english)
+        return compare(transcript: plain, corrected: corrected, context: context, dictionary: dictionary, previousDictations: previousDictations,
+                       alternative: alternative, otherHearings: otherHearings, language: language, keepRegister: keepRegister) ?? transcript
+    }
+
+    /// nil : la correction est refusée en entier.
+    private static func compare(
+        transcript: String,
+        corrected: String,
+        context: String?,
+        dictionary: [String],
+        previousDictations: [String],
+        alternative: String?,
+        otherHearings: [String],
+        language: DictationLanguage,
+        keepRegister: Bool
+    ) -> String? {
         let heard = locatedWords(in: transcript).map(\.text)
         let grammarReference = language == .english ? transcript : WrittenGrammar.reference(transcript)
         // Autre écoute du même audio : un mot repris de là a été entendu, ce n'est ni une invention ni une traduction.
@@ -30,7 +53,7 @@ public enum FidelityGuard {
         let alsoHeard = ((alternative.map { [$0] } ?? []) + otherHearings).flatMap { locatedWords(in: $0).map(\.text) }
         let locatedCorrected = locatedWords(in: corrected)
         let written = locatedCorrected.map(\.text)
-        guard !heard.isEmpty, !written.isEmpty else { return written.isEmpty ? transcript : corrected }
+        guard !heard.isEmpty, !written.isEmpty else { return written.isEmpty ? nil : corrected }
         // Une correction enlève des hésitations et ajoute de la ponctuation : elle n'allonge pas le texte.
         // Seuls les mots comptent : les guillemets d'une citation ou un deux-points isolé n'en sont pas.
         let spoken = heard.filter(isWord).count
@@ -38,12 +61,12 @@ public enum FidelityGuard {
             // Pas de crédit de mots libre : un dépassement doit correspondre aux seules expansions reconnues.
             guard grammarReference != transcript,
                   WrittenGrammar.matches(reference: grammarReference, corrected: corrected)
-            else { return transcript }
+            else { return nil }
         }
         if copiesContext(written: written, heard: heard, context: context, additional: previousDictations, alsoHeard: alsoHeard) {
-            return transcript
+            return nil
         }
-        if losesTheDictation(heard: heard, written: written, alsoHeard: alsoHeard) { return transcript }
+        if losesTheDictation(heard: heard, written: written, alsoHeard: alsoHeard) { return nil }
         let repaired = restoreTranslatedWords(
             heard: heard,
             written: written,
@@ -70,10 +93,10 @@ public enum FidelityGuard {
         if spoken <= shortDictationWords,
            changesShortDictation(heard: heard, corrected: dated, alsoHeard: alsoHeard, prelocatedCorrected: locatedDated),
            (grammarReference == transcript || !WrittenGrammar.matches(reference: grammarReference, corrected: dated)) {
-            return transcript
+            return nil
         }
         // Une transcription sans mot (« … ») dont la réponse n'était qu'une référence inventée : rien ne resterait à coller.
-        if dated.allSatisfy(\.isWhitespace) { return transcript }
+        if dated.allSatisfy(\.isWhitespace) { return nil }
         // Phrase perdue, nombre changé, négation ajoutée, mot remplacé par un autre : les mots dits reprennent leur place.
         guard let faithful = MeaningGuard.repair(
             transcript: transcript,
@@ -82,7 +105,7 @@ public enum FidelityGuard {
             dictionary: dictionary,
             english: language == .english,
             keepRegister: keepRegister
-        ) else { return transcript }
+        ) else { return nil }
         // Un petit mot utile retiré (« pas », « vraiment », « si ») reprend sa place dans la correction. Jeter toute
         // la correction pour lui recollait la transcription brute, « euh » compris : 27 dictées réelles sur 31 du
         // 30 au 31 octobre 2026.
@@ -90,7 +113,7 @@ public enum FidelityGuard {
             heard: heard,
             corrected: faithful,
             prelocatedCorrected: faithful == corrected ? locatedCorrected : nil
-        ) else { return transcript }
+        ) else { return nil }
         guard let alternative, !alternative.isEmpty else { return kept }
         return CorrectionPatch.keepHeardWord(corrected: kept, transcript: transcript, alternative: alternative)
     }

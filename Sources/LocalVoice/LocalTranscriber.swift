@@ -24,6 +24,10 @@ public final class LocalTranscriber: @unchecked Sendable {
         /// Phrases figées, puis texte de la fenêtre en cours.
         var frozen: [String] = []
         var current = ""
+        /// Silences après les phrases figées, puis après celles de la fenêtre en cours.
+        var frozenPauses: [SpokenPauses.Mark] = []
+        var currentPauses: [SpokenPauses.Mark] = []
+        var frozenWords = 0
         /// Demande en attente, demande en cours. Chaque numéro n'est rendu qu'une fois.
         var waiting: Range<Int>?
         var running: (range: Range<Int>, id: Int)?
@@ -168,6 +172,7 @@ public final class LocalTranscriber: @unchecked Sendable {
     }
 
     private func deliver(_ result: Result<Heard, Error>, window: Range<Int>, id: Int) {
+        let pauses = (try? result.get()).map(SpeechWindows.pauses) ?? []
         let (end, outcome, heard): (CheckedContinuation<String, Error>?, Result<String, Error>, (String, Bool)?) = state.withLock { state in
             guard !state.cancelled else { return (nil, .failure(CancellationError()), nil) }
             state.running = nil
@@ -176,9 +181,11 @@ public final class LocalTranscriber: @unchecked Sendable {
             case .success(let said):
                 state.failure = nil
                 state.current = said.text
+                state.currentPauses = pauses
                 if let cut = state.windows.split(said, window: window) {
                     state.frozen.append(cut.done)
                     state.current = cut.rest
+                    Self.freezePauses(words: SpokenPauses.words(in: cut.done).count, in: &state)
                     state.windows.freeze(at: cut.at)
                     Self.forget(before: cut.at, in: &state)
                     // Une demande déjà rangée partait de l'ancienne fenêtre : elle repart de la nouvelle.
@@ -198,6 +205,20 @@ public final class LocalTranscriber: @unchecked Sendable {
         }
         if let heard { onText?(heard.0, heard.1) }
         end?.resume(with: outcome)
+    }
+
+    /// Les silences d'une phrase figée le sont aussi ; ceux d'après se comptent depuis la nouvelle fenêtre.
+    private static func freezePauses(words: Int, in state: inout State) {
+        state.frozenPauses += state.currentPauses.filter { $0.words <= words }.map { .init(words: $0.words + state.frozenWords, seconds: $0.seconds) }
+        state.currentPauses = state.currentPauses.filter { $0.words > words }.map { .init(words: $0.words - words, seconds: $0.seconds) }
+        state.frozenWords += words
+    }
+
+    /// Silences entre les phrases du texte entendu jusqu'ici.
+    public var pauses: SpokenPauses {
+        state.withLock { state in
+            SpokenPauses(heard: Self.text(state), marks: state.frozenPauses + state.currentPauses.map { .init(words: $0.words + state.frozenWords, seconds: $0.seconds) })
+        }
     }
 
     /// Une phrase figée ne sera plus jamais écoutée : une longue dictée ne garde en mémoire que sa dernière minute.

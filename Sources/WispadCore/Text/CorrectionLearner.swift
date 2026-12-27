@@ -37,7 +37,8 @@ public enum CorrectionLearner {
         for hunk in replacements(Array(old[oldWindow]), Array(new[newWindow])) {
             let oldRange = (hunk.oldStart + oldWindow.lowerBound)..<(hunk.oldEnd + oldWindow.lowerBound)
             guard oldRange.overlaps(span) else { continue }
-            let (heard, written) = core(hunk.oldWords.map(strip), hunk.newWords.map(strip))
+            let (heard, corrected) = core(hunk.oldWords.map(strip), hunk.newWords.map(strip))
+            let written = withoutAdditions(corrected, heard: heard)
             guard let term = candidate(old: heard, new: written) else { continue }
             let termKey = key(term)
             guard !knownKeys.contains(termKey), !learned.contains(where: { key($0.corrected) == termKey }) else { continue }
@@ -64,6 +65,37 @@ public enum CorrectionLearner {
         }
         return (heard, written)
     }
+
+    /// Ce qui corrige vraiment les mots entendus. Un mot ajouté à côté n'est pas une correction : « problème » → « problème mdr »
+    /// n'apprend rien, « openai » → « OpenAI mdr » apprend « OpenAI ».
+    static func withoutAdditions(_ written: [String], heard: [String]) -> [String] {
+        var written = written
+        while written.count > 1, let last = written.last, isChatNoise(last) { written.removeLast() }
+        while written.count > 1, let first = written.first, isChatNoise(first) { written.removeFirst() }
+        let wanted = heard.map(key)
+        guard written.count > heard.count, !wanted.isEmpty else { return written }
+        for start in 0...(written.count - heard.count) where written[start..<(start + heard.count)].map(key) == wanted {
+            return Array(written[start..<(start + heard.count)])
+        }
+        return written
+    }
+
+    /// Ce que ce mot du dictionnaire a de plus que ce qui avait été entendu n'est qu'un ajout (« avant » → « avant mdr »).
+    public static func isAddition(_ term: String, to heard: String) -> Bool {
+        let written = words(in: term).map(strip).filter { !$0.isEmpty }, said = words(in: heard).map(strip).filter { !$0.isEmpty }
+        return !said.isEmpty && written.count > said.count && withoutAdditions(written, heard: said).map(key) == said.map(key)
+    }
+
+    /// Rires et abréviations de message, allongés ou non : « mdrrr », « xDDD », « ptdr », « loool », « hahaha ».
+    static func isChatNoise(_ word: String) -> Bool {
+        let word = key(word)
+        return chatNoise.contains(word) || word.range(of: #"^(?:p?t?m+d+r+|p+t+d+r+|x+d+|l+o+l+|(?:h+[aeiou]+){2,}h*|(?:a+h+){2,}a*)$"#, options: .regularExpression) != nil
+    }
+
+    private static let chatNoise: Set<String> = [
+        "ptn", "wtf", "ntm", "tg", "fdp", "svp", "stp", "jpp", "osef", "wesh", "wsh", "frr", "frero", "frerot", "slt", "cc", "bjr", "pcq",
+        "pck", "psk", "tkt", "omg", "lmao", "btw", "idk", "imo", "asap", "ok", "okay",
+    ]
 
     /// Retouche acceptée : 1 à 3 mots remplacés par 1 à 2 mots qui sonnent pareil.
     static func candidate(old: [String], new: [String]) -> String? {

@@ -15,6 +15,8 @@ public enum FranglaisNormalizer {
         var result = text
         // Ordinaux en exposant (« 2ᵈᵉ », « 1ᵉʳ ») : le mot dit, avant comme après la correction.
         result = SpokenOrdinals.restore(result)
+        // « trois double v point exemple point fr » → « www point exemple point fr » : `DictatedAddress` ou la correction finit.
+        result = replace(result, spokenWeb, "www")
         // « v. » de la mise en forme française d'xAI : « vers », avant comme après la correction.
         result = SpokenAbbreviations.restore(result)
         result = joinHardwareReferences(result)
@@ -190,7 +192,16 @@ public enum FranglaisNormalizer {
     private static let mishearings: [(NSRegularExpression?, String)] = [
         (try? NSRegularExpression(pattern: #"(?i)(?<![\p{L}\p{N}])(?:services?|server less|serveur less|serveurless) functions(?![\p{L}\p{N}])"#), "serverless functions"),
         (try? NSRegularExpression(pattern: #"(?i)(?<![\p{L}\p{N}])day inference(?![\p{L}\p{N}])"#), "AI inference"),
+        // « What's app store review » reste.
+        (try? NSRegularExpression(pattern: #"(?i)(?<![\p{L}\p{N}])what['’]s app(?![\p{L}\p{N}]| store)"#), "WhatsApp"),
+        (try? NSRegularExpression(pattern: #"(?i)(?<![\p{L}\p{N}])java script(?![\p{L}\p{N}])"#), "JavaScript"),
+        // « un fichier de type script », « choisis le type script » : une sorte de fichier.
+        (try? NSRegularExpression(pattern: #"(?i)(?<![\p{L}\p{N}])(?<!\b(?:de|le|un|ce|quel|the|a|of|this|which) )(?<!\b(?:fichiers?|éléments?|balises?|objets?|documents?) du )type script(?![\p{L}\p{N}])"#), "TypeScript"),
     ]
+
+    /// « trois double v », « w w w », « triple w », devant une adresse complète.
+    private static let spokenWeb = try? NSRegularExpression(
+        pattern: #"(?i)(?<![\p{L}\p{N}])(?:(?:trois|3|triple)[ -](?:fois )?(?:w|doubles?[ -](?:v|vé|u))|(?:w|double[ -][vu])(?:[ -]?(?:w|double[ -][vu])){2})(?=(?: (?:point|dot) |\.)[\p{L}\p{N}._\-]+(?: (?:point|dot|tiret|dash) [\p{L}\p{N}._\-]+)*(?: (?:point|dot) |\.)\p{L}{2,4}(?![\p{L}\p{N}]))"#)
 
     // MARK: - Three.js
 
@@ -280,7 +291,7 @@ public enum FranglaisNormalizer {
             OAuth.spaced, OAuth.candidates, OAuth.product, OAuth.version, OAuth.strong, OAuth.weak,
             PastParticiple.beforeObject, PastParticiple.afterPronoun,
             EnvironmentVariable.singular, EnvironmentVariable.plural, sentenceBoundary,
-            ThreeJS.joined, ThreeJS.spaced, ThreeJS.people, ThreeJS.englishBefore, ThreeJS.file, ThreeJS.webTool, ThreeJS.code,
+            spokenWeb, ThreeJS.joined, ThreeJS.spaced, ThreeJS.people, ThreeJS.englishBefore, ThreeJS.file, ThreeJS.webTool, ThreeJS.code,
         ]
         return all.compactMap { $0 } + mishearings.compactMap { $0.0 }
     }

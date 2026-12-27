@@ -8,7 +8,7 @@ import Testing
 @MainActor
 struct StartupRescueTests {
     private final class Preferences {
-        let suite = "wispad-secours-" + UUID().uuidString
+        let suite = TestPreferences.suite("secours")
         let defaults: UserDefaults
 
         init() throws { defaults = try #require(UserDefaults(suiteName: suite)) }

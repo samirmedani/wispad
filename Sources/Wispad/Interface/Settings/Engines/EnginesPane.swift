@@ -14,6 +14,9 @@ struct EnginesPane: View {
             KeysGroup()
             SpendingGroup()
         }
+        .sheet(item: Binding(get: { model.voiceFitting }, set: { if $0 == nil { model.voiceFitting?.close() } })) { fitting in
+            VoiceFittingSheet(fitting: fitting).environment(model)
+        }
         .task(id: model.cleanupKeys.keys.sorted()) { await TextModelDirectory.shared.refresh(keys: model.cleanupKeys) }
     }
 
@@ -21,10 +24,8 @@ struct EnginesPane: View {
         let source = model.chosenVoiceSource
         return SettingGroup(String(localized: "Ta voix")) {
             SettingChoice(String(localized: "Sur ce Mac"),
-                          VoiceModel.runsWell ? String(localized: "Gratuit et sans connexion. Ta voix ne sort pas d'ici.")
-                              : String(localized: "Demande une puce Apple : ce Mac écrirait trop lentement."),
+                          String(localized: "Gratuit et sans connexion. Ta voix ne sort pas d'ici."),
                           isOn: source == .mac) { model.chooseVoiceSource(.mac) }
-                .disabled(!VoiceModel.runsWell)
             if source == .mac {
                 LocalVoiceRows().padding(.leading, SettingChoice.indent)
             } else if !model.needsLocalVoice, let kept = model.voice.keptSize {
@@ -76,6 +77,7 @@ private struct LocalVoiceRows: View {
                 Segments(selection: Binding(get: { chosen }, set: { model.chooseVoiceModel($0) }), options: VoiceModel.all) { $0.name }
             }
             SettingLine { VoiceModelStatus() }
+            VoiceFittingRows()
         }
     }
 }
@@ -205,7 +207,6 @@ private struct OnlineVoiceRows: View {
                     CheckedItem(title: String(localized: "Ce Mac"), detail: String(localized: "Marche sans connexion"), isOn: here) {
                         model.chooseVoiceRelay(AppSettings.voiceRelayMac)
                     }
-                    .disabled(!VoiceModel.runsWell)
                     CheckedItem(title: String(localized: "Aucun"), isOn: relay == nil && !here) { model.chooseVoiceRelay(AppSettings.voiceRelayOff) }
                     Section(model.hasKey(provider.other) ? provider.other.displayName : String(localized: "\(provider.other.displayName), sans clé")) {
                         ForEach(ProviderCatalog.models(for: provider.other)) { other in

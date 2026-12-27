@@ -49,7 +49,7 @@ struct SpokenForm {
         var reader = Reader(commas: english ? Self.commas(in: text) : [])
         reader.read(Self.pieces(of: words), words: words)
         self.words = words
-        let read = Self.readNumbers(reader.tokens, particles: reader.particles)
+        let read = Self.readNumbers(reader.tokens, particles: reader.particles, english: english)
         (tokens, particles) = (asSaid ? Self.currenciesLast(read.tokens) : read.tokens, read.particles)
     }
 
@@ -261,6 +261,13 @@ struct SpokenForm {
         private mutating func letters(_ piece: Piece, next: Piece?, in word: Word) {
             let key = CorrectionLearner.key(piece.text)
             guard !key.isEmpty, !TranscriptEquivalence.fillers.contains(key) else { return }
+            // « livres sterling » et « £ » : une seule unité.
+            if key == "sterling", !broken, let last = tokens.last, ["livre", "livres"].contains(last.key) {
+                tokens[tokens.count - 1].key = key
+                tokens[tokens.count - 1].words = last.words.lowerBound...piece.word
+                tokens[tokens.count - 1].range.length = NSMaxRange(piece.range) - last.range.location
+                return
+            }
             if piece.afterApostrophe, let ending = SpokenForm.englishEndings[key], let last = tokens.last {
                 // « don't » → « do not » : le « n » appartient à la négation.
                 if key == "t" {
@@ -298,7 +305,7 @@ struct SpokenForm {
 
     /// Nombres dits en lettres, ordinaux compris, lus sans franchir une ponctuation ; « douze pour cent » et « 12 % »,
     /// « cinquante mille » et « 50 k » se valent. Les « ne » gardent leur jeton suivant.
-    private static func readNumbers(_ tokens: [Token], particles: [Particle]) -> (tokens: [Token], particles: [Particle]) {
+    private static func readNumbers(_ tokens: [Token], particles: [Particle], english: Bool) -> (tokens: [Token], particles: [Particle]) {
         var result: [Token] = [], index = 0
         // Dernier nombre en millions ou en milliards : « cinq cent mille » le complète.
         var scaled = (index: -1, factor: 0)
@@ -348,6 +355,17 @@ struct SpokenForm {
                 result.append(tokens[index])
                 let next = index + 1 < tokens.count && !tokens[index + 1].afterBreak ? tokens[index + 1].key : ""
                 let unit = next == "zero" ? 0 : SpokenNumbers.parse([next], from: 0).flatMap { (1...9).contains($0.value) ? $0.value : nil }
+                // « zéro huit cent dix » : 0810, pas 08 puis 110.
+                var end = index + 1
+                while end < tokens.count, end - index < 8, !tokens[end].afterBreak { end += 1 }
+                if !english, unit != nil, index + 2 < end, ["cent", "cents"].contains(tokens[index + 2].key),
+                   let (value, count) = SpokenNumbers.parse(tokens[(index + 1)..<end].map(\.key), from: 0), value < 1_000 {
+                    join(count + 1)
+                    result[result.count - 1].key = "\(value)"
+                    result[result.count - 1].digits = "0\(value)"
+                    result[result.count - 1].isNumber = true
+                    continue
+                }
                 join(unit == nil ? 1 : 2)
                 result[result.count - 1].key = "\(unit ?? 0)"
                 result[result.count - 1].digits = unit.map { "0\($0)" } ?? "0"
@@ -355,12 +373,18 @@ struct SpokenForm {
             } else {
                 var end = index + 1
                 while end < tokens.count, end - index < 14, !tokens[end].afterBreak { end += 1 }
-                let run = tokens[index..<end].map { ordinals[$0.key] ?? $0.key }
-                guard let (value, count) = SpokenNumbers.parse(run, from: 0), count > 0 else {
+                // « fifty cents » : la monnaie, pas « cinquante cents ».
+                let run = tokens[index..<end].map { english && ["cent", "cents"].contains($0.key) ? "¢" : ordinals[$0.key] ?? $0.key }
+                guard var (value, count) = SpokenNumbers.parse(run, from: 0), count > 0 else {
                     result.append(tokens[index])
                     moved.append(result.count - 1)
                     index += 1
                     continue
+                }
+                // « à huit heures vingt et une réunion est prévue » : l'article de la suite, pas vingt et un.
+                if !english, count > 2, run[count - 2] == "et", opensNoun(run, at: count - 1, after: result.last?.key ?? "", written: tokens[index + count - 1].key) {
+                    count -= 2
+                    value -= 1
                 }
                 let ordinal = ordinals[tokens[index + count - 1].key] != nil
                 // « une seconde » est une durée.
@@ -378,7 +402,9 @@ struct SpokenForm {
                 result[result.count - 1].isNumber = ordinal || value != 1 || count > 1
                 result[result.count - 1].digits = result[result.count - 1].isNumber ? "\(value)" : ""
             }
-            if index < tokens.count, !tokens[index].afterBreak, let factor = scales[tokens[index].key], !result[result.count - 1].key.hasSuffix("e"),
+            // « un mille cinq cents mètres » : « un » est l'article.
+            let isArticle = !english && result[result.count - 1].key == "1" && !result[result.count - 1].isNumber && index < tokens.count && tokens[index].key == "mille"
+            if index < tokens.count, !isArticle, !tokens[index].afterBreak, let factor = scales[tokens[index].key], !result[result.count - 1].key.hasSuffix("e"),
                let value = Int(result[result.count - 1].writtenDigits), value > 0, value < 1_000 {
                 scale(value, by: factor)
                 if factor > 1_000 { scaled = (result.count - 1, factor) }
@@ -388,7 +414,7 @@ struct SpokenForm {
                let rest = Int(last.digits), !last.key.hasSuffix("e"), (1_000..<scaled.factor).contains(rest) { absorb(into: scaled.index, value: high + rest) }
             guard result[result.count - 1].isNumber || result[result.count - 1].key == "1", index < tokens.count, !tokens[index].afterBreak
             else { continue }
-            if ["pour", "per"].contains(tokens[index].key), index + 1 < tokens.count, ["cent", "cents", "100"].contains(tokens[index + 1].key) {
+            if ["pour", "per"].contains(tokens[index].key), index + 1 < tokens.count, ["cent", "cents", "100"].contains(tokens[index + 1].key), !isPrice(tokens, from: index + 1) {
                 result.append(tokens[index])
                 join(2)
                 result[result.count - 1].key = "pourcent"
@@ -396,6 +422,28 @@ struct SpokenForm {
         }
         moved.append(result.count)
         return (result, particles.map { Particle(word: $0.word, range: $0.range, next: moved[min($0.next, moved.count - 1)]) })
+    }
+
+    /// « et une » suivi d'un nom au singulier (« vingt et une réunion »), ou « un menu à vingt et un à trente-cinq euros » : un article.
+    private static func opensNoun(_ run: [String], at article: Int, after previous: String, written: String) -> Bool {
+        guard ["un", "une"].contains(run[article]), ["un", "une"].contains(written), article + 1 < run.count else { return false }
+        let next = run[article + 1]
+        if next == "a" { return previous == "a" && article + 2 < run.count && SpokenNumbers.parse([run[article + 2]], from: 0) != nil }
+        if ["autre", "seul", "seule", "petit", "petite", "grand", "grande", "nouveau", "nouvelle", "dernier", "derniere"].contains(next) { return true }
+        guard written == "une", next.count > 3, next.allSatisfy(\.isLetter), !"sxz".contains(next.last ?? " "), !MeaningGuard.light.contains(next),
+              !singular.contains(next), !SpokenNumbers.isNumber(next) else { return false }
+        return true
+    }
+    /// Unités et mots déjà ramenés au singulier, qui suivent un nombre.
+    private static let singular = Set(sameWords.values).union(currencies).union(["pour", "virgule", "mille", "million", "piece", "chacun", "chacune", "exactement", "environ"])
+
+    /// « deux pour cent euros », « dix pour cent cinquante euros » : un prix, pas un pourcentage.
+    private static func isPrice(_ tokens: [Token], from index: Int) -> Bool {
+        var end = index
+        while end < tokens.count, end - index < 6, end == index || !tokens[end].afterBreak { end += 1 }
+        let run = tokens[index..<end].map(\.key)
+        let count = SpokenNumbers.parse(run, from: 0)?.next ?? 1
+        return count < run.count && ["euro", "dollar", "sterling", "balles", "francs"].contains(run[count])
     }
 
     /// Un signe de monnaie écrit avant son nombre passe après lui, décimales comprises.

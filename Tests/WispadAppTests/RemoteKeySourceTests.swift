@@ -5,7 +5,7 @@ import Testing
 
 @Suite struct RemoteKeySourceTests {
     private func defaults(_ values: [String: String]) -> UserDefaults {
-        let suite = "wispad.tests.remote.\(UUID().uuidString)"
+        let suite = TestPreferences.suite("remote")
         let defaults = UserDefaults(suiteName: suite)!
         for (key, value) in values { defaults.set(value, forKey: key) }
         return defaults

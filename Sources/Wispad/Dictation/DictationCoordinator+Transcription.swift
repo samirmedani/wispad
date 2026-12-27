@@ -113,7 +113,7 @@ extension DictationCoordinator {
     /// après elle. nil : rien n'a été dit.
     func transcript(from raw: String, job: FinishJob, model: AppModel, began: Int) -> String? {
         let run = job.capture.run
-        let transcript = FranglaisNormalizer.normalize(raw.trimmingCharacters(in: .whitespacesAndNewlines), language: model.settings.language)
+        let transcript = model.asMeant(raw.trimmingCharacters(in: .whitespacesAndNewlines))
         run.trace.timings.transcriptionMs = max(0, KeyboardTap.now() - began)
         guard transcript.isEmpty else { return transcript }
         run.trace.outcome = .noSpeech

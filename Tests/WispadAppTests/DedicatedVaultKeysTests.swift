@@ -24,7 +24,7 @@ struct DedicatedVaultKeysTests {
     }
 
     @Test func vaultCommandIsOnlyUsedWhenConfigured() throws {
-        let defaults = try #require(UserDefaults(suiteName: "wispad-secret-command-\(UUID().uuidString)"))
+        let defaults = try #require(UserDefaults(suiteName: TestPreferences.suite("secret-command")))
         #expect(APIKeys.Vault.configuredTool(environment: [:], defaults: defaults) == nil)
         defaults.set("~/bin/secret", forKey: "wispad.secretCommand")
         #expect(APIKeys.Vault.configuredTool(environment: [:], defaults: defaults)?.path == NSHomeDirectory() + "/bin/secret")

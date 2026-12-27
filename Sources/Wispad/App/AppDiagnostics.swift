@@ -238,17 +238,4 @@ enum AppDiagnostics {
         </details>
         """
     }
-
-    /// « Apple Silicon » ou « Intel », comme le formulaire de bug. Une app Intel traduite par Rosetta tourne sur Apple
-    /// Silicon.
-    static var macKind: String {
-        #if arch(arm64)
-        return "Apple Silicon"
-        #else
-        var translated: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        if sysctlbyname("sysctl.proc_translated", &translated, &size, nil, 0) == 0, translated == 1 { return "Apple Silicon" }
-        return "Intel"
-        #endif
-    }
 }

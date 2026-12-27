@@ -8,6 +8,7 @@ struct WritingPane: View {
     var body: some View {
         SettingsPage(pane: .writing) {
             WritingSample()
+            if hasGrammar, model.settings.language != .english { agreement }
             SettingGroup(String(localized: "Mise en page")) {
                 if hasGrammar {
                     SettingToggle(String(localized: "Listes"),
@@ -17,20 +18,17 @@ struct WritingPane: View {
                     SettingToggle(String(localized: "Listes"), String(localized: "Une énumération devient une liste."),
                                   isOn: model.setting(\.structureDictation))
                 }
-                if model.proofreads {
-                    SettingToggle(String(localized: "Paragraphes"), String(localized: "Une longue dictée passe à la ligne à chaque changement d'idée."),
-                                  isOn: model.setting(\.autoParagraphs))
-                }
+                SettingToggle(String(localized: "Paragraphes"),
+                              model.proofreads ? String(localized: "Une longue dictée passe à la ligne à chaque changement d'idée.")
+                                  : String(localized: "Une longue dictée passe à la ligne quand tu marques une vraie pause ou que tu changes de sujet."),
+                              isOn: model.setting(\.autoParagraphs))
             }
             if hasGrammar {
                 DatesGroup()
                 NumbersGroup()
             }
             ToneGroup()
-            if hasGrammar {
-                if model.settings.language != .english { agreement }
-                rewriting
-            }
+            if hasGrammar { rewriting }
         }
     }
 
@@ -38,10 +36,11 @@ struct WritingPane: View {
     static func hasGrammar(_ language: DictationLanguage) -> Bool { language.hasGrammar || language == .auto }
     private var hasGrammar: Bool { Self.hasGrammar(model.settings.language) }
 
+    /// En tête : rien dans la voix ne le dit, la personne doit le voir.
     private var agreement: some View {
         SettingGroup(String(localized: "Quand tu parles de toi")) {
-            SettingRow(String(localized: "Accorder"), String(localized: "« Allé » et « allée » sonnent pareil. Rien n'est deviné dans ta voix : seul ton choix compte.")) {
-                Segments(selection: model.setting(\.speakerAgreement), options: SpeakerAgreement.allCases, title: \.written)
+            SettingRow(String(localized: "Tu es"), model.settings.speakerAgreement.example) {
+                Segments(selection: model.setting(\.speakerAgreement), options: [.masculine, .feminine, .asHeard], title: \.title)
             }
         }
     }
@@ -55,7 +54,7 @@ struct WritingPane: View {
                               isOn: model.setting(\.selectionCommands))
             } else {
                 SettingRow(String(localized: "Avec une relecture"),
-                           String(localized: "Traduire ou reformuler une sélection à la voix, et découper les longues dictées en paragraphes.")) {
+                           String(localized: "Traduire ou reformuler une sélection à la voix.")) {
                     Button("Choisir un modèle") { model.setDisplayChoice(\.settingsPane, .engines) }.buttonStyle(.quiet)
                 }
             }
@@ -64,12 +63,20 @@ struct WritingPane: View {
 }
 
 extension SpeakerAgreement {
-    /// Le choix, écrit comme il s'écrira.
-    var written: String {
+    var title: String {
         switch self {
         case .asHeard: return String(localized: "Selon la phrase")
-        case .feminine: return String(localized: "je suis allée")
-        case .masculine: return String(localized: "je suis allé")
+        case .feminine: return String(localized: "Femme")
+        case .masculine: return String(localized: "Homme")
+        }
+    }
+
+    /// Ce que le choix écrira.
+    var example: String {
+        switch self {
+        case .asHeard: return String(localized: "« Allé » et « allée » sonnent pareil : Wispad ne peut pas le deviner, à toi de choisir.")
+        case .feminine: return String(localized: "Wispad écrit « je suis allée », « je suis contente », « ça m'a énervée ».")
+        case .masculine: return String(localized: "Wispad écrit « je suis allé », « je suis content », « ça m'a énervé ».")
         }
     }
 }

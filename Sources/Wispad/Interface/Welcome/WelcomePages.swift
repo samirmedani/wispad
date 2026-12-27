@@ -344,6 +344,13 @@ struct FinishPage: View {
                 HStack(spacing: 8) {
                     WispSymbol().frame(width: 19, height: 15).foregroundStyle(.primary).accessibilityHidden(true)
                     Text("Wispad vit dans la barre des menus.").foregroundStyle(.secondary)
+                    if model.canFitVoice {
+                        Button("Adapter Wispad à ta voix") {
+                            controller.finish(openSettings: .engines)
+                            model.fitVoice()
+                        }
+                        .buttonStyle(TextLinkStyle(color: .secondary))
+                    }
                     Button("Ajouter une relecture par IA") { controller.finish(openSettings: .engines) }.buttonStyle(TextLinkStyle(color: .secondary))
                 }
             }

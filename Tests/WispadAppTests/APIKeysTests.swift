@@ -6,7 +6,7 @@ import Testing
 /// Choix du magasin de clés et fichier local d'un client, sur un dossier temporaire (jamais les vraies clés).
 struct APIKeysTests {
     @Test func vaultIsUsedOnlyWhenItsToolIsInstalled() throws {
-        let defaults = try #require(UserDefaults(suiteName: "wispad-keystore-\(UUID().uuidString)"))
+        let defaults = try #require(UserDefaults(suiteName: TestPreferences.suite("keystore")))
         let missing = URL(fileURLWithPath: "/nonexistent/secret-tool")
         #expect(KeyStoreKind.detect(environment: [:], defaults: defaults, vaultTool: missing) == .file)
         let present = URL(fileURLWithPath: "/bin/ls")

@@ -41,6 +41,7 @@ struct CorrectionWatchTests {
         var watch = CorrectionWatch(inserted: inserted, known: [])
         #expect(watch.observe(sample(inserted)) == .continueWatching(adoptElement: false))
         #expect(watch.observe(sample(corrected)) == .continueWatching(adoptElement: false))
+        #expect(watch.observe(sample(corrected)) == .continueWatching(adoptElement: false))
         let done = settle(&watch, on: "")
         #expect(done?.stop == .fieldGone)
         #expect(done?.candidates.map(\.corrected) == ["Seedance"])
@@ -49,6 +50,7 @@ struct CorrectionWatchTests {
         var merged = CorrectionWatch(inserted: split, known: [])
         #expect(merged.observe(sample(split)) == .continueWatching(adoptElement: false))
         #expect(merged.observe(sample("On passe par OpenRouter demain.")) == .continueWatching(adoptElement: false))
+        #expect(merged.observe(sample("On passe par OpenRouter demain.")) == .continueWatching(adoptElement: false))
         let sent = settle(&merged, on: "")
         #expect(sent?.candidates.map(\.corrected) == ["OpenRouter"])
     }
@@ -56,6 +58,7 @@ struct CorrectionWatchTests {
     @Test func correctionThenReplacedFieldKeepsTheCandidate() {
         var watch = CorrectionWatch(inserted: inserted, known: [])
         #expect(watch.observe(sample(inserted)) == .continueWatching(adoptElement: false))
+        #expect(watch.observe(sample(corrected)) == .continueWatching(adoptElement: false))
         #expect(watch.observe(sample(corrected)) == .continueWatching(adoptElement: false))
         let done = settle(&watch, on: "On envoie un autre message.")
         #expect(done?.stop == .fieldGone)
@@ -77,7 +80,7 @@ struct CorrectionWatchTests {
         #expect(cleared?.candidates.isEmpty == true)
     }
 
-    @Test func correctionShorterThanThePollIsKeptOnlyIfItWasRead() {
+    @Test func correctionIsKeptOnlyIfItWasReadTwice() {
         // 250 ms entre deux lectures, pendant 30 s. Une correction jamais échantillonnée
         // (corrigée puis envoyée avant le relevé) ne peut pas être inventée.
         #expect(CorrectionWatch.pollIntervalNanoseconds == 250_000_000)
@@ -92,8 +95,25 @@ struct CorrectionWatchTests {
         var seen = CorrectionWatch(inserted: inserted, known: [])
         #expect(seen.observe(sample(inserted)) == .continueWatching(adoptElement: false))
         #expect(seen.observe(sample(corrected)) == .continueWatching(adoptElement: false))
+        #expect(seen.observe(sample(corrected)) == .continueWatching(adoptElement: false))
         let read = settle(&seen, on: "")
         #expect(read?.candidates.map(\.corrected) == ["Seedance"])
+    }
+
+    /// Envoyé en pleine frappe : la dernière lecture n'a que le début du mot.
+    @Test func aHalfTypedWordIsNeverLearned() {
+        var watch = CorrectionWatch(inserted: inserted, known: [])
+        for value in [inserted, "J'ai testé Seeda hier soir.", "J'ai testé Seedan hier soir."] {
+            #expect(watch.observe(sample(value)) == .continueWatching(adoptElement: false))
+        }
+        #expect(settle(&watch, on: "")?.candidates.isEmpty == true)
+
+        // Le mot est fini, la frappe continue plus loin : il reste.
+        var typing = CorrectionWatch(inserted: inserted, known: [])
+        for value in [inserted, corrected, corrected + " Puis"] {
+            #expect(typing.observe(sample(value)) == .continueWatching(adoptElement: false))
+        }
+        #expect(settle(&typing, on: "")?.candidates.map(\.corrected) == ["Seedance"])
     }
 
     @Test func recreatedElementWithTheSameValueKeepsTheWatch() {
@@ -101,11 +121,13 @@ struct CorrectionWatchTests {
         #expect(watch.observe(sample(inserted, sameElement: true)) == .continueWatching(adoptElement: false))
         #expect(watch.observe(sample(inserted, sameElement: false)) == .continueWatching(adoptElement: true))
         #expect(watch.observe(sample(corrected, sameElement: true)) == .continueWatching(adoptElement: false))
+        #expect(watch.observe(sample(corrected, sameElement: true)) == .continueWatching(adoptElement: false))
         let done = settle(&watch, on: "")
         #expect(done?.candidates.map(\.corrected) == ["Seedance"])
 
         var edited = CorrectionWatch(inserted: inserted, known: [])
         #expect(edited.observe(sample(inserted)) == .continueWatching(adoptElement: false))
+        #expect(edited.observe(sample(corrected, sameElement: false)) == .continueWatching(adoptElement: true))
         #expect(edited.observe(sample(corrected, sameElement: false)) == .continueWatching(adoptElement: true))
         let sent = settle(&edited, on: "")
         #expect(sent?.candidates.map(\.corrected) == ["Seedance"])
@@ -114,6 +136,7 @@ struct CorrectionWatchTests {
     @Test func leavingTheAppUsesTheLastRecognizableValue() {
         var watch = CorrectionWatch(inserted: inserted, known: [])
         #expect(watch.observe(sample(inserted)) == .continueWatching(adoptElement: false))
+        #expect(watch.observe(sample(corrected)) == .continueWatching(adoptElement: false))
         #expect(watch.observe(sample(corrected)) == .continueWatching(adoptElement: false))
         let done = outcome(of: watch.observe(sample("ailleurs", sameApplication: false)))
         #expect(done?.stop == .appLeft)
@@ -124,6 +147,7 @@ struct CorrectionWatchTests {
         var watch = CorrectionWatch(inserted: inserted, known: [])
         let longer = corrected + " Puis on fait le point sur le budget."
         #expect(watch.observe(sample(inserted)) == .continueWatching(adoptElement: false))
+        #expect(watch.observe(sample(longer)) == .continueWatching(adoptElement: false))
         #expect(watch.observe(sample(longer)) == .continueWatching(adoptElement: false))
         let done = watch.timeOut()
         #expect(done.candidates.map(\.corrected) == ["Seedance"])
@@ -138,6 +162,7 @@ struct CorrectionWatchTests {
             #expect(watch.observe(sample(partial)) == .continueWatching(adoptElement: false))
         }
         #expect(watch.observe(sample("Seedance.")) == .continueWatching(adoptElement: false))
+        #expect(watch.observe(sample("Seedance.")) == .continueWatching(adoptElement: false))
         let done = settle(&watch, on: "")
         #expect(done?.stop == .fieldGone)
         #expect(done?.candidates.map(\.corrected) == ["Seedance"])
@@ -147,6 +172,7 @@ struct CorrectionWatchTests {
         var watch = CorrectionWatch(inserted: inserted, known: [])
         #expect(watch.observe(sample(inserted)) == .continueWatching(adoptElement: false))
         #expect(watch.observe(sample(nil)) == .continueWatching(adoptElement: false))
+        #expect(watch.observe(sample(corrected)) == .continueWatching(adoptElement: false))
         #expect(watch.observe(sample(corrected)) == .continueWatching(adoptElement: false))
         let done = settle(&watch, on: nil)
         #expect(done?.stop == .unreadable)

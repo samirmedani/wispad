@@ -48,7 +48,7 @@ struct SettingsWriterTests {
     }
 
     @Test func whatIsWrittenReadsBackTheSame() throws {
-        let suite = "wispad-ecriture-" + UUID().uuidString
+        let suite = TestPreferences.suite("ecriture")
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let writer = SettingsWriter(delay: 3_600) { $0.save(to: UserDefaults(suiteName: suite)!) }
         writer.save(settings(size: 1.3))

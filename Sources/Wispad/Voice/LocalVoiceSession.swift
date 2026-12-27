@@ -22,7 +22,7 @@ final class LocalVoiceSession: SpeechStreaming, @unchecked Sendable {
     func send(_ data: Data) { transcriber.append(data) }
 
     func finish() async throws -> StreamFinish {
-        StreamFinish(text: try await transcriber.finish(), endingFinalized: true)
+        StreamFinish(text: try await transcriber.finish(), endingFinalized: true, pauses: transcriber.pauses)
     }
 
     func cancel() { transcriber.cancel() }

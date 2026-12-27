@@ -63,6 +63,18 @@ struct DictationOnThisMacTests {
         #expect(trace.uncorrected == nil && f.coordinator.notice == nil && !f.coordinator.uncorrected)
     }
 
+    /// Relecture coupée dans Réglages ou aucune clé : les mêmes finitions, sans rien envoyer ni signaler.
+    @Test(arguments: [true, false])
+    func thisMacTidiesTheTextEvenWithProofreadingOff(proofreads: Bool) async throws {
+        let f = try fixture(keys: !proofreads, said: "Il reste, euh, vingt-cinq euros à payer virgule merci.", settings: { $0.cleanupEnabled = proofreads },
+                            dependencies: { $0.clean = { await TextCleaner.clean(transcript: $0, request: $1, speech: $2, enabled: $3) } })
+        defer { f.dispose() }
+        await dictate(f)
+
+        #expect(f.inserted == ["Il reste 25\u{00A0}€ à payer, merci."])
+        #expect(online.calls.isEmpty && f.asked.isEmpty && f.model.usage.isEmpty && !f.coordinator.uncorrected)
+    }
+
     /// Une clé suffit à faire relire le texte ; la voix reste ici.
     @Test func theTextIsStillProofreadWithAKey() async throws {
         let f = try fixture(keys: true)
@@ -70,6 +82,15 @@ struct DictationOnThisMacTests {
         await dictate(f)
         #expect(f.inserted == ["ON SE VOIT DEMAIN À LA GARE."])
         #expect(online.calls.isEmpty)
+    }
+
+    /// Trois mots déjà propres : la clé est là, mais personne n'attend le modèle, et rien n'est annoncé comme une panne.
+    @Test func aVeryShortCleanDictationDoesNotWaitForTheModel() async throws {
+        let f = try fixture(keys: true, said: "Merci beaucoup.", dependencies: { $0.skipsModelWhenReady = true })
+        defer { f.dispose() }
+        await dictate(f)
+        #expect(f.inserted == ["Merci beaucoup."])
+        #expect(f.asked.isEmpty && f.model.usage.isEmpty && !f.coordinator.uncorrected)
     }
 
     /// Le modèle arrive : la bulle dit où il en est, rien ne s'ouvre et rien ne part en ligne, même avec une clé.
@@ -251,7 +272,7 @@ struct DictationOnThisMacTests {
     }
 
     /// Proposé une fois, à qui dictait en ligne avant la 1.0, jamais à une nouvelle installation.
-    @Test(.enabled(if: VoiceModel.runsWell)) func theOfferComesOnce() throws {
+    @Test func theOfferComesOnce() throws {
         let f = try fixture(ready: [], keys: true, settings: {
             $0.voiceSource = .online
             $0.voiceOfferAnswered = false

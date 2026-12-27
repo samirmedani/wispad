@@ -23,7 +23,7 @@ struct DisplayChoicesTests {
     }
 
     @Test func choicesSurviveARelaunch() throws {
-        let suite = "wispad-display-\(UUID().uuidString)"
+        let suite = TestPreferences.suite("display")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         var settings = AppSettings.load(from: defaults)

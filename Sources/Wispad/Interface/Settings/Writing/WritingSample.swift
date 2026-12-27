@@ -32,7 +32,7 @@ struct WritingSample: View {
         request.textBeforeCursor = ""
         (request.dateFormat, request.numberFormat) = (settings.dateFormat, settings.numberFormat)
         request.speakerAgreement = settings.speakerAgreement
-        let finished = TextCleaner.withoutCorrection(said, request: request).text
+        let finished = settings.cleanupEnabled ? TextCleaner.withoutCorrection(said, request: request).text : TextCleaner.asSaid(said, request: request)
         return SaidAndWritten(said: said, written: SpeakerAgreementRule.apply(finished, agreement: settings.speakerAgreement, language: request.language))
     }
 

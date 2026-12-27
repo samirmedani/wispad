@@ -18,7 +18,7 @@ extension AppSettings {
     static let deviceOnlyKeys: Set<String> = [
         "microphoneUID", "launchAtLogin", "disabledKeys", "localModelURL", "onboardingCompleted", "onboardingResume",
         "limitedMode", "updateRemindedVersion", "settingsPane", "mainTab", "showInDock", "voiceSource", "voiceMovesHere",
-        "voiceOfferAnswered", "voiceModelChoice",
+        "voiceOfferAnswered", "voiceModelChoice", "voiceFixes",
     ]
 
     /// Réglages à exporter, clé par clé, sans ceux de l'appareil.

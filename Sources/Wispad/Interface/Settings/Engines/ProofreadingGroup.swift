@@ -11,7 +11,7 @@ struct ProofreadingGroup: View {
         let services = TextCleaner.services(model.speechRequest(context: nil))
         SettingGroup(String(localized: "La relecture")) {
             SettingToggle(String(localized: "Relire avant d'écrire"),
-                          String(localized: "Retire les hésitations, reprend la ponctuation et les nombres. Seul le texte est envoyé, jamais ta voix."),
+                          String(localized: "Une IA reprend tes phrases et leur ponctuation. Seul le texte est envoyé, jamais ta voix. Sans elle, ton Mac retire déjà les hésitations et écrit les nombres."),
                           isOn: model.setting(\.cleanupEnabled))
             if model.settings.cleanupEnabled {
                 SettingRow(String(localized: "Modèle"), detail(services.first)) {
@@ -21,7 +21,7 @@ struct ProofreadingGroup: View {
                 if let account = model.settings.cleanupChoice.account { MissingKeyRow(account: account) }
                 if !services.isEmpty {
                     SettingRow(String(localized: "En secours"),
-                               String(localized: "Prend la main si \(services[0].provider) ne répond pas. Sans lui, ton texte est écrit comme tu l'as dit.")) {
+                               String(localized: "Prend la main si \(services[0].provider) ne répond pas. Sans lui, ton Mac met ton texte au propre sans IA.")) {
                         CleanupMenu(selection: model.displayedCleanupRelay, first: .off, firstTitle: String(localized: "Aucun"), firstDetail: nil,
                                     measured: measured, excluded: services.first.flatMap { CleanupChoice(providerName: $0.provider, model: $0.model) },
                                     choose: model.chooseCleanupRelay)
@@ -35,7 +35,7 @@ struct ProofreadingGroup: View {
 
     private func detail(_ service: CleanupService?) -> String {
         guard let service, let account = service.account else {
-            return String(localized: "Aucune clé pour relire : ton texte est écrit comme tu l'as dit.")
+            return String(localized: "Aucune clé pour relire : ton Mac met ton texte au propre sans IA.")
         }
         let facts = CleanupModelText.facts(service.model, account: account, measured: measured[service.model])
         return model.settings.cleanupChoice == .automatic ? "\(service.readable) · \(facts)" : facts

@@ -72,7 +72,7 @@ extension DictationCoordinator {
     /// Texte que le moteur ne changera plus : dans une longue dictée, une phrase terminée part déjà à la correction.
     private func settled(_ text: String, rank: Int, for current: Capture) {
         guard let model, isCapturing(current), let speech = current.speech, canPrepare(speech, model: model) else { return }
-        let text = Self.prepared(text, language: speech.language)
+        let text = prepared(text, language: speech.language)
         // Une phrase se fige d'après des mots français et anglais : ailleurs, toute la dictée se corrige d'un coup.
         guard speech.language.spoken(in: text).hasGrammar, model.commandSelection(for: text, context: current.context) == nil else { return }
         corrections(for: current, model: model).settled(text, rank: rank, speech: speech) { [weak self, weak current] in
@@ -82,12 +82,12 @@ extension DictationCoordinator {
     }
 
     /// Texte tel que la correction le reçoit.
-    private static func prepared(_ text: String, language: DictationLanguage) -> String {
-        FranglaisNormalizer.normalize(text.trimmingCharacters(in: .whitespacesAndNewlines), language: language)
+    private func prepared(_ text: String, language: DictationLanguage) -> String {
+        VoiceFix.apply(model?.settings.voiceFixes ?? [], to: FranglaisNormalizer.normalize(text.trimmingCharacters(in: .whitespacesAndNewlines), language: language))
     }
 
     private func heard(_ text: String, for current: Capture) {
-        let wording = TranscriptEquivalence.Wording(Self.prepared(text, language: current.language), language: current.language)
+        let wording = TranscriptEquivalence.Wording(prepared(text, language: current.language), language: current.language)
         guard !wording.isEmpty else { return }
         current.latestHeard = text
         if !current.correctionClaimed, let last = current.earlyCorrections.last, last.wording != wording {
@@ -135,7 +135,7 @@ extension DictationCoordinator {
     private func prepareCorrection(_ current: Capture, heard: String, reason: PreparedCorrectionTrace.Reason) {
         guard let model, !current.cancelled, !current.correctionClaimed, let speech = current.speech,
               canPrepare(speech, model: model) else { return }
-        let text = Self.prepared(heard, language: speech.language)
+        let text = prepared(heard, language: speech.language)
         guard !text.isEmpty, model.commandSelection(for: text, context: current.context) == nil,
               current.prepared(for: text) == nil else { return }
         let corrections = corrections(for: current, model: model)

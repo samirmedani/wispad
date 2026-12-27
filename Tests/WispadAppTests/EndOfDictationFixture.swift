@@ -107,6 +107,7 @@ final class EndFixture {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("wispad-fin-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var dependencies = AppDependencies()
+        dependencies.skipsModelWhenReady = false
         dependencies.copyText = { _ in }
         dependencies.loadKey = { "fixture-" + $0 }
         dependencies.saveKey = { _, _ in true }

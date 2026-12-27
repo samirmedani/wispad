@@ -114,7 +114,7 @@ extension AppModel {
 
     /// Proposé une fois à qui dictait déjà en ligne quand la voix a pu rester ici.
     var offersVoiceHere: Bool {
-        VoiceModel.runsWell && !settings.voiceOfferAnswered && chosenVoiceSource == .online && voice.installed.isEmpty
+        !settings.voiceOfferAnswered && chosenVoiceSource == .online && voice.installed.isEmpty
     }
 
     func declineVoiceHere() {

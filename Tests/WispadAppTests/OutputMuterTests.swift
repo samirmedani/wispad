@@ -26,7 +26,7 @@ struct OutputMuterTests {
 
     private final class Fixture {
         var speakers: [Speaker]
-        let suite = "wispad-son-" + UUID().uuidString
+        let suite = TestPreferences.suite("son")
         let defaults: UserDefaults
 
         init(_ speakers: Speaker...) throws {

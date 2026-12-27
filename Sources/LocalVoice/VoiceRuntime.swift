@@ -59,6 +59,10 @@ public final class VoiceRuntime: SpeechRecognizing, @unchecked Sendable {
     private let closing = OSAllocatedUnfairLock(initialState: false)
 
     private static let silenceLibrary: Void = {
+        // Lu une fois, quand la bibliothèque découvre la carte graphique. Sans lui, un fil se réveille 200 fois par seconde tant
+        // que Wispad est ouvert, même modèle fermé, pour garder ses poids en mémoire vive : 0,3 % du processeur, contre 15 ms de
+        // moins au réveil (26 décembre 2026).
+        setenv("GGML_METAL_NO_RESIDENCY", "1", 1)
         // Ses messages techniques n'ont rien à faire dans la console, et ne doivent jamais y porter de texte.
         transcribe_log_set({ _, _, _ in }, nil)
     }()

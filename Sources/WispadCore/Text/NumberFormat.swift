@@ -101,6 +101,7 @@ public enum MeasureUnit: CaseIterable, Sendable {
     case kilometerPerHour, kilometer, meter, centimeter, millimeter, squareMeter, cubicMeter
     case kilogram, gram, milligram, liter, milliliter, centiliter, celsius
     case gigaoctet, megaoctet, teraoctet, gigabyte, megabyte, terabyte, gigahertz, megahertz, kilowattHour, kilowatt
+    case squareKilometer, milliampereHour, watt, volt, decibel, gigabitPerSecond, megabitPerSecond, millisecond, kilohertz, hertz, kilooctet
 
     var symbol: String {
         switch self {
@@ -132,6 +133,17 @@ public enum MeasureUnit: CaseIterable, Sendable {
         case .megahertz: return "MHz"
         case .kilowattHour: return "kWh"
         case .kilowatt: return "kW"
+        case .squareKilometer: return "km²"
+        case .milliampereHour: return "mAh"
+        case .watt: return "W"
+        case .volt: return "V"
+        case .decibel: return "dB"
+        case .gigabitPerSecond: return "Gbit/s"
+        case .megabitPerSecond: return "Mbit/s"
+        case .millisecond: return "ms"
+        case .kilohertz: return "kHz"
+        case .hertz: return "Hz"
+        case .kilooctet: return "Ko"
         }
     }
 
@@ -169,6 +181,17 @@ public enum MeasureUnit: CaseIterable, Sendable {
         case .kilowattHour: return ["kilowattheures", "kilowattheure", "kilowatts-heure", "kilowatt-heure", "kilowatt-hours", "kilowatt-hour",
                                     "kilowatt hours", "kilowatt hour"]
         case .kilowatt: return ["kilowatts", "kilowatt"]
+        case .squareKilometer: return ["kilometres carres", "kilometre carre", "square kilometers", "square kilometer", "square kilometres"]
+        case .milliampereHour: return ["milliamperes heures", "milliamperes heure", "milliampere heure", "milliamperes-heures", "milliamperes-heure", "milliampere-heure", "milliampereheures", "milliampereheure", "milliamp hours", "milliamp hour"]
+        case .watt: return ["watts", "watt"]
+        case .volt: return ["volts", "volt"]
+        case .decibel: return ["decibels", "decibel"]
+        case .gigabitPerSecond: return ["gigabits par seconde", "gigabit par seconde", "gigabits per second", "gigabit per second"]
+        case .megabitPerSecond: return ["megabits par seconde", "megabit par seconde", "megabits per second", "megabit per second"]
+        case .millisecond: return ["millisecondes", "milliseconde", "milliseconds", "millisecond"]
+        case .kilohertz: return ["kilohertz"]
+        case .hertz: return ["hertz"]
+        case .kilooctet: return ["kilooctets", "kilooctet", "kilo-octets", "kilo-octet", "kiloctets", "kiloctet"]
         }
     }
 
@@ -203,6 +226,17 @@ public enum MeasureUnit: CaseIterable, Sendable {
         case .megahertz: return ["MHz", "Mhz", "mhz", "MHZ"]
         case .kilowattHour: return ["kWh", "KWh", "kwh"]
         case .kilowatt: return ["kW", "KW", "kw"]
+        case .squareKilometer: return ["km²", "km2"]
+        case .milliampereHour: return ["mAh", "mah"]
+        case .watt: return ["W"]
+        case .volt: return ["V"]
+        case .decibel: return ["dB", "db"]
+        case .gigabitPerSecond: return ["Gbit/s", "Gb/s", "Gbps"]
+        case .megabitPerSecond: return ["Mbit/s", "Mb/s", "Mbps"]
+        case .millisecond: return ["ms"]
+        case .kilohertz: return ["kHz", "khz"]
+        case .hertz: return ["Hz", "hz"]
+        case .kilooctet: return ["Ko"]
         }
     }
 
@@ -237,6 +271,17 @@ public enum MeasureUnit: CaseIterable, Sendable {
         case .megahertz: return ("megahertz", "megahertz")
         case .kilowattHour: return english ? ("kilowatt-hour", "kilowatt-hours") : ("kilowattheure", "kilowattheures")
         case .kilowatt: return ("kilowatt", "kilowatts")
+        case .squareKilometer: return english ? ("square kilometer", "square kilometers") : ("kilomètre carré", "kilomètres carrés")
+        case .milliampereHour: return english ? ("milliamp hour", "milliamp hours") : ("milliampère-heure", "milliampères-heures")
+        case .watt: return ("watt", "watts")
+        case .volt: return ("volt", "volts")
+        case .decibel: return english ? ("decibel", "decibels") : ("décibel", "décibels")
+        case .gigabitPerSecond: return english ? ("gigabit per second", "gigabits per second") : ("gigabit par seconde", "gigabits par seconde")
+        case .megabitPerSecond: return english ? ("megabit per second", "megabits per second") : ("mégabit par seconde", "mégabits par seconde")
+        case .millisecond: return english ? ("millisecond", "milliseconds") : ("milliseconde", "millisecondes")
+        case .kilohertz: return ("kilohertz", "kilohertz")
+        case .hertz: return ("hertz", "hertz")
+        case .kilooctet: return ("kilooctet", "kilooctets")
         }
     }
 
@@ -245,7 +290,7 @@ public enum MeasureUnit: CaseIterable, Sendable {
     /// Une fiche technique écrit « 6000 MHz », « 1024 Go » : ces unités ne regroupent pas les milliers.
     var groupsThousands: Bool {
         switch self {
-        case .gigaoctet, .megaoctet, .teraoctet, .gigabyte, .megabyte, .terabyte, .gigahertz, .megahertz: return false
+        case .gigaoctet, .megaoctet, .teraoctet, .gigabyte, .megabyte, .terabyte, .gigahertz, .megahertz, .kilohertz, .hertz, .kilooctet: return false
         default: return true
         }
     }
@@ -259,10 +304,20 @@ public enum MeasureUnit: CaseIterable, Sendable {
 /// téléphone français : années, codes, références et versions restent tels quels.
 public enum NumberWriter {
     public static func apply(_ text: String, format: DictationNumberFormat, english: Bool) -> String {
-        let phones = formatPhones(english ? text : spokenHalves(text))
+        let phones = formatPhones(english ? text : separatedMeasures(spokenHalves(text)))
         let prefixed = rewritePrefixedCurrencies(phones, format: format, english: english)
         return rewriteMeasures(prefixed, format: format, english: english)
     }
+
+    /// « 1m85 » → « 1 m 85 », « 3h42min » → « 3h42 ».
+    private static func separatedMeasures(_ text: String) -> String {
+        let meters = gluedMeters.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1 m $2")
+        return minutesAfterHours.stringByReplacingMatches(in: meters, range: NSRange(meters.startIndex..., in: meters), withTemplate: "$1")
+    }
+
+    private static let minutesAfterHours = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])(\d{1,2}h\d{2})min(?![\p{L}\p{N}])"#)
+
+    private static let gluedMeters = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}.,/\-_])(\d{1,2})m(\d{2})(?![\p{L}\p{N}/\-_])"#)
 
     // MARK: Rendu
 
@@ -321,7 +376,7 @@ public enum NumberWriter {
     private static let units = unitAlternation()
 
     private static func measureRegex(english: Bool) -> NSRegularExpression {
-        try! NSRegularExpression(pattern: numberPattern(english: english) + spaces + "?(" + units.pattern + ")(?![\\p{L}\\p{N}²³'’])")
+        try! NSRegularExpression(pattern: numberPattern(english: english) + spaces + "?(" + units.pattern + ")(?![\\p{L}\\p{N}²³'’])(?!" + spaces + "+et" + spaces + "+demie?\\b)")
     }
 
     private static let frenchMeasure = measureRegex(english: false)
@@ -372,7 +427,7 @@ public enum NumberWriter {
 
     /// Un symbole qui suit déjà un montant (« payé 20 € 3 fois ») n'est pas celui du nombre suivant.
     private static let prefixedCurrency = try! NSRegularExpression(
-        pattern: "(?<![\\p{L}\\d])(?<!\\d[ \\u00A0\\u202F])([€$£])" + "[ \\u00A0\\u202F]?" + "(\\d{1,3}(?:[ \\u00A0\\u202F,]\\d{3})+|\\d+)(?:([.,])(\\d{1,2}))?(?![\\d\\p{L}])"
+        pattern: "(?<![\\p{L}\\d])(?<!\\d[ \\u00A0\\u202F])([€$£])" + "[ \\u00A0\\u202F]?" + "(\\d{1,3}(?:[ \\u00A0\\u202F,]\\d{3})+|\\d+)(?:([.,])(\\d{1,2}))?(?![\\d\\p{L}])(?! (?:million|billion|trillion))"
     )
 
     private static func rewritePrefixedCurrencies(_ text: String, format: DictationNumberFormat, english: Bool) -> String {

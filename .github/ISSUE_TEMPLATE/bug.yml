@@ -62,17 +62,6 @@ body:
         - I don't know (je ne sais pas)
     validations:
       required: false
-  - type: dropdown
-    id: mac
-    attributes:
-      label: Mac
-      description: "*Type de Mac.*"
-      options:
-        - Apple silicon (M1 or later, ou plus récent)
-        - Intel
-        - I don't know (je ne sais pas)
-    validations:
-      required: false
   - type: textarea
     id: diagnostic
     attributes:

@@ -131,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions {
             let toolMode = ["--status-diagnostic", "--window-context-probe", "--offscreen"].contains(where: CommandLine.arguments.contains)
             if !toolMode {
                 model.followVoice()
+                model.dropMistakenTerms()
                 NetworkStatus.shared.whenBack { [weak model] in Task { @MainActor in model?.voice.resume() } }
                 model.coordinator.cancelledAudio.forget(in: model.audioDirectory)
                 let recovered = model.coordinator.recoverInterruptedDictation()

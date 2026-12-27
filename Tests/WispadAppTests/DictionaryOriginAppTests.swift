@@ -171,4 +171,22 @@ struct DictionaryOriginAppTests {
         ])
         #expect(await network.hosts == ["api.deepseek.com", "api.openai.com", "api.x.ai"])
     }
+
+    /// Les ajouts pris pour des corrections partent au lancement ; tout le reste demeure.
+    @Test func mistakenAdditionsLeaveAtLaunch() throws {
+        let f = try OriginFixture()
+        defer { f.dispose() }
+        let mac = DictionaryOrigin.learned(DictionaryJudge(kind: .thisMac, provider: "Wispad", model: "local"))
+        let service = DictionaryOrigin.learned(DictionaryJudge(kind: .correctionModel, provider: "DeepSeek", model: "deepseek-flash"))
+        try f.model.store.addTerm("avant mdrrrr", origin: mac, heard: "avant", source: .fieldCorrection)
+        try f.model.store.addTerm("problème xDDDD", origin: mac, heard: "problème", source: .fieldCorrection)
+        try f.model.store.addTerm("Seedance", origin: mac, heard: "Sidance", source: .fieldCorrection)
+        try f.model.store.addTerm("Linux P", origin: service, heard: "Linux", source: .fieldCorrection)
+        try f.model.store.addTerm("bien vu mdr", origin: .user)
+        f.model.reloadDictionary()
+        f.model.dropMistakenTerms()
+        let left: Set = ["Seedance", "Linux P", "bien vu mdr"]
+        #expect(Set(f.model.dictionary.map(\.term)) == left)
+        #expect(Set(try f.reopened().dictionary().map(\.term)) == left)
+    }
 }

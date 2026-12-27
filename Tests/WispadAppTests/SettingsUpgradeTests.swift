@@ -8,7 +8,7 @@ import Testing
 /// (valeurs retirées, champs manquants, champs en trop) lus sur des préférences temporaires, jamais les vraies.
 struct SettingsUpgradeTests {
     private struct Defaults {
-        let suite = "wispad-settings-\(UUID().uuidString)"
+        let suite = TestPreferences.suite("settings")
         let defaults: UserDefaults
 
         init() throws {
@@ -50,6 +50,7 @@ struct SettingsUpgradeTests {
         settings.voiceSource = .mac
         settings.voiceMovesHere = true
         settings.voiceModelChoice = "cohere-2-nano"
+        settings.voiceFixes = [VoiceFix(heard: "versel", meant: "Vercel")]
         settings.provider = .openAI
         settings.xaiModel = "grok-voice-transcribe-1.0"
         settings.language = .english
@@ -522,8 +523,8 @@ struct SettingsUpgradeTests {
         let fixture = try Defaults()
         defer { fixture.dispose() }
         #expect(AppSettings.load(from: fixture.defaults) == .firstInstall)
-        // Sur une puce Apple, on dicte sans clé ni compte ; des réglages d'avant la 1.0 gardent leur fournisseur.
-        #expect(AppSettings.firstInstall.voiceSource == (VoiceModel.runsWell ? .mac : .online))
+        // On dicte sans clé ni compte ; des réglages d'avant la 1.0 gardent leur fournisseur.
+        #expect(AppSettings.firstInstall.voiceSource == .mac)
         #expect(try decode(#"{"provider": "xai"}"#).voiceSource == .online)
         // Une date s'écrit comme elle se dit, dans l'ordre du pays ; des réglages déjà là gardent « 03/11 ».
         func november(_ region: String, english: Bool) -> String {
