@@ -3,7 +3,7 @@
 Les versions publiées de Wispad, de la plus récente à la plus ancienne. Le fichier `Wispad.dmg` de chaque version
 est sur la page [Releases](https://github.com/samirmedani/wispad/releases).
 
-## Prochaine version
+## 1.1.0 (27 décembre 2026)
 
 **Nouveau**
 - **Adapter Wispad à ta voix** : lis quelques phrases, et Wispad retient les mots qu'il entend mal chez toi. Deux minutes, sans IA et sans rien envoyer. Dans Réglages › Moteurs.
